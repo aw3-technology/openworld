@@ -15,6 +15,7 @@
     "test": "vitest run",
     "world": "node scripts/build-world.ts",
     "import": "node scripts/import-place.ts",
+    "trees": "node scripts/import-sf-trees.ts",
     "details": "node scripts/import-details.ts"
   },
   "dependencies": {

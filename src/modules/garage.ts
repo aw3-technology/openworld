@@ -1,4 +1,6 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
+import { moverMaterial } from '../scene/shapes.ts';
+import { airliner, blimp, blimpSpin, helicopter, helicopterSpin, jetski, kayak, quadcopter, quadcopterSpin, sailboat, seaplane, seaplaneSpin, speedboat, yacht, type Spinner } from './craft.ts';
 import { bicycle, kickScooter, motorcycle, skateboard } from './cycles.ts';
 import { carGeometry, fireEngine, type CarKind } from './vehicles.ts';
 
@@ -10,7 +12,7 @@ export interface Model {
   id: string;
   name: string;
   /** Boards and bikes count as riding, motorcycles and cars as driving. */
-  group: 'board' | 'bike' | 'motorcycle' | 'car' | 'service';
+  group: 'board' | 'bike' | 'motorcycle' | 'car' | 'service' | 'boat' | 'air';
   shape: () => THREE.BufferGeometry;
   color: string;
   /** Metres per second, then with Shift held. */
@@ -24,6 +26,10 @@ export interface Model {
   /** How the rider sits: 0 stands, 1 sits. Then how far up, how far back, and how far they lean in. */
   rider: { sit: number; up: number; back: number; lean: number; sideways?: boolean } | null;
   light?: boolean;
+  /** Rotors and propellers. */
+  spin?: () => Spinner[];
+  /** How it flies: metres per second up and down, and the slowest it stays in the air. */
+  flight?: { climb: number; slowest: number };
 }
 
 const car = (kind: CarKind, name: string, color: string, top: [number, number], pull: number, size: [number, number] = [2.35, 0.95]): Model => ({
@@ -51,7 +57,36 @@ export const GARAGE: Model[] = [
   { ...car('police', 'Police car', '#15181c', [22, 44], 9, [2.4, 1]), group: 'service', light: true },
   { ...car('ambulance', 'Ambulance', '#f3f4f4', [19, 35], 6.5, [2.7, 1.02]), group: 'service', light: true },
   { id: 'fire', name: 'Fire engine', group: 'service', shape: fireEngine, color: '#b3181c', top: [17, 30], pull: 5, wheelbase: 5.8, size: [4.6, 1.25], rider: null, light: true },
+  { id: 'sailboat', name: 'Sailboat', group: 'boat', shape: sailboat, color: '#1d3a5f', top: [5.5, 8], pull: 1, wheelbase: 6, size: [5, 1.6], rider: { sit: 0, up: 0.92, back: 4, lean: 0 } },
+  { id: 'speedboat', name: 'Speedboat', group: 'boat', shape: speedboat, color: '#c4302b', top: [16, 27], pull: 5, wheelbase: 4, size: [3.4, 1.1], rider: { sit: 1.1, up: 0.38, back: 0.65, lean: 0, sideways: false } },
+  { id: 'yacht', name: 'Yacht', group: 'boat', shape: yacht, color: '#f2f4f5', top: [11, 17], pull: 1.6, wheelbase: 16, size: [13, 3.1], rider: null },
+  { id: 'jetski', name: 'Jet ski', group: 'boat', shape: jetski, color: '#27a3c9', top: [16, 26], pull: 7, wheelbase: 2, size: [1.5, 0.55], rider: { sit: 1, up: -0.02, back: 0.5, lean: 0.2 } },
+  { id: 'kayak', name: 'Kayak', group: 'boat', shape: kayak, color: '#f08a24', top: [2.4, 3.6], pull: 1.2, wheelbase: 1.6, size: [2.3, 0.33], rider: { sit: 1.45, up: -0.72, back: 0.35, lean: 0 } },
+  { id: 'helicopter', name: 'Helicopter', group: 'air', shape: helicopter, spin: helicopterSpin, color: '#c5281c', top: [38, 62], pull: 9, wheelbase: 5, size: [5, 1.5], rider: null, flight: { climb: 11, slowest: 0 } },
+  { id: 'seaplane', name: 'Seaplane', group: 'air', shape: seaplane, spin: seaplaneSpin, color: '#e7b12c', top: [48, 68], pull: 8, wheelbase: 6, size: [4.5, 5.5], rider: null, flight: { climb: 9, slowest: 26 } },
+  { id: 'airliner', name: 'Airliner', group: 'air', shape: airliner, color: '#2456a6', top: [85, 120], pull: 9, wheelbase: 14, size: [19, 17], rider: null, flight: { climb: 14, slowest: 60 } },
+  { id: 'quadcopter', name: 'Quadcopter', group: 'air', shape: quadcopter, spin: quadcopterSpin, color: '#e9ebec', top: [14, 22], pull: 12, wheelbase: 0.5, size: [0.3, 0.3], rider: null, flight: { climb: 6, slowest: 0 } },
+  { id: 'blimp', name: 'Blimp', group: 'air', shape: blimp, spin: blimpSpin, color: '#d9ecf7', top: [16, 24], pull: 1.6, wheelbase: 30, size: [28, 8], rider: null, flight: { climb: 4, slowest: 0 } },
 ];
+/** The thing itself, with anything on it that spins. */
+export function buildModel(model: Pick<Model, 'shape' | 'spin'>, night: { value: number }, paint: { value: THREE.Vector4 }) {
+  const mesh = new THREE.Mesh(model.shape(), moverMaterial(night, paint, { value: 0 }));
+  mesh.castShadow = true;
+  const spinners = (model.spin?.() ?? []).map((s) => {
+    const m = new THREE.Mesh(s.shape, mesh.material);
+    m.position.set(...s.at);
+    m.castShadow = true;
+    mesh.add(m);
+    return { m, s };
+  });
+  return {
+    mesh,
+    paint,
+    turn(seconds: number) {
+      for (const { m, s } of spinners) m.rotation[s.axis] = (seconds * s.rate * Math.PI * 2) % (Math.PI * 2);
+    },
+  };
+}
 export const modelOf = (id: string): Model => GARAGE.find((m) => m.id === id) ?? GARAGE.find((m) => m.id === 'city')!;
 /** What a mission calls the way you're travelling. */
-export const wayOf = (m: Model): 'bike' | 'drive' => (m.group === 'board' || m.group === 'bike' ? 'bike' : 'drive');
+export const wayOf = (m: Model): 'bike' | 'drive' | 'sail' | 'fly' => (m.group === 'boat' ? 'sail' : m.group === 'air' ? 'fly' : m.group === 'board' || m.group === 'bike' ? 'bike' : 'drive');

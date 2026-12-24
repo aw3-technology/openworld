@@ -107,3 +107,12 @@ export interface Details {
   shops: { name: string; kind: string; at: Point; turn: number; width: number }[];
   routes: Route[];
 }
+
+/** Trees with a known species, from trees.json. A place works without it. */
+export interface StreetTrees {
+  source: string;
+  /** Scientific names. */
+  species: string[];
+  /** East, north, index into species, and trunk width in inches, or 0 when unknown. */
+  trees: [east: number, north: number, species: number, trunk: number][];
+}

@@ -10,8 +10,8 @@ import type { Travel, Walker } from '../scene/walker.ts';
 import { Chart, drawMarks, gazetteer, Minimap, search, sights, type Found } from './map.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const GROUPS: [Model['group'], string][] = [['board', 'Boards'], ['bike', 'Bikes'], ['motorcycle', 'Motorcycles'], ['car', 'Cars'], ['service', 'On duty']];
-const WAY: Record<Way, string> = { walk: 'on foot', bike: 'by bike', drive: 'driving', fly: 'flying', ride: 'by transit' };
+const GROUPS: [Model['group'], string][] = [['board', 'Boards'], ['bike', 'Bikes'], ['motorcycle', 'Motorcycles'], ['car', 'Cars'], ['service', 'On duty'], ['boat', 'Boats'], ['air', 'Aircraft']];
+const WAY: Record<Way, string> = { walk: 'on foot', bike: 'by bike', drive: 'driving', sail: 'by boat', fly: 'flying', ride: 'by transit' };
 
 /** Reads and writes this browser's own storage, which may be switched off. */
 const store = {
@@ -70,8 +70,11 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   const take = (id: string) => {
     if (walker.ride) go('walk');
     walker.take(id);
-    if (!world.clear(...here())) walker.goTo(...here());
+    if (['bike', 'drive'].includes(walker.travel) && !world.clear(...here())) walker.goTo(...here());
     sync();
+    const { model } = walker;
+    if (model?.flight) hint(phone ? 'Steer with the stick. Go up and down with the arrows.' : 'Steer with W A S D. Space takes you up, C brings you down.', 8000);
+    if (model?.group === 'boat') hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster.');
   };
   garage.addEventListener('change', () => {
     if (garage.value) take(garage.value);
@@ -481,7 +484,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   return {
     /** What the main button could do here, besides boarding transit. */
     offer(): { text: string; act: () => void } | null {
-      if (walker.model) return Math.abs(walker.speed) < 3 ? { text: walker.model.rider ? 'Get off' : 'Get out', act: getOut } : null;
+      if (walker.model) return Math.abs(walker.speed) < 3 || walker.model.flight ? { text: walker.model.rider ? 'Get off' : 'Get out', act: getOut } : null;
       return offered ? { text: `Drive this ${modelOf(offered.kind).name.toLowerCase()}`, act: takeParked } : null;
     },
     update(dt: number) {
@@ -489,8 +492,9 @@ export function play({ world, walker, place, features, details, phone, hint, go,
       world.yieldTo = walker.travel === 'drive' ? { east: walker.east, north: walker.north, reach: 5.5 } : null;
       if ((since += dt) < 1 / 24) return;
       since = 0;
-      mini.draw({ here: here(), look: walker.look, target, route }, walker.travel === 'fly' ? 330 : walker.travel === 'walk' ? 130 : 210);
+      mini.draw({ here: here(), look: walker.look, target, route }, walker.travel === 'fly' || walker.travel === 'sail' ? 330 : walker.travel === 'walk' ? 130 : 210);
       speed.hidden = !walker.model;
+      $('climb').hidden = !(phone && walker.model?.flight);
       if (walker.model) speed.textContent = `${Math.round(Math.abs(walker.speed) * 2.237)} mph`;
     },
   };

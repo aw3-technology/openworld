@@ -10,8 +10,10 @@ const RUBBER = '#17181a';
 const METAL = '#a9adb1';
 
 /** A smooth skin stretched over cross-sections: x, half-width, bottom and top, and how square it is. */
-type Section = [x: number, half: number, low: number, high: number, square: number];
-function loft(sections: Section[], around = 20): THREE.BufferGeometry {
+export type Section = [x: number, half: number, low: number, high: number, square: number];
+export function loft(sections: Section[], around = 20): THREE.BufferGeometry {
+  // Sections may be listed from either end.
+  if (sections[0][0] < sections.at(-1)![0]) sections = [...sections].reverse();
   const pos: number[] = [];
   const index: number[] = [];
   const ring = (x: number, half: number, low: number, high: number, sq: number) => {

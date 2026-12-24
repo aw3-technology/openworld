@@ -17,7 +17,7 @@ import { PlaceScene } from './scene/place.ts';
 import { Walker, type Travel } from './scene/walker.ts';
 import { play } from './ui/play.ts';
 import { CHOSEN, fetchWeather, type Weather } from './sim/weather.ts';
-import { loadDetails, loadFeatures, loadPlaces, loadTerrain } from './world.ts';
+import { loadDetails, loadFeatures, loadPlaces, loadTerrain, loadTrees } from './world.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -259,17 +259,29 @@ async function start() {
 
   // The city is built on another thread, so the globe keeps turning meanwhile.
   const phone = matchMedia('(pointer: coarse)').matches;
-  const [features, terrain, details] = await Promise.all([
+  const [features, terrain, details, trees] = await Promise.all([
     loadFeatures(place.id),
     loadTerrain(place.id),
     loadDetails(place.id),
+    loadTrees(place.id),
     loadSurfaces(phone, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
   ]);
-  const world = new PlaceScene(place, features, terrain, await buildAway(place, features, terrain), details);
+  const world = new PlaceScene(place, features, terrain, await buildAway(place, features, terrain), details, trees);
   const walker = new Walker(world, canvas);
   const glow = afterglow(renderer, world);
   city = { world, walker, glow };
   resize();
+
+  // Sea and sky
+
+  for (const key of ['sea', 'moon'] as const) {
+    $(key).addEventListener('change', () => {
+      const { value } = $<HTMLSelectElement>(key);
+      world.chosen[key] = value === '' ? null : Number(value);
+      $(key).blur();
+    });
+  }
+  $('lines').addEventListener('change', () => (world.heavens.figures.visible = $<HTMLInputElement>('lines').checked));
 
   // Visiting
 
@@ -369,6 +381,7 @@ async function start() {
     sync();
     offer();
     if (travel === 'drive') hint(coarse ? 'Push the stick to drive and steer' : 'Drive with W and S, steer with A and D. Hold Shift to go faster.');
+    if (travel === 'sail') hint(coarse ? 'Push the stick to steer your boat' : 'Steer your boat with W A S D. Hold Shift to go faster.');
     if (travel === 'fly') hint('Look where you want to go, then move forward');
   };
   for (const m of modes) {
@@ -379,7 +392,7 @@ async function start() {
   }
   addEventListener('keydown', (e) => {
     if (!walker.active || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.('input:not([type=radio]), select, dialog')) return;
-    const travel = ({ Digit1: 'walk', Digit2: 'bike', Digit3: 'drive', Digit4: 'fly' } as Record<string, Travel>)[e.code];
+    const travel = ({ Digit1: 'walk', Digit2: 'bike', Digit3: 'drive', Digit4: 'sail', Digit5: 'fly' } as Record<string, Travel>)[e.code];
     if (travel) go(travel);
     if (e.code === 'KeyE' && !e.repeat) act();
     if (e.code === 'Escape') showCard(null);
@@ -401,7 +414,8 @@ async function start() {
       walker.release();
       go('walk');
       offset = 0;
-      $<HTMLSelectElement>('sky').value = '';
+      for (const id of ['sky', 'sea', 'moon']) $<HTMLSelectElement>(id).value = '';
+      world.chosen = { moon: null, sea: null };
       weather = live;
       showCard(null);
       describe();
@@ -446,6 +460,11 @@ async function start() {
       walker.stick = { x: 0, y: 0 };
       knob.style.transform = '';
     });
+  }
+
+  for (const [id, lift] of [['up', 1], ['down', -1]] as const) {
+    $(id).addEventListener('pointerdown', () => (walker.lift = lift));
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(type, () => (walker.lift = 0));
   }
 
   if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer, glow, debug } });

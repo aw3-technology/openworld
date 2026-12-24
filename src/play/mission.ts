@@ -1,6 +1,6 @@
 import type { Point } from '../geo/types.ts';
 
-export type Way = 'walk' | 'bike' | 'drive' | 'fly' | 'ride';
+export type Way = 'walk' | 'bike' | 'drive' | 'sail' | 'fly' | 'ride';
 /** Go somewhere, perhaps in a certain way or before time runs out. */
 export interface GoStep {
   do: 'go';
@@ -31,8 +31,8 @@ export interface Mission {
   steps: Step[];
 }
 
-export const REACH: Record<Way | 'any', number> = { walk: 7, bike: 9, drive: 13, fly: 30, ride: 45, any: 10 };
-const WAYS: Way[] = ['walk', 'bike', 'drive', 'fly', 'ride'];
+export const REACH: Record<Way | 'any', number> = { walk: 7, bike: 9, drive: 13, sail: 26, fly: 30, ride: 45, any: 10 };
+const WAYS: Way[] = ['walk', 'bike', 'drive', 'sail', 'fly', 'ride'];
 const LIMIT = { steps: 40, text: 240, title: 80, options: 4 };
 
 /** Reads a mission somebody made. Anything out of place makes it null, since links come from anywhere. */

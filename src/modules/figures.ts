@@ -5,13 +5,13 @@ import { merge } from '../scene/shapes.ts';
  * People, sculpted from soft shapes that melt into one another and then skinned
  * with a mesh. All face +x and stand about 1.75 metres tall.
  */
-type V = [number, number, number];
+export type V = [number, number, number];
 /** What a surface is, which decides whose colour it takes. */
 const PLAIN = 0;
 const COAT = 1;
 const SKIN = 2;
 const LEGS = 3;
-interface Blob {
+export interface Blob {
   a: V;
   b: V;
   ra: number;
@@ -20,7 +20,7 @@ interface Blob {
   color: string;
   shine?: number;
 }
-const blob = (a: V, b: V, ra: number, rb: number, kind: number, color = '#ffffff', shine = 0): Blob => ({ a, b, ra, rb, kind, color, shine });
+export const blob = (a: V, b: V, ra: number, rb: number, kind: number, color = '#ffffff', shine = 0): Blob => ({ a, b, ra, rb, kind, color, shine });
 
 function distance(o: Blob, x: number, y: number, z: number): number {
   const [bx, by, bz] = [o.b[0] - o.a[0], o.b[1] - o.a[1], o.b[2] - o.a[2]];
@@ -30,7 +30,7 @@ function distance(o: Blob, x: number, y: number, z: number): number {
 }
 
 /** Wraps a mesh round the blobs (surface nets). `flat` squashes front to back. */
-function skin(blobs: Blob[], cell: number, melt: number, flat = 1, swing = 0, hinge = 0): THREE.BufferGeometry {
+export function skin(blobs: Blob[], cell: number, melt: number, flat = 1, swing = 0, hinge = 0): THREE.BufferGeometry {
   const field = (x: number, y: number, z: number) => {
     let sum = 0;
     for (const o of blobs) sum += Math.exp(-distance(o, x, y, z) / melt);
@@ -155,7 +155,7 @@ export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
     if (f.hair === 'curly') for (let i = 0; i < 11; i++) head.push(hair([-0.02 + Math.cos(i * 2.4) * 0.062, 1.715 + Math.sin(i * 1.7) * 0.03, Math.sin(i * 2.4) * 0.072], [-0.02 + Math.cos(i * 2.4) * 0.062, 1.715 + Math.sin(i * 1.7) * 0.03, Math.sin(i * 2.4) * 0.072], 0.042));
   }
 
-  const long = f.top === 'coat' ? 0.62 : f.top === 'dress' ? 0.6 : 0.9;
+  const long = f.top === 'coat' ? 0.76 : f.top === 'dress' ? 0.72 : 0.9;
   const puff = f.top === 'jacket' || f.top === 'coat' ? 0.012 : 0;
   const torso: Blob[] = [
     blob([0, 1.4, -0.12 * w], [0, 1.4, 0.12 * w], 0.075 + puff, 0.075 + puff, COAT),

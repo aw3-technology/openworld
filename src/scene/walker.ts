@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { modelOf, wayOf, type Model } from '../modules/garage.ts';
+import { buildModel, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import type { Ride } from '../modules/transit.ts';
 import type { RouteKind } from '../geo/types.ts';
 import type { PlaceScene } from './place.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { moverMaterial } from './shapes.ts';
 
-export type Travel = 'walk' | 'bike' | 'drive' | 'fly';
+export type Travel = 'walk' | 'bike' | 'drive' | 'sail' | 'fly';
 /** Metres per second, then with Shift held. */
 const SPEED: Record<'walk' | 'fly', [number, number]> = { walk: [3.2, 7], fly: [28, 80] };
 const CEILING = 700;
@@ -40,8 +40,11 @@ export class Walker {
   private stride = { value: 0 };
   /** What you're riding or driving, and what you'd pick next time. */
   model: Model | null = null;
-  private last = { bike: 'city', drive: 'hatch' };
-  private vehicles = new Map<string, { mesh: THREE.Mesh; paint: { value: THREE.Vector4 } }>();
+  private last = { bike: 'city', drive: 'hatch', sail: 'speedboat' };
+  private vehicles = new Map<string, ReturnType<typeof buildModel>>();
+  /** Up and down, from the on-screen buttons. */
+  lift = 0;
+  private climbing = 0;
   private sit = { value: 0 };
   private roll = 0;
   /** Metres per second, when driving. */
@@ -65,9 +68,9 @@ export class Walker {
     addEventListener('keydown', (e) => {
       if (!this.active || e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.target as Element).closest?.('input, textarea, select, dialog')) return;
-      if (e.code in KEYS || e.code.startsWith('Shift')) {
+      if (e.code in KEYS || e.code.startsWith('Shift') || e.code === 'Space' || e.code === 'KeyC') {
         this.held.add(e.code);
-        if (e.code in KEYS) e.preventDefault();
+        if (!e.code.startsWith('Shift')) e.preventDefault();
       }
     });
     addEventListener('keyup', (e) => this.held.delete(e.code));
@@ -107,9 +110,11 @@ export class Walker {
     this.speed = 0;
     // Lift off clear of the ground, and land somewhere you can stand.
     if (travel === 'fly') this.up = Math.max(this.up, 12);
-    else if (this.travel === 'fly') this.land();
+    const from = this.travel;
     this.travel = travel;
-    this.show(travel === 'bike' || travel === 'drive' ? modelOf(this.last[travel]) : null);
+    this.climbing = 0;
+    this.show(travel === 'walk' || travel === 'fly' ? null : modelOf(this.last[travel]));
+    if (travel === 'sail' || ((from === 'fly' || from === 'sail') && travel !== 'fly')) this.land();
     if (this.model) this.facing = this.look;
   }
 
@@ -117,12 +122,17 @@ export class Walker {
   take(id: string, color?: THREE.Color) {
     const model = modelOf(id);
     const way = wayOf(model);
-    this.last[way] = model.id;
+    if (way !== 'fly') this.last[way] = model.id;
     if (this.travel === way) this.show(model, color);
     else {
       this.setTravel(way);
-      if (color) this.show(model, color);
+      if (color || way === 'fly') this.show(model, color);
     }
+    if (way === 'sail') this.land();
+    if (!model.flight) return;
+    this.facing = this.look;
+    this.speed = model.flight.slowest * 1.3;
+    this.up = Math.max(this.up, model.flight.slowest ? 170 : model.size[0] < 1 ? 6 : 45);
   }
   /** The way you're facing, in radians clockwise from north. */
   get heading() {
@@ -142,12 +152,10 @@ export class Walker {
     if (!model) return;
     let v = this.vehicles.get(model.id);
     if (!v) {
-      const paint = { value: new THREE.Vector4() };
-      const mesh = new THREE.Mesh(model.shape(), moverMaterial(this.world.nightfall, paint, { value: 0 }));
-      mesh.castShadow = true;
-      if (model.light) mesh.add(beacon(mesh.geometry));
-      this.vehicles.set(model.id, (v = { mesh, paint }));
-      this.body.add(mesh);
+      v = buildModel(model, this.world.nightfall, { value: new THREE.Vector4() });
+      if (model.light) v.mesh.add(beacon(v.mesh.geometry));
+      this.vehicles.set(model.id, v);
+      this.body.add(v.mesh);
     }
     const c = color ?? new THREE.Color(model.color);
     v.paint.value.set(c.r, c.g, c.b, 0);
@@ -216,7 +224,7 @@ export class Walker {
     const [e, n] = [this.east + Math.sin(facing) * step, this.north + Math.cos(facing) * step];
     const [long, wide] = [model.size[0] - 0.3, model.size[1] - 0.1];
     const clear = (a: number) =>
-      [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].every(([f, r]) => this.world.clear(e + Math.sin(a) * f + Math.cos(a) * r, n + Math.cos(a) * f - Math.sin(a) * r));
+      [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].every(([f, r]) => this.room(e + Math.sin(a) * f + Math.cos(a) * r, n + Math.cos(a) * f - Math.sin(a) * r));
     if (clear(facing)) [this.east, this.north, this.facing] = [e, n, facing];
     else if (clear(this.facing)) [this.east, this.north] = [e, n];
     else if (!this.wedged(long, wide)) this.speed *= -0.25;
@@ -235,7 +243,7 @@ export class Walker {
 
   private wedged(long: number, wide: number): boolean {
     const [f, r] = [[Math.sin(this.facing), Math.cos(this.facing)], [Math.cos(this.facing), -Math.sin(this.facing)]];
-    return [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].some(([a, b]) => !this.world.clear(this.east + f[0] * a + r[0] * b, this.north + f[1] * a + r[1] * b));
+    return [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].some(([a, b]) => !this.room(this.east + f[0] * a + r[0] * b, this.north + f[1] * a + r[1] * b));
   }
 
   /** Puts you somewhere else, on the nearest spot you can stand. */
@@ -246,24 +254,71 @@ export class Walker {
     if (this.travel !== 'fly') this.land();
   }
 
+  /** Somewhere this way of travelling can go. */
+  private room(e: number, n: number): boolean {
+    return this.travel === 'sail' ? this.world.afloat(e, n) : this.world.clear(e, n);
+  }
   private land() {
-    for (let r = 0; r < this.world.place.radius * 2; r += 2) {
-      for (let k = 0; k < Math.max(1, r * 2); k++) {
-        const a = (k / Math.max(1, r * 2)) * Math.PI * 2;
-        const e = this.east + Math.cos(a) * r;
-        const n = this.north + Math.sin(a) * r;
-        if (this.world.clear(e, n)) {
-          [this.east, this.north, this.up] = [e, n, 0];
-          return;
-        }
+    const wide = this.travel === 'sail' ? (this.model?.size[0] ?? 4) + 3 : 0;
+    const fits = (e: number, n: number) => this.room(e, n) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
+    for (let r = 0; r < this.world.place.radius * 2; r += Math.max(1.5, r * 0.05)) {
+      const around = Math.max(1, Math.min(72, Math.round(r * 2)));
+      for (let k = 0; k < around; k++) {
+        const a = (k / around) * Math.PI * 2;
+        const [e, n] = [this.east + Math.cos(a) * r, this.north + Math.sin(a) * r];
+        if (!fits(e, n)) continue;
+        [this.east, this.north, this.up] = [e, n, 0];
+        return;
       }
     }
     [[this.east, this.north], this.up] = [this.world.place.spawn, 0];
   }
 
+  /** Helicopters, planes, drones and blimps. */
+  private piloting(model: Model, x: number, y: number, dt: number) {
+    const { climb, slowest } = model.flight!;
+    const fast = this.held.has('ShiftLeft') || this.held.has('ShiftRight');
+    const top = model.top[fast ? 1 : 0];
+    const airborne = this.up > 0.6;
+    const least = airborne ? slowest : 0;
+    const want = y > 0.05 ? top * y : y < -0.05 ? (slowest ? least : -top * 0.35) : slowest ? Math.max(least, this.speed * 0.995) : 0;
+    this.speed += THREE.MathUtils.clamp(want - this.speed, -model.pull * dt, model.pull * dt);
+    const lift = THREE.MathUtils.clamp((this.held.has('Space') ? 1 : 0) - (this.held.has('KeyC') ? 1 : 0) + this.lift, -1, 1) * climb;
+    // A plane needs speed under its wings before it leaves the water.
+    const may = airborne || this.speed >= slowest ? lift : Math.min(0, lift);
+    this.climbing += (may - this.climbing) * Math.min(1, dt * 2.2);
+    const agile = slowest ? Math.min(0.9, 16 / Math.max(12, this.speed)) : model.group === 'air' && model.size[0] > 20 ? 0.25 : 1.5;
+    const turn = x * agile * (slowest && !airborne ? 0.6 : 1);
+    this.facing += turn * dt;
+    this.roll += (THREE.MathUtils.clamp((turn * Math.abs(this.speed)) / 14, -0.85, 0.85) - this.roll) * Math.min(1, dt * 3);
+    const before = this.floor;
+    const [e, n] = [this.east + Math.sin(this.facing) * this.speed * dt, this.north + Math.cos(this.facing) * this.speed * dt];
+    const reach = Math.min(12, model.size[0]) * Math.sign(this.speed || 1);
+    const up = THREE.MathUtils.clamp(this.up + this.climbing * dt, 0, CEILING);
+    if (Math.hypot(e, n) > this.world.place.radius - 4) {
+      // Turn back at the edge of what's been built.
+      this.onEdge();
+      const home = Math.atan2(-this.east, -this.north);
+      this.facing += Math.atan2(Math.sin(home - this.facing), Math.cos(home - this.facing)) * Math.min(1, dt * 1.6);
+      if (Math.hypot(e, n) < Math.hypot(this.east, this.north) || Math.hypot(e, n) < this.world.place.radius + 60) [this.east, this.north] = [e, n];
+    } else if (this.free(e + Math.sin(this.facing) * reach, n + Math.cos(this.facing) * reach, up) && this.free(e, n, up)) [this.east, this.north] = [e, n];
+    else {
+      // Rise over what's in the way instead of crashing into it.
+      this.speed = slowest ? this.speed : this.speed * 0.9;
+      this.climbing = climb * 1.6;
+      this.up += climb * 1.6 * dt;
+      return;
+    }
+    this.up = Math.max(0, up + before - this.floor);
+    if (this.up === 0) this.climbing = Math.max(0, this.climbing);
+    this.since += dt;
+    if (this.since > 1.2 && Math.abs(this.speed) > 0.5) this.look += Math.atan2(Math.sin(this.facing - this.look), Math.cos(this.facing - this.look)) * Math.min(1, dt * 2.2);
+  }
+
   /** Eases up and down kerbs instead of jumping. */
   private step = 0.1;
   private get floor() {
+    if (this.travel === 'sail' || (this.model?.flight && this.world.afloat(this.east, this.north))) return this.world.waterAt(this.east, this.north);
     return this.world.ground(this.east, this.north);
   }
 
@@ -281,7 +336,7 @@ export class Walker {
     let x = this.stick.x;
     let y = this.stick.y;
     for (const k of this.held) if (KEYS[k]) [x, y] = [x + KEYS[k][0], y + KEYS[k][1]];
-    if (this.model) this.driving(this.model, this.active ? THREE.MathUtils.clamp(x, -1, 1) : 0, this.active ? THREE.MathUtils.clamp(y, -1, 1) : 0, dt);
+    if (this.model) this[this.model.flight ? 'piloting' : 'driving'](this.model, this.active ? THREE.MathUtils.clamp(x, -1, 1) : 0, this.active ? THREE.MathUtils.clamp(y, -1, 1) : 0, dt);
     const amount = !this.model && this.active ? Math.min(1, Math.hypot(x, y)) : 0;
     if (amount > 0.05) {
       const fast = this.held.has('ShiftLeft') || this.held.has('ShiftRight');
@@ -313,9 +368,19 @@ export class Walker {
     const rider = this.body.children[0];
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
     const slope = Math.atan((this.world.ground(this.east + de, this.north + dn) - this.world.ground(this.east - de, this.north - dn)) / 1.2);
-    this.body.position.set(this.east, this.floor + this.up + (this.travel === 'fly' ? 0 : this.step), -this.north);
+    this.body.position.set(this.east, this.floor + this.up + (this.travel === 'fly' || this.travel === 'sail' ? 0 : this.step), -this.north);
     if (!this.model) this.roll = 0;
-    this.body.rotation.set(this.roll, Math.PI / 2 - this.facing, this.model ? slope : lean);
+    let [rock, nose] = [this.roll, this.model ? slope : lean];
+    if (this.model && this.travel === 'sail') {
+      // Ride the waves, bow up at speed.
+      const [long, wide] = [this.model.size[0] * 0.8, this.model.size[1]];
+      const [f, r] = [[Math.sin(this.facing), Math.cos(this.facing)], [Math.cos(this.facing), -Math.sin(this.facing)]];
+      const wave = (a: number, b: number) => this.world.waterAt(this.east + f[0] * a + r[0] * b, this.north + f[1] * a + r[1] * b);
+      nose = Math.atan2(wave(long, 0) - wave(-long, 0), long * 2) + Math.min(0.1, Math.max(0, this.speed) * 0.005);
+      rock = this.roll * 0.45 - Math.atan2(wave(0, wide) - wave(0, -wide), wide * 2) * 0.7;
+    } else if (this.model?.flight) nose = this.model.flight.slowest ? Math.atan2(this.climbing, Math.max(20, this.speed)) : -this.speed * 0.006;
+    this.body.rotation.set(rock, Math.PI / 2 - this.facing, nose);
+    if (this.model?.spin) this.vehicles.get(this.model.id)!.turn(performance.now() / 1000);
     const sat = this.model?.rider;
     if (sat) {
       // Lean from the hips, which stay on the saddle.
@@ -328,14 +393,14 @@ export class Walker {
     }
     if (this.model?.light) {
       const on = Math.floor(performance.now() / 260) % 2;
-      const lights = this.vehicles.get(this.model.id)!.mesh.children[0];
+      const lights = this.vehicles.get(this.model.id)!.mesh.children.at(-1)!;
       lights.children.forEach((l, i) => ((l as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.color.set(i ? '#2a5cff' : '#ff2018').multiplyScalar(i === on ? 3.2 : 0.35)));
     }
   }
 
   get head() {
     if (this.ride) return this.seat.clone().add(new THREE.Vector3(0, this.ride.line.route.kind === 'ferry' ? 7 : 2.4, 0));
-    return new THREE.Vector3(this.east, this.floor + this.up + 1.85, -this.north);
+    return new THREE.Vector3(this.east, this.floor + this.up + (this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
   }
 
   /** Where the camera belongs behind you, pulled in when a wall is in the way. */
@@ -347,14 +412,14 @@ export class Walker {
       Math.cos(this.look) * Math.cos(this.pitch),
     );
     let reach = 1.2;
-    const most = this.ride ? FOLLOW[this.ride.line.route.kind] : this.travel === 'fly' ? 11 : this.model ? 4.4 + this.model.size[0] * 1.5 : 4.6;
+    const most = this.ride ? FOLLOW[this.ride.line.route.kind] : this.model ? (this.model.size[0] < 0.35 ? 2.4 : 4.4) + this.model.size[0] * 1.5 : this.travel === 'fly' ? 11 : 4.6;
     for (let d = 1.2; d <= most; d += 0.2) {
       const p = head.clone().addScaledVector(back, d);
       if (this.world.solidAt(p.x, -p.z, p.y)) break;
       reach = d;
     }
     const p = head.clone().addScaledVector(back, reach);
-    p.y = Math.max(p.y, this.world.ground(p.x, -p.z) + 0.5);
+    p.y = Math.max(p.y, this.world.ground(p.x, -p.z) + 0.5, this.travel === 'sail' ? this.world.waterAt(p.x, -p.z) + 0.6 : -Infinity);
     return p;
   }
 

@@ -11,6 +11,7 @@ export interface Spot {
   tint?: THREE.Color;
   /** Taken away for now. */
   gone?: boolean;
+  matrix?: THREE.Matrix4;
 }
 export interface Part {
   geometry: THREE.BufferGeometry;
@@ -27,10 +28,15 @@ export class Scatter implements Layer {
   private meshes: THREE.InstancedMesh[];
   private last = new THREE.Vector3(Infinity, 0, 0);
   private range: number;
+  /** Nothing closer than this, for things another layer draws in more detail. */
+  private from: number;
+  private step: number;
   private max: number;
 
-  constructor(spots: Spot[], parts: Part[], { range = 200, max = 400, shadow = true } = {}) {
+  constructor(spots: Spot[], parts: Part[], { range = 200, max = 400, shadow = true, from = 0, step = range / 10 }: { range?: number; max?: number; shadow?: boolean; from?: number; step?: number } = {}) {
     this.range = range;
+    this.from = from;
+    this.step = step;
     this.max = max;
     for (const s of spots) {
       const key = `${Math.floor(s.east / range)},${Math.floor(s.north / range)}`;
@@ -60,7 +66,7 @@ export class Scatter implements Layer {
   }
 
   update({ focus }: Pick<Moment, 'focus'>) {
-    if (Math.hypot(focus.x - this.last.x, focus.z - this.last.z) < this.range / 10) return;
+    if (Math.hypot(focus.x - this.last.x, focus.z - this.last.z) < this.step) return;
     this.last.copy(focus);
     const [e, n] = [focus.x, -focus.z];
     const [x, y] = [Math.floor(e / this.range), Math.floor(n / this.range)];
@@ -70,19 +76,22 @@ export class Scatter implements Layer {
         for (const s of this.cells.get(`${i},${j}`) ?? []) {
           if (s.gone) continue;
           const d = Math.hypot(s.east - e, s.north - n);
-          if (d < this.range) near.push({ s, d });
+          if (d < this.range && d >= this.from) near.push({ s, d });
         }
       }
     }
     if (near.length > this.max) near = near.sort((a, b) => a.d - b.d).slice(0, this.max);
     const o = new THREE.Object3D();
     near.forEach(({ s }, i) => {
-      o.position.set(s.east, s.up, -s.north);
-      o.rotation.y = s.turn ?? 0;
-      o.scale.setScalar(s.scale ?? 1);
-      o.updateMatrix();
+      if (!s.matrix) {
+        o.position.set(s.east, s.up, -s.north);
+        o.rotation.y = s.turn ?? 0;
+        o.scale.setScalar(s.scale ?? 1);
+        o.updateMatrix();
+        s.matrix = o.matrix.clone();
+      }
       for (const m of this.meshes) {
-        m.setMatrixAt(i, o.matrix);
+        m.setMatrixAt(i, s.matrix!);
         const coat = m.geometry.getAttribute('coat');
         // Paintwork takes the colour on its own, so tyres and glass stay as they are.
         if (s.tint && coat) coat.setXYZW(i, s.tint.r, s.tint.g, s.tint.b, 0);

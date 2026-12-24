@@ -142,7 +142,9 @@ body[data-mode='page'] { background: var(--cloud); }
 .panel p { margin-top: 0.35rem; color: var(--soft); }
 .panel label { display: block; margin-top: 0.9rem; font-weight: 600; }
 .panel input { width: 100%; accent-color: var(--ink); }
-.panel .travel { border: 0; padding: 0; margin-top: 0.9rem; display: grid; grid-template-columns: repeat(4, 1fr); background: #dcebf9; border-radius: 999px; }
+.panel .tick { display: flex; align-items: center; gap: 0.5rem; }
+.panel .tick input { width: auto; }
+.panel .travel { border: 0; padding: 0; margin-top: 0.9rem; display: grid; grid-template-columns: repeat(5, 1fr); font-size: 0.95rem; background: #dcebf9; border-radius: 999px; }
 .panel .travel label { margin: 0; text-align: center; cursor: pointer; position: relative; }
 .panel .travel input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
 .panel .travel span { display: block; padding: 0.35rem 0; border-radius: 999px; }
@@ -220,6 +222,9 @@ dialog p { margin-top: 0.4rem; color: var(--soft); }
 .picked { position: absolute; left: 1rem; bottom: 1rem; background: var(--cloud); border-radius: 1.1rem; padding: 0.9rem 1.2rem 1.1rem; max-width: calc(100% - 2rem); }
 .picked h2 { font-size: 1.3rem; }
 #share-spot { position: absolute; right: 1rem; bottom: 1rem; }
+
+.climb { position: fixed; z-index: 4; right: var(--gutter); bottom: 14rem; display: grid; gap: 0.6rem; }
+.climb button { width: 3.4rem; height: 3.4rem; border: 0; border-radius: 50%; background: rgb(251 253 255 / 0.85); color: var(--ink); font-size: 1.2rem; touch-action: none; }
 .minimap { position: fixed; z-index: 3; right: var(--gutter); bottom: 2.6rem; width: 10.5rem; height: 10.5rem; border-radius: 50%; border: 4px solid var(--cloud); cursor: pointer; background: #9cc6ea; }
 .speed { position: fixed; z-index: 3; right: calc(var(--gutter) + 11.3rem); bottom: 3rem; font-weight: 800; font-size: 1.5rem; font-variant-numeric: tabular-nums; background: var(--cloud); border-radius: 0.8rem; padding: 0.2rem 0.8rem; }
 @media (pointer: coarse) { .minimap { width: 7rem; height: 7rem; bottom: 3.2rem; } .speed { right: calc(var(--gutter) + 0.6rem); bottom: 10.8rem; font-size: 1.2rem; } }

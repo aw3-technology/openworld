@@ -98,6 +98,7 @@
           <label><input type="radio" name="travel" value="walk" checked /><span>Walk</span></label>
           <label><input type="radio" name="travel" value="bike" /><span>Bike</span></label>
           <label><input type="radio" name="travel" value="drive" /><span>Drive</span></label>
+          <label><input type="radio" name="travel" value="sail" /><span>Sail</span></label>
           <label><input type="radio" name="travel" value="fly" /><span>Fly</span></label>
         </fieldset>
         <div class="todo">
@@ -113,7 +114,12 @@
           <select id="line"><option value="">Choose a line</option></select>
         </div>
         <label for="sky">Weather</label>
-        <select id="sky"><option value="">What it’s really like now</option><option value="clear">Clear</option><option value="fog">Fog rolling in</option><option value="rain">Rain</option></select>
+        <select id="sky"><option value="">What it’s really like now</option><option value="clear">Clear</option><option value="wisps">High wisps</option><option value="mackerel">Mackerel sky</option><option value="puffy">Puffy clouds</option><option value="overcast">Overcast</option><option value="fog">Fog rolling in</option><option value="drizzle">Drizzle</option><option value="rain">Rain</option><option value="windy">Very windy</option><option value="storm">Thunderstorm</option></select>
+        <label for="sea">Waves</label>
+        <select id="sea"><option value="">Whatever the wind raises</option><option value="0.05">Flat calm</option><option value="0.5">Light chop, half a metre</option><option value="1.2">Choppy, over a metre</option><option value="2.4">Rough, over two metres</option></select>
+        <label for="moon">Moon</label>
+        <select id="moon"><option value="">Tonight’s real moon</option><option value="0">New moon</option><option value="0.12">Waxing crescent</option><option value="0.25">First quarter</option><option value="0.37">Waxing gibbous</option><option value="0.5">Full moon</option><option value="0.63">Waning gibbous</option><option value="0.75">Last quarter</option><option value="0.88">Waning crescent</option></select>
+        <label class="tick"><input id="lines" type="checkbox" />Name the constellations</label>
         <label for="clock">Time of day</label>
         <input id="clock" type="range" min="0" max="1439" step="1" />
         <button id="reset-clock" class="link" type="button" hidden>Return to now</button>
@@ -165,6 +171,7 @@
       </section>
       <button id="board" class="button board" type="button" hidden></button>
       <p id="hint" class="hint" role="status"></p>
+      <div id="climb" class="climb" hidden><button id="up" type="button" aria-label="Go up">▲</button><button id="down" type="button" aria-label="Go down">▼</button></div>
       <div id="stick" class="stick" aria-hidden="true"><span></span></div>
       <p class="credit">Maps © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Hills from <a href="https://mapterhorn.com/attribution">Mapterhorn</a>. Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. Traffic and people are simulated.</p>
     </div>

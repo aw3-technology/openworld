@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { circle } from '../geo/geometry.ts';
+import { contains } from '../geo/geometry.ts';
 import { slopeAt } from '../geo/terrain.ts';
-import type { Building, Details, Features, Place, Terrain } from '../geo/types.ts';
+import type { Building, Details, Features, Place, StreetTrees, Terrain } from '../geo/types.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
+import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
 import { Props } from '../modules/props.ts';
@@ -11,17 +12,22 @@ import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { CAR_KINDS, carGeometry } from '../modules/vehicles.ts';
 import { bridgeLanes, bridgeMeshes } from './bridge.ts';
-import { at, flat, PAVEMENT_Y, WATER_Y, type City, type Shape } from './build.ts';
+import { at, PAVEMENT_Y, WATER_Y, type City, type Shape } from './build.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { merge, moverMaterial, paint } from './shapes.ts';
+import { Heavens } from './heavens.ts';
 import { Solids } from './solids.ts';
-import { treeMaterial, treeShape } from './tree.ts';
+import { Fauna } from '../modules/fauna.ts';
+import { Meadow, Trees } from '../modules/flora.ts';
 import { bustle, carLanes, hash, poseAt, walkLanes, type Lane } from '../sim/movers.ts';
+import { aroundPole, direction, litPart, moonAt, siderealTime, type Vec } from '../sim/heavens.ts';
+import { phases, SEA_GLSL, seaFor, swell } from '../sim/sea.ts';
 import { sunFrom } from '../sim/sun.ts';
 import type { Weather } from '../sim/weather.ts';
 
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const palette = (colors: string[]) => colors.map((c) => new THREE.Color(c));
 
 const CARS = palette(['#f4f5f6', '#2b2f36', '#8b939c', '#c8ccd0', '#3a5f94', '#a6362f', '#e8b83a']);
@@ -58,7 +64,7 @@ export class PlaceScene {
   private awake = { value: 1 };
   private dome = {
     top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
-    sun: { value: new THREE.Vector3() }, glow: { value: 1 }, stars: { value: 0 },
+    sun: { value: new THREE.Vector3() }, glow: { value: 1 }, moon: { value: new THREE.Vector3(0, -1, 0) }, night: { value: 0 }, sheets: { value: new THREE.Vector4() }, flash: { value: 0 },
     noise: { value: billows() }, cloud: { value: 0 }, drift: { value: 0 }, cloudLight: { value: new THREE.Color() },
   };
   /** One pool per body style. */
@@ -76,6 +82,16 @@ export class PlaceScene {
   private rainFall = { value: 0 };
   private waves = { value: 0 };
   private chop = { value: 1 };
+  private phase = { value: new THREE.Vector4() };
+  /** Trough to crest, in metres. */
+  private size = { value: 0.3 };
+  private sea!: THREE.Mesh;
+  private seaSeconds = 0;
+  heavens = new Heavens();
+  /** Chosen by the visitor. Null follows the real thing. */
+  chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
+  /** How bright lightning is right now, 0 to 1. */
+  lightning = 0;
   private water: THREE.MeshStandardMaterial;
   /** 0 is dry ground, 1 is standing water. */
   private wet = { value: 0 };
@@ -84,7 +100,7 @@ export class PlaceScene {
   private mirrored = '';
   private ambient: THREE.WebGLRenderTarget | null = null;
 
-  constructor(place: Place, f: Features, terrain: Terrain, city: City, details: Details | null) {
+  constructor(place: Place, f: Features, terrain: Terrain, city: City, details: Details | null, trees: StreetTrees | null) {
     this.place = place;
     this.terrain = terrain;
     this.features = f;
@@ -97,7 +113,6 @@ export class PlaceScene {
     this.water = this.waterMaterial();
     this.addGround();
     this.buildingMeshes = this.addBuildings();
-    this.addTrees();
     this.addLamps();
 
     const bridges = f.bridges ?? [];
@@ -108,8 +123,12 @@ export class PlaceScene {
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [0.021, 0.05].flatMap((cell, far) => FIGURES.map((f) => this.addInstances(figureGeometry(f, cell), far ? MAX_WALKERS : 24)));
     this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
+    const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), night: this.night };
+    const few = matchMedia('(pointer: coarse)').matches;
+    const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
+    this.add(new Trees(trees, f.trees, site, month, few), new Meadow(f.areas, f.roads, site, few), new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
+    this.add(new Traffic(place.radius, this.afloat.bind(this), this.waterAt.bind(this), this.night, matchMedia('(pointer: coarse)').matches));
     if (details) {
-      const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), night: this.night };
       this.transit = new Transit(details.routes, site);
       const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
       const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): [number, number] => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
@@ -181,6 +200,18 @@ export class PlaceScene {
     return this.solids.canStand(east, north);
   }
 
+  /** Height of the water above sea level, waves and all. */
+  waterAt(east: number, north: number): number {
+    return WATER_Y + swell(east, north, this.seaSeconds, this.size.value);
+  }
+  get waveHeight() {
+    return this.size.value;
+  }
+  /** Whether there's open water here. */
+  afloat(east: number, north: number): boolean {
+    return Math.hypot(east, north) < this.place.radius - 6 && !this.features.land.some((l) => contains(l, east, north));
+  }
+
   private addBuildings(): THREE.Mesh[] {
     const material = facadeMaterial({ night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
     return this.city.buildings.map((b) => {
@@ -196,26 +227,34 @@ export class PlaceScene {
   private waterMaterial(): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({ color: '#16384a', roughness: 0.16 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
+      Object.assign(s.uniforms, { uSwell: this.size, uPhase: this.phase, uEdge: { value: this.place.radius }, uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vSea;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position;');
+        .replace('#include <common>', `#include <common>\nvarying vec3 vSea;${SEA_GLSL}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec2 spot = position.xz + modelMatrix[3].xz;
+          transformed.y += seaWave(spot).y * smoothstep(420.0, 60.0, length(position.xz));
+          vSea = vec3(spot.x, transformed.y + modelMatrix[3].y, spot.y);`);
       s.fragmentShader = s.fragmentShader
         .replace(
           '#include <common>',
           `#include <common>
-          varying vec3 vSea; uniform sampler2D uNoise; uniform float uTime, uChop; uniform vec3 uTop, uHorizon;
+          varying vec3 vSea; uniform sampler2D uNoise; uniform float uTime, uChop, uEdge;${SEA_GLSL} uniform vec3 uTop, uHorizon;
           float swell(vec2 p) {
             return texture2D(uNoise, p / 61.0 + uTime * vec2(0.006, 0.004)).r + 0.6 * texture2D(uNoise, p / 23.0 - uTime * vec2(0.011, -0.007)).r + 0.3 * texture2D(uNoise, p.yx / 7.0 + uTime * vec2(0.03, 0.02)).r;
           }`,
         )
         .replace(
           '#include <normal_fragment_maps>',
-          `vec2 q = vSea.xz; float far = length(vSea - cameraPosition); float e = 0.35 + far * 0.004;
+          `vec2 q = vSea.xz; if (length(q) > uEdge) discard; float far = length(vSea - cameraPosition); float e = 0.35 + far * 0.004;
           float h0 = swell(q);
           vec3 ripple = normalize(vec3(h0 - swell(q + vec2(e, 0.0)), e / (0.9 * uChop) , h0 - swell(q + vec2(0.0, e))));
           ripple = normalize(mix(ripple, vec3(0.0, 1.0, 0.0), smoothstep(300.0, 2600.0, far) * 0.8));
-          normal = normalize((viewMatrix * vec4(ripple, 0.0)).xyz);`,
+          vec3 wave = seaWave(q);
+          ripple = normalize(ripple - vec3(wave.x, 0.0, wave.z) * smoothstep(1400.0, 100.0, far));
+          normal = normalize((viewMatrix * vec4(ripple, 0.0)).xyz);
+          // White water, only where big waves break.
+          float torn = texture2D(uNoise, q / 9.0 + uTime * 0.01).r * 0.6 + texture2D(uNoise, q / 3.1).r * 0.4;
+          float foam = smoothstep(0.55, 0.95, uSwell * 0.42) * smoothstep(0.35, 0.95, wave.y / max(uSwell * 0.5, 0.01)) * smoothstep(0.79, 0.87, torn);`,
         )
         .replace(
           '#include <opaque_fragment>',
@@ -224,6 +263,7 @@ export class PlaceScene {
           vec3 above = mix(uHorizon, uTop, pow(clamp(up.y, 0.0, 1.0), 0.5));
           float skim = 0.03 + 0.85 * pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
           outgoingLight = mix(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, above, skim) + reflectedLight.directSpecular * 0.7;
+          outgoingLight = mix(outgoingLight, (uHorizon + reflectedLight.directDiffuse * 4.0) * 0.8, foam * 0.85);
           #include <opaque_fragment>`,
         );
     };
@@ -238,8 +278,7 @@ export class PlaceScene {
       uniforms: this.dome,
       vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: `
-        uniform vec3 top, horizon, sun, cloudLight; uniform float glow, stars, cloud, drift; uniform sampler2D noise; varying vec3 vP;
-        float hash(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.55); }
+        uniform vec3 top, horizon, sun, cloudLight, moon; uniform float glow, night, cloud, drift, flash; uniform vec4 sheets; uniform sampler2D noise; varying vec3 vP;
         void main() {
           vec3 d = normalize(vP);
           vec3 c = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.55));
@@ -250,15 +289,46 @@ export class PlaceScene {
           vec3 ember = mix(vec3(1.0, 0.46, 0.16), vec3(0.95, 0.40, 0.42), smoothstep(0.02, 0.42, d.y));
           c = mix(c, ember, low * towards * exp(-max(d.y, 0.0) * 4.2) * 0.85);
           c += vec3(1.0, 0.72, 0.42) * (pow(s, 8.0) * 0.18 + pow(s, 900.0) * 3.0) * glow;
-          c += step(0.9985, hash(floor(d * 210.0))) * stars * smoothstep(0.02, 0.3, d.y) * 0.8;
+          // The moon, lit from wherever the sun really is. Drawn a little large, as it always seems.
+          float edge = dot(d, moon);
+          const float SIZE = 0.0125;
+          if (edge > 0.0 && night > 0.0) {
+            vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), moon)); vec3 over = cross(moon, side);
+            vec2 q = vec2(dot(d, side), dot(d, over)) / SIZE;
+            float r2 = dot(q, q);
+            float inside = smoothstep(1.0, 0.9, r2);
+            vec3 face = side * q.x + over * q.y - moon * sqrt(max(0.0, 1.0 - r2));
+            float lit = smoothstep(-0.04, 0.16, dot(face, sun));
+            float seas = 0.72 + 0.5 * texture2D(noise, q * 0.13 + 0.4).r - 0.25 * smoothstep(0.8, 0.88, texture2D(noise, q * 0.09 + 0.1).r);
+            c = mix(c, vec3(1.0, 0.97, 0.9) * (lit * seas * 1.35 + 0.018), inside * (0.35 + 0.65 * night) * (lit * 0.98 + 0.02 * night));
+            c += vec3(0.55, 0.65, 0.9) * (pow(edge, 700.0) * 0.22 + pow(edge, 40.0) * 0.035) * night * (0.5 - 0.5 * dot(sun, moon));
+          }
           if (d.y > 0.01) {
             vec2 p = d.xz / (d.y + 0.16) * 0.11 + vec2(drift, drift * 0.4);
+            float rim = smoothstep(0.01, 0.16, d.y);
+            vec3 dusk = ember * 1.1; float fire = low * towards * exp(-d.y * 3.0);
+            // High wisps, combed out by the wind.
+            vec2 w = mat2(0.86, -0.5, 0.5, 0.86) * (p * 0.8 + 0.17); w += (texture2D(noise, p * 0.7).rg - 0.5) * 0.16;
+            float hair = texture2D(noise, w * vec2(0.55, 3.4)).r * 0.55 + texture2D(noise, w * vec2(1.7, 9.0)).r * 0.3 + texture2D(noise, w * 0.8).r * 0.35;
+            float a1 = smoothstep(1.05 - sheets.x * 0.12, 1.15 - sheets.x * 0.1, hair) * 0.7 * step(0.02, sheets.x);
+            c = mix(c, mix(cloudLight * 1.02, dusk, fire * 0.85), a1 * rim);
+            // Ripples at middle height, in patches.
+            float cells = texture2D(noise, p * 6.5 + (texture2D(noise, p * 2.0).rg - 0.5) * 0.25).r * 0.7 + texture2D(noise, p * 15.0).r * 0.3;
+            float field = texture2D(noise, p * 0.75 + 0.6).r;
+            float a2 = smoothstep(0.765, 0.83, cells) * smoothstep(0.96 - sheets.y * 0.2, 1.02 - sheets.y * 0.17, field) * 0.85 * step(0.02, sheets.y);
+            c = mix(c, mix(cloudLight * (0.86 + cells * 0.24), dusk, fire * 0.8), a2 * rim);
+            // Puffs and banks low down.
             float n = texture2D(noise, p).r * 0.6 + texture2D(noise, p * 2.7 + 0.3).r * 0.28 + texture2D(noise, p * 6.3).r * 0.12;
-            float lit = n - texture2D(noise, p + sun.xz * 0.02).r * 0.6 - 0.2;
-            float a = smoothstep(0.80 - cloud * 0.62, 1.0 - cloud * 0.55, n) * smoothstep(0.01, 0.16, d.y);
-            vec3 near = mix(cloudLight, horizon * 1.05, smoothstep(0.5, 0.0, d.y) * 0.7) + vec3(1.0, 0.5, 0.25) * pow(s, 5.0) * glow * 0.35;
-            near = mix(near, ember * 1.1, low * towards * exp(-d.y * 3.0) * 0.6);
-            c = mix(c, near * (0.82 + 0.5 * clamp(lit + 0.2, 0.0, 0.5)), a * 0.92);
+            float lit = n - (texture2D(noise, p + sun.xz * 0.03).r * 0.6 + texture2D(noise, p * 2.7 + 0.3 + sun.xz * 0.05).r * 0.28) - 0.05;
+            float bank = 0.93 - sheets.z * 0.33; float a = smoothstep(bank, bank + 0.028, n) * rim * step(0.02, sheets.z);
+            float belly = smoothstep(bank, bank + 0.11, n);
+            vec3 near = mix(cloudLight, horizon * 1.05, smoothstep(0.5, 0.0, d.y) * 0.6) * (0.92 - belly * 0.3 + clamp(lit, -0.12, 0.2) * 1.5) + vec3(1.0, 0.5, 0.25) * pow(s, 5.0) * glow * 0.35;
+            near = mix(near, dusk, fire * 0.6);
+            c = mix(c, near, a * 0.94);
+            // One grey lid over everything.
+            float lid = texture2D(noise, p * 0.6).r * 0.6 + texture2D(noise, p * 2.1 + 0.2).r * 0.4;
+            c = mix(c, mix(cloudLight * 0.8, horizon, 0.45) * (0.72 + lid * 0.5) * (1.0 - sheets.w * 0.42), smoothstep(0.75, 1.0, sheets.z) * rim * 0.96);
+            c += vec3(0.75, 0.8, 1.0) * flash * smoothstep(0.66, 0.88, lid) * rim;
           }
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
@@ -267,6 +337,7 @@ export class PlaceScene {
     });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 24), material);
     dome.frustumCulled = false;
+    this.scene.add(this.heavens.object);
     dome.onBeforeRender = (_r, _s, camera) => dome.position.setFromMatrixPosition(camera.matrixWorld);
     this.scene.add(dome);
     const copy = new THREE.Mesh(dome.geometry, material);
@@ -279,7 +350,7 @@ export class PlaceScene {
   private bounce = new THREE.MeshBasicMaterial();
   /** Lights everything from the live sky, redrawn only when the sky has changed. */
   reflectSky(renderer: THREE.WebGLRenderer) {
-    const key = [this.sunAltitude.toFixed(0), this.dome.cloud.value.toFixed(1), this.dome.sun.value.x.toFixed(1)].join();
+    const key = [this.sunAltitude.toFixed(0), this.dome.cloud.value.toFixed(1), this.dome.sheets.value.toArray().map((v) => v.toFixed(1)).join(), this.dome.sun.value.x.toFixed(1)].join();
     if (key === this.mirrored) return;
     this.mirrored = key;
     this.mirror ??= new THREE.PMREMGenerator(renderer);
@@ -319,7 +390,25 @@ export class PlaceScene {
       new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(grid, 3)),
       new THREE.LineBasicMaterial({ color: '#b5c6d8' }),
     );
-    const water = new THREE.Mesh(flat([circle(radius)], WATER_Y), this.water);
+    // Rings that widen with distance, so waves are finest where you're looking from.
+    const small = matchMedia('(pointer: coarse)').matches;
+    const [around, growth] = small ? [80, 1.075] : [168, 1.043];
+    const pos: number[] = [0, 0, 0];
+    const index: number[] = [];
+    let rings = 0;
+    for (let r = 1.6; r < radius * 2.1; r *= growth, rings++) for (let k = 0; k < around; k++) pos.push(Math.cos((k / around) * Math.PI * 2) * r, 0, Math.sin((k / around) * Math.PI * 2) * r);
+    for (let k = 0; k < around; k++) index.push(0, 1 + ((k + 1) % around), 1 + k);
+    for (let i = 1; i < rings; i++) {
+      for (let k = 0; k < around; k++) {
+        const [p, q] = [1 + (i - 1) * around + k, 1 + (i - 1) * around + ((k + 1) % around)];
+        index.push(p, q, p + around, q, q + around, p + around);
+      }
+    }
+    const net = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setIndex(index);
+    net.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    const water = (this.sea = new THREE.Mesh(net, this.water));
+    water.position.y = WATER_Y;
+    water.frustumCulled = false;
     const bank = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, -WATER_Y, 128, 1, true).translate(0, WATER_Y / 2, 0),
       new THREE.MeshStandardMaterial({ color: '#dbe5ee', side: THREE.BackSide, roughness: 1 }),
@@ -384,22 +473,6 @@ export class PlaceScene {
     const sides = new THREE.Mesh(unpack(this.city.edges), new THREE.MeshStandardMaterial({ color: '#a19c92', roughness: 1, side: THREE.DoubleSide }));
     for (const m of [sides, water, blank, ...meshes]) m.receiveShadow = true;
     this.scene.add(blank, lines, water, bank, sides, ...meshes);
-  }
-
-  private addTrees() {
-    const mesh = new THREE.InstancedMesh(treeShape(), treeMaterial(), Math.max(1, this.features.trees.length));
-    mesh.count = this.features.trees.length;
-    const o = new THREE.Object3D();
-    this.features.trees.forEach((t, i) => {
-      o.position.copy(at(t, this.ground(...t)));
-      o.rotation.y = hash(i) * 6;
-      o.scale.setScalar(0.75 + hash(i + 50) * 0.6);
-      o.updateMatrix();
-      mesh.setMatrixAt(i, o.matrix);
-      mesh.setColorAt(i, new THREE.Color().setHSL(0.16 + 0.08 * hash(i + 9), 0.3, 0.62 + 0.3 * hash(i + 20)));
-    });
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.scene.add(mesh);
   }
 
   private addInstances(shape: THREE.BufferGeometry, max: number) {
@@ -496,7 +569,21 @@ export class PlaceScene {
     const dir = new THREE.Vector3(s.east, s.up, -s.north);
     this.dome.sun.value.copy(dir);
     this.dome.glow.value = (1 - cloud * 0.85) * THREE.MathUtils.smoothstep(s.altitude, -8, 1);
-    this.dome.stars.value = (1 - THREE.MathUtils.smoothstep(s.altitude, -14, -5)) * (1 - cloud);
+    const [lat, lon] = this.place.center;
+    const dark = 1 - THREE.MathUtils.smoothstep(s.altitude, -11, -2);
+    this.dome.night.value = 1 - THREE.MathUtils.smoothstep(s.altitude, -8, 14);
+    const facing = dir.toArray() as Vec;
+    const { ra, dec } = moonAt(time);
+    // A chosen phase puts the moon as far round from the sun as that phase would be.
+    const moon = this.chosen.moon === null ? direction(ra, dec, lat, siderealTime(lon, time)) : aroundPole(facing, this.chosen.moon * Math.PI * 2, lat);
+    this.dome.moon.value.set(...moon);
+    const moonlight = THREE.MathUtils.smoothstep(moon[1], -0.02, 0.2) * litPart(facing, moon);
+    this.dome.sheets.value.set(weather?.high ?? 0.1, weather?.middle ?? 0, weather?.low ?? 0.2, weather?.storm ? 1 : 0);
+    const beat = Math.floor(time.getTime() / 4000);
+    const into = (time.getTime() % 4000) / 1000;
+    this.lightning = weather?.storm && hash(beat) < 0.3 ? Math.exp(-into * 5) * (0.6 + hash(beat + 0.5) * 0.4) : 0;
+    this.dome.flash.value = calm ? this.lightning * 0.15 : this.lightning;
+    this.heavens.update(lat, lon, time, dark * (1 - cloud * 0.92) * (1 - moonlight * 0.35), this.camera.position);
     const mix = (a: string, b: string, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), t);
     this.dome.cloud.value = cloud;
     this.dome.drift.value = ((time.getTime() / 1000) * (2 + (weather?.wind ?? 8)) * 0.000004) % 1;
@@ -510,14 +597,14 @@ export class PlaceScene {
     // After dark the same light stands in for the moon.
     const up = s.altitude > -1;
     this.sun.color.set(up ? '#fff3e0' : '#9db6e8').lerp(new THREE.Color('#ff9d5c'), up ? low * 0.7 : 0);
-    this.sun.intensity = up ? 3.4 * THREE.MathUtils.smoothstep(s.altitude, -1, 9) * (1 - cloud * 0.75) * 1.25 + 0.05 : 0.45 * (1 - cloud * 0.6);
-    const from = up ? dir.clone() : new THREE.Vector3(0.45, 0.75, 0.35).normalize();
+    this.sun.intensity = up ? 3.4 * THREE.MathUtils.smoothstep(s.altitude, -1, 9) * (1 - cloud * 0.75) * 1.25 + 0.05 : (0.1 + 0.6 * moonlight) * (1 - cloud * 0.6);
+    const from = up ? dir.clone() : moon[1] > 0.05 ? new THREE.Vector3(...moon) : new THREE.Vector3(0.45, 0.75, 0.35).normalize();
     from.y = Math.max(from.y, 0.06);
     this.sun.position.copy(focus).addScaledVector(from.normalize(), 700);
     this.sun.target.position.copy(focus);
     this.sky.color.copy(this.dome.top.value).lerp(new THREE.Color('#fff8ee'), 0.68);
     this.sky.groundColor.set('#8d8a80').multiplyScalar(0.35 + day * 0.65);
-    this.sky.intensity = 0.34 + day * 0.2;
+    this.sky.intensity = 0.46 + day * 0.08 + this.dome.flash.value * 1.6;
     this.scene.environmentIntensity = 0.72 + day * (0.16 - cloud * 0.1);
     const wet = (weather?.rain ?? 0) > 0 ? 1 : 0;
     this.wet.value += (wet - this.wet.value) * 0.02;
@@ -535,6 +622,11 @@ export class PlaceScene {
     this.rainFall.value = (performance.now() / 1000) % 1000;
     this.waves.value = (performance.now() / 1000) % 3600;
     this.chop.value = 0.5 + Math.min(1.2, (weather?.wind ?? 8) / 25);
+    this.seaSeconds = time.getTime() / 1000;
+    const rough = this.chosen.sea ?? seaFor(weather?.wind ?? 8);
+    this.size.value += (rough - this.size.value) * 0.03;
+    this.phase.value.set(...(phases(this.seaSeconds) as [number, number, number, number]));
+    this.sea.position.set(this.camera.position.x, WATER_Y, this.camera.position.z);
 
     const seconds = time.getTime() / 1000;
     const busy = bustle(localHour);
