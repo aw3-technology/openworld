@@ -274,12 +274,12 @@ async function start() {
     if (quality.value || document.hidden || dt > 0.4) return;
     slow.frames++;
     slow.spent += dt;
-    if (slow.spent < 4) return;
+    if (slow.spent < 2.5) return;
     const fps = slow.frames / slow.spent;
     slow.frames = slow.spent = 0;
     if (fps > 34) return;
     if (shaded && city?.glow) shaded = false;
-    else if (sharpness > 0.6) sharpness = Math.max(0.55, sharpness - 0.2);
+    else if (sharpness > 0.6) sharpness = Math.max(0.55, sharpness - (fps < 22 ? 0.2 : 0.1));
     else if (fancy) fancy = false;
     else return;
     resize();
@@ -436,7 +436,7 @@ async function start() {
 
   // The city is built on another thread, so the globe keeps turning meanwhile.
   const phone = matchMedia('(pointer: coarse)').matches;
-  const surfacesReady = loadSurfaces(true, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const surfacesReady = loadSurfaces(true, Math.min(phone ? 4 : 8, renderer.capabilities.getMaxAnisotropy()));
   let walker: Walker | null = null;
   let glow: ReturnType<typeof afterglow> | undefined;
   const chosen: PlaceScene['chosen'] = { moon: null, sea: null };

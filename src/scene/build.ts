@@ -49,6 +49,30 @@ function pack(g: THREE.BufferGeometry): Shape {
   return out;
 }
 
+/** Stores a corner once when it comes up again within the next few, as both halves of a wall do. Faces stay in order. */
+export function compact(shape: Shape): Shape {
+  const lists = Object.values(shape);
+  const n = lists[0].array.length / lists[0].size;
+  const index = new Uint32Array(n);
+  let kept = 0;
+  for (let i = 0; i < n; i++) {
+    let found = -1;
+    for (let k = kept - 1; k >= 0 && k >= kept - 5 && found < 0; k--) {
+      let same = true;
+      for (const { array, size } of lists) for (let c = 0; c < size && same; c++) same = array[k * size + c] === array[i * size + c];
+      if (same) found = k;
+    }
+    if (found < 0) {
+      for (const { array, size } of lists) for (let c = 0; c < size; c++) array[kept * size + c] = array[i * size + c];
+      found = kept++;
+    }
+    index[i] = found;
+  }
+  const out: Shape = { index: { array: index, size: 1, normalized: false } };
+  for (const [name, a] of Object.entries(shape)) out[name] = { ...a, array: a.array.slice(0, kept * a.size) };
+  return out;
+}
+
 const ROOFS = ['#8f8c86', '#b5b2aa', '#77756f', '#a39d92', '#c6c3bb'];
 /** Buildings and ground are drawn in squares this wide, so what's out of view costs nothing. */
 const CHUNK = 420;
@@ -493,7 +517,7 @@ function buildings(solids: Solids): City['buildings'] {
     chunk.parts.push(...pieces);
     chunk.owners.push({ end: chunk.faces, index: i });
   });
-  return [...chunks.values()].map((c) => ({ shape: pack(merge(c.parts)), owners: c.owners }));
+  return [...chunks.values()].map((c) => ({ shape: compact(pack(merge(c.parts))), owners: c.owners }));
 }
 
 /** Answers whether a spot is on any street. */
@@ -791,7 +815,7 @@ function ground(f: Features, terrain: Terrain, solids: Solids, paved: Paved, onS
   for (const [a, b] of limitLines(f.roads, controls)) add(ribbon([a, b], 0.3, 0.29), '#efeee8', PLAIN);
   add(covers(f, onStreet), '#5c5854', COVER);
   edges.push(lay(paved, solids, add));
-  return { shapes: drape.shapes(), edges: pack(merge(edges)) };
+  return { shapes: drape.shapes(), edges: compact(pack(merge(edges))) };
 }
 
 /** The two halves take about as long as each other, so they can be built side by side. */
