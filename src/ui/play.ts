@@ -18,6 +18,7 @@ import { Blaze } from '../modules/blaze.ts';
 import { $, button, el, icon, store } from './dom.ts';
 import { Chart, drawMarks, gazetteer, Minimap, search, sights, type Found } from './map.ts';
 import { phone as makePhone } from './phone.ts';
+import { dinner, talkTo } from './dinner.ts';
 import { together } from './together.ts';
 
 const GROUPS: [Model['group'], string][] = [['board', 'Boards'], ['bike', 'Bikes'], ['motorcycle', 'Motorcycles'], ['car', 'Cars'], ['service', 'On duty'], ['boat', 'Boats'], ['air', 'Aircraft']];
@@ -553,6 +554,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     }));
     levels.showModal();
   }
+  const table = dinner({ walker, hint, nearby: () => mobile.nearby(), chat: (who) => mobile.chat(who) });
   let doorway: ReturnType<PlaceScene['doorway']> = null;
   const ORDERS = ['Coffee and something warm. You feel better already.', 'The special. It’s exactly what the city tastes like.', 'You sit for a minute and watch people go by.'];
   let ordered = 0;
@@ -564,8 +566,10 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if (inside) {
       if (inside.riding) return null;
       if (inside.inCabin) return { text: 'Choose a floor', act: chooseFloor };
+      const meal = table.offer();
+      if (meal) return meal;
       if (inside.atDoor) return { text: 'Go outside', act: () => walker.goOut() };
-      if (who) return { text: `Talk to the ${who.role.title}`, act: () => mobile.chat(who) };
+      if (who) return { text: talkTo(who.role), act: () => mobile.chat(who) };
       const kind = inside.kindAt(inside.storey);
       if (kind === 'clothes') return { text: 'Try on clothes', act: () => mobile.wardrobe(inside.name) };
       if (kind === 'food') return { text: 'Order something', act: () => hint(ORDERS[ordered++ % ORDERS.length]) };
@@ -617,6 +621,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     },
     update(dt: number) {
       group.update();
+      table.update(dt);
       if (run?.update({ at: here(), way: walker.ride ? 'ride' : walker.travel, speed: walker.speed }, dt)) showStep();
       const step = run?.step;
       if (run && step?.do === 'go' && step.fire) {

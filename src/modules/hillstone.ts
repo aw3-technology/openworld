@@ -4,6 +4,7 @@ import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
 import type { Moment } from './layer.ts';
+import { dishOf, served } from './meal.ts';
 import type { Setting } from '../scene/interior.ts';
 
 /**
@@ -343,7 +344,9 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
 const LEDGE = 1.22;
 /** Tall paper lamps that stand along the ledges. */
 const lampOn = (x: number, y: number, z: number) => [tube(0.1, 0.03, x, y + 0.015, z, '#2b1a10', 0.1, 0.5), tube(0.105, 0.48, x, y + 0.27, z, LAMP.color, 0.105, 0, LAMP.glow)];
-const place = (x: number, y: number, z: number) => [piece(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 8).rotateX(Math.PI / 2).translate(x, y + 0.03, z), { color: '#f4f1ea' }), tube(0.03, 0.13, x - 0.25, y + 0.07, z, '#cfdde2', 0.035, 0.9)];
+const place = (x: number, y: number, z: number) => [piece(new THREE.CylinderGeometry(0.017, 0.017, 0.22, 14).rotateX(Math.PI / 2).translate(x, y + 0.03, z), { color: '#f4f1ea' }), tube(0.03, 0.13, x - 0.25, y + 0.07, z, '#cfdde2', 0.035, 0.9)];
+/** A napkin and a glass at the edge of a small table, clear of where a plate goes. */
+const setting = (s: number) => [piece(new THREE.CylinderGeometry(0.017, 0.017, 0.22, 14).rotateX(Math.PI / 2).translate(s * 0.28, 0.81, s * 0.34), { color: '#f4f1ea' }), tube(0.03, 0.13, s * 0.05, 0.85, s * 0.4, '#cfdde2', 0.035, 0.9)];
 const stool = (x: number, z: number) => [tube(0.19, 0.09, x, 0.76, z, LEATHER, 0.19, 0.4), ...[-1, 1].flatMap((s) => [-1, 1].map((t) => tube(0.022, 0.74, x + s * 0.14, 0.37, z + t * 0.14, CHERRY, 0.022, 0.4))), box(0.32, 0.03, 0.32, x, 0.28, z, CHERRY)];
 const seatAt = (x: number, z: number, turn: number) => [box(0.48, 0.09, 0.48, 0, 0.45, 0, '#1d1a19', 0.4), box(0.07, 0.5, 0.48, -0.23, 0.74, 0, '#1d1a19', 0.4), ...[-1, 1].flatMap((s) => [-1, 1].map((t) => box(0.045, 0.42, 0.045, s * 0.2, 0.21, t * 0.2, WOOD)))].map((g) => g.rotateY(turn).translate(x, 0, z));
 const oval = (r: [number, number, number], at: [number, number, number], color: string, shine = 0.9) => piece(new THREE.SphereGeometry(1, 22, 16).scale(...r).translate(...at), { color, shine });
@@ -419,6 +422,8 @@ const furniture: Setting['furniture'] = {
   halfWall: () => merge([...Array.from({ length: 13 }, (_, r) => Array.from({ length: 13 }, (_, c) => box(0.36, 0.078, 0.265, 0, 0.05 + r * 0.088, -1.68 + c * 0.28 + (r % 2 ? 0.07 : -0.07), ['#54423b', '#5e4a42', '#4b3a34'][Math.floor(hash(r * 13 + c) * 3)], 0.15))).flat(), box(0.33, 1.15, 3.55, 0, 0.575, 0, '#8d8176'), box(0.42, 0.07, 3.75, 0, 1.185, 0, '#5e4a42')]),
   blind: () => merge([...Array.from({ length: 22 }, (_, i) => piece(new THREE.BoxGeometry(0.05, 0.012, 2.3).rotateZ(0.5).translate(0, 0.95 + i * 0.092, 0), { color: '#8a4a20', glow: '#2e1204' })), box(0.08, 0.09, 2.34, 0, 2.98, 0, CHERRY), ...[-0.7, 0.7].map((z) => box(0.055, 2.05, 0.03, 0.002, 1.95, z, '#7a3f1c'))]),
   penguins: () => merge([...penguin(0.92, 0, 0.2, 0.1), ...penguin(0.76, 0.02, -0.22, -0.25)]).translate(0, LEDGE, 0),
+  bigPenguin: () => merge([box(0.8, 0.16, 0.8, 0, 0.08, 0, '#54504a', 0.3), ...penguin(1.5, 0, 0, 0).map((g) => g.translate(0, 0.16, 0))]),
+  frenchDip: () => served(dishOf('dip')).rotateY(Math.PI / 2).translate(-0.1, 0.792, -0.2),
   fern: () => merge([tube(0.17, 0.3, 0, LEDGE + 0.15, 0, '#4a423b', 0.25), ...leaves(70, 0.42, 0.55, LEDGE + 0.32, ['#3f7a45', '#5d9450', '#2f6238'])]),
   flowers: () => merge([tube(0.07, 0.42, 0, LEDGE + 0.21, 0, '#b9c4c4', 0.12, 0.9), ...leaves(16, 0.2, 0.3, LEDGE + 0.42, ['#3b6b3a']), ...Array.from({ length: 22 }, (_, i) => ball(0.055, Math.cos(i * 2.4) * 0.22 * hash(i), LEDGE + 0.62 + hash(i * 3) * 0.26, Math.sin(i * 2.4) * 0.22 * hash(i), i % 3 ? '#d81f4a' : '#f06a86'))]),
   palm: () => merge([tube(0.24, 0.5, 0, 0.25, 0, '#3b3733', 0.32), ...Array.from({ length: 5 }, (_, i) => tube(0.02, 1.5, Math.cos(i * 1.3) * 0.1, 1.2, Math.sin(i * 1.3) * 0.1, '#6b5a3c')), ...leaves(150, 0.55, 1.35, 0.95, ['#2f6238', '#3f7a45', '#4f8a4a'])]),
@@ -448,7 +453,7 @@ const furniture: Setting['furniture'] = {
     box(0.05, 1.05, 0.055, 0.07, 1.45, 0, '#17110d', 0.5), box(0.07, 0.16, 0.09, 0.05, 2.02, 0, '#5b2f14', 0.6), box(0.05, 0.03, 0.16, 0.16, 0.72, 0, '#c9a678'), tube(0.012, 0.2, 0, 0.08, 0, '#b9bdc2'),
   ]),
   hostStand: () => merge([box(0.5, 1.08, 1.1, 0, 0.54, 0, WOOD, 0.4), piece(new THREE.BoxGeometry(0.6, 0.05, 1.2).rotateZ(0.12).translate(0, 1.13, 0), { color: CHERRY, shine: 0.6 }), box(0.3, 0.03, 0.22, 0, 1.19, 0.2, '#2a5f6b')]),
-  table: () => merge([box(0.95, 0.05, 0.95, 0, 0.75, 0, '#a65a2c', 0.6), tube(0.05, 0.72, 0, 0.36, 0, '#2a1a12'), tube(0.28, 0.04, 0, 0.02, 0, '#2a1a12'), ...place(0.28, 0.78, 0), ...place(-0.2, 0.78, 0.1), ...seatAt(-0.82, 0, 0), ...seatAt(0.82, 0, Math.PI)]),
+  table: () => merge([box(0.95, 0.05, 0.95, 0, 0.75, 0, '#a65a2c', 0.6), tube(0.05, 0.72, 0, 0.36, 0, '#2a1a12'), tube(0.28, 0.04, 0, 0.02, 0, '#2a1a12'), ...[-1, 1].flatMap((s) => setting(s)), ...seatAt(-0.82, 0, 0), ...seatAt(0.82, 0, Math.PI)]),
   bar: () => {
     const bottles = Array.from({ length: 72 }, (_, i) => tube(0.04, 0.27, -2.7 + (i % 24) * 0.235, [1.17, 1.6, 2.03][Math.floor(i / 24)] + 0.14, (i % 2 ? 0.07 : -0.07), ['#6b3a12', '#26472c', '#c98a35', '#d9e2e0', '#7a1e1a'][Math.floor(hash(i) * 5)], 0.025, 0.95));
     // Wine glasses hanging by their feet from a rack.
@@ -476,7 +481,7 @@ const ALONG_U = Math.atan2(U[1], U[0]);
 const [UP, IN, DOWN, OUT] = [0, 1, 2, 3].map((k) => ALONG_U + (k * Math.PI) / 2);
 const EAST = Math.atan2(ALONG[1], ALONG[0]);
 export const hillstoneRoom: Setting = (() => {
-  const s: Setting = { floor: 'carpet', tint: '#a08466', ceiling: '#25292c', wall: () => brick('#7d584a', 0.3), furniture, items: [], people: [], lamps: [] };
+  const s: Setting = { floor: 'carpet', tint: '#a08466', ceiling: '#25292c', wall: () => brick('#7d584a', 0.3), furniture, items: [], people: [], lamps: [], seats: [] };
   const set = (name: string, p: Point, turn: number, blocks: [forward: number, left: number, r: number][] = []) => {
     const [c, k] = [Math.cos(turn), Math.sin(turn)];
     s.items.push({ name, at: p, turn, blocks: blocks.map(([f, l, r]) => ({ x: p[0] + c * f - k * l, y: p[1] + k * f + c * l, r })) });
@@ -486,12 +491,21 @@ export const hillstoneRoom: Setting = (() => {
   const who = (n: number) => ['diner', 'guest', 'office', 'elder'][Math.floor(hash(n) * 4)];
 
   item('room', [0, 0], UP);
-  const booth = (u: number, v: number, turn: number) => {
+  /** A place to sit, given from the middle of the table: `f` along the way it's turned, `l` to its left. */
+  const free = (p: Point, turn: number, o: { at: Spot; faces: number; up: number; top: number; spots: Spot[]; drink: Spot; server: [Spot, Spot] }) => {
+    const [c, k] = [Math.cos(turn), Math.sin(turn)];
+    const on = ([f, l]: Spot): Point => [p[0] + c * f - k * l, p[1] + k * f + c * l];
+    s.seats!.push({ at: on(o.at), turn: turn + o.faces, up: o.up, top: o.top, spots: o.spots.map(on), drink: on(o.drink), server: [on(o.server[0]), on(o.server[1])] });
+  };
+  /** `guests` says who sits on each side, or null for a free bench. Left out, it's up to chance. */
+  const booth = (u: number, v: number, turn: number, guests?: Record<number, string | null>) => {
     item('booth', [u, v], turn, [[-0.3, 0.95, 0.55], [0.3, 0.95, 0.55], [-0.3, -0.95, 0.55], [0.3, -0.95, 0.55], [0, 0, 0.65], [-0.4, 0, 0.6]]);
-    for (const side of [-1, 1]) if (hash(u * 3.3 + v * 1.7 + side) < 0.62) {
+    for (const side of [-1, 1]) {
       const [c, k] = [Math.cos(turn), Math.sin(turn)];
       const p = within(u, v);
-      person(who(u + v * 2 + side), [p[0] - k * side * 0.86 + c * 0.1, p[1] + c * side * 0.86 + k * 0.1], turn - (side * Math.PI) / 2, true, 0.05);
+      const guest = guests ? guests[side] : hash(u * 3.3 + v * 1.7 + side) < 0.62 ? who(u + v * 2 + side) : null;
+      if (guest) person(guest, [p[0] - k * side * 0.86 + c * 0.1, p[1] + c * side * 0.86 + k * 0.1], turn - (side * Math.PI) / 2, true, 0.05);
+      else free(p, turn, { at: [0.36, side * 0.84], faces: (-side * Math.PI) / 2, up: 0.05, top: 0.79, spots: [[0.38, side * 0.2], [0.05, 0], [-0.3, side * 0.2], [0.4, -side * 0.2], [-0.3, -side * 0.2]], drink: [0.08, side * 0.31], server: [[3, 0.1], [1.15, 0.1]] });
     }
   };
   // Booths under the windows, then two rows back to back along a ledge.
@@ -507,6 +521,8 @@ export const hillstoneRoom: Setting = (() => {
   for (const u of [3.62, 27.98]) item('halfWall', [u, 5.45], UP, [-1.6, -0.8, 0, 0.8, 1.6].map((l): [number, number, number] => [0, l, 0.42]));
   // They stand where you see them as you come in.
   item('penguins', [10.4, 5.45], IN);
+  // The big one, on its own stone, facing whoever comes in.
+  item('bigPenguin', [2.5, 8.6], DOWN - 0.66, [[0, 0, 0.5]]);
   item('fern', [15.8, 5.45], IN);
   item('flowers', [7.9, 5.45], IN);
   item('fern', [21.1, 5.45], IN);
@@ -531,19 +547,29 @@ export const hillstoneRoom: Setting = (() => {
   item('crane', [9.5, 12.4], OUT);
   item('ledgeLamp', [9.5, 14.4], UP);
   for (const v of [12.1, 14.75]) booth(8.4, v, DOWN);
-  for (const v of [9.7]) booth(12.6, v, OUT);
+  // Steven Taylor's booth, with a French dip on the table. The bench across from him is free.
+  booth(12.6, 9.7, OUT, { 1: 'steven', [-1]: null });
+  item('frenchDip', [12.6, 9.7], OUT);
 
   // The bar, behind the south windows, with the old name over it.
   set('bar', pointOf([5.2, -4.35]), EAST, Array.from({ length: 8 }, (_, i): [number, number, number] => [-3.2 + i * 0.914, 0, 1.75]));
   person('waiter', pointOf([4, -3.7]), EAST - Math.PI / 2, false, 0, ['What can I get you? The bar’s first come, first served.']);
   person('waiter', pointOf([6.8, -5]), EAST + Math.PI / 2);
+  // The other stools are free.
+  const taken = [[2.1, 1], [3, 1], [5.65, 1], [7.4, 1], [3, -1], [4.75, -1], [8.3, -1]];
+  for (const side of [-1, 1]) for (let i = 0; i < 8; i++) {
+    const x = -3.1 + i * 0.885;
+    if (taken.some(([t, on]) => on === -side && Math.abs(t - 5.2 - x) < 0.5)) continue;
+    free(pointOf([5.2, -4.35]), EAST, { at: [x, side * 2.05], faces: (-side * Math.PI) / 2, up: 0.33, top: 1.1, spots: [[x, side * 1.42], [x + 0.3, side * 1.32], [x - 0.3, side * 1.32]], drink: [x + 0.19, side * 1.53], server: [[x < 0 ? -2.9 : 2.9, side * 0.75], [x * 0.85, side * 0.75]] });
+  }
   for (const [x, side] of [[2.1, 1], [3, 1], [5.65, 1], [7.4, 1], [3, -1], [4.75, -1], [8.3, -1]]) person(who(x * 5 + side), pointOf([x, -4.35 + side * 2.05]), side > 0 ? EAST + Math.PI / 2 : EAST - Math.PI / 2, true, 0.33);
   set('houstons', pointOf([8, -0.45]), EAST + Math.PI / 2);
 
   // Tables in the glass corner that looks out on the back patio.
   for (const [u, v] of [[-1.2, 11.6], [1.3, 13.6], [3.8, 16], [6.2, 18.6], [2.4, 10.6], [4.9, 13.1]] as Spot[]) {
     item('table', [u, v], UP, [[0, 0, 0.95]]);
-    for (const side of [-1, 1]) if (hash(u * 1.9 + v * 5 + side) < 0.65) person(who(u + v + side), within(u + side * 0.76, v), side > 0 ? DOWN : UP, true, 0.03);
+    for (const side of [-1, 1]) if (hash(u * 1.9 + v * 5 + side) >= 0.65) free(within(u, v), UP, { at: [side * 0.76, 0], faces: side > 0 ? Math.PI : 0, up: 0.03, top: 0.78, spots: [[side * 0.27, side * 0.02], [side * 0.2, side * 0.32], [-side * 0.06, -side * 0.05], [-side * 0.34, -side * 0.2]], drink: [side * 0.1, -side * 0.22], server: [[side * 0.4, 2.6], [side * 0.2, 0.95]] });
+    else person(who(u + v + side), within(u + side * 0.76, v), side > 0 ? DOWN : UP, true, 0.03);
   }
   // The trio that plays every night, in the far corner.
   item('piano', [34.2, 11.1], UP, [[0.8, 0, 1.05], [-0.7, 0, 0.45]]);

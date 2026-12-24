@@ -5,6 +5,7 @@ import type { Building, Point, Ring, Shop } from '../geo/types.ts';
 import { figureGeometry, seated } from '../modules/figures.ts';
 import { cafeTable, isFood, withCoat, type Someone } from '../modules/folk.ts';
 import { HILLSTONE, hillstoneRoom } from '../modules/hillstone.ts';
+import { Meal, type Seat } from '../modules/meal.ts';
 import { ROLES } from '../modules/roles.ts';
 import { hash } from '../sim/movers.ts';
 import { merge, moverMaterial, piece } from './shapes.ts';
@@ -22,6 +23,8 @@ export interface Setting {
   /** `blocks` are circles you can't walk through. */
   items: { name: string; at: Point; turn: number; blocks: { x: number; y: number; r: number }[] }[];
   people: { role: string; at: Point; turn: number; sit: boolean; up: number; says?: string[] }[];
+  /** Places you can sit down and eat. */
+  seats?: Seat[];
   /** Hanging lamps. */
   lamps: Point[];
 }
@@ -416,6 +419,24 @@ export class Interior {
     const list = this.rooms.get(this.storey)?.people ?? [];
     return list.map((p) => ({ p, d: Math.hypot(p.at[0] - this.here[0], p.at[1] - this.here[1]) })).filter((x) => x.d < reach).sort((a, b) => a.d - b.d)[0]?.p ?? null;
   }
+  private seats: Seat[] = [];
+  /** The nearest free seat, if there's one within reach. */
+  seatNear(reach = 1.7): Seat | null {
+    if (this.storey > 0) return null;
+    return this.seats.map((s) => ({ s, d: Math.hypot(s.at[0] - this.here[0], s.at[1] - this.here[1]) })).filter((x) => x.d < reach).sort((a, b) => a.d - b.d)[0]?.s ?? null;
+  }
+  /** Sets a table for you, with someone to bring the food. */
+  dine(seat: Seat): Meal {
+    const { things } = materials();
+    const server = new THREE.InstancedMesh(withCoat(figureGeometry(ROLES.waiter.figure, 0.024, 0.009), 1), things, 1);
+    server.setMatrixAt(0, new THREE.Matrix4());
+    server.frustumCulled = false;
+    const c = new THREE.Color(ROLES.waiter.coat);
+    server.geometry.getAttribute('coat').setXYZW(0, c.r, c.g, c.b, 0.55);
+    const meal = new Meal(seat, things, server);
+    this.rooms.get(0)!.group.add(meal.object);
+    return meal;
+  }
   call(to: number) {
     if (this.inCabin && to !== this.storey) this.lift = { from: this.storey, to, t: 0 };
   }
@@ -625,6 +646,7 @@ export class Interior {
         put.set(name, [...(put.get(name) ?? []), { e: at[0], n: at[1], turn: way }]);
         things.push(...blocks);
       }
+      this.seats = (setting.seats ?? []).filter((s) => !gone.some((g) => Math.hypot(g[0] - s.at[0], g[1] - s.at[1]) < 1.3));
       for (const p of setting.people) if (!inWay(...p.at, 0.3) && !gone.some((g) => Math.hypot(g[0] - p.at[0], g[1] - p.at[1]) < 1.3)) seat(p.role, p.at, p.turn, p.sit, p.up, p.says);
       lamps.push(...setting.lamps);
     }
@@ -704,7 +726,7 @@ export class Interior {
         mesh.setMatrixAt(i, o.matrix);
         if (who) {
           const c = new THREE.Color(ROLES[who].coat);
-          g.getAttribute('coat').setXYZW(i, c.r, c.g, c.b, hash(s.e * 3.1));
+          g.getAttribute('coat').setXYZW(i, c.r, c.g, c.b, ROLES[who].skin ?? hash(s.e * 3.1));
         }
       });
       mesh.userData.own = !!who;
@@ -733,4 +755,36 @@ export class Interior {
   }
 }
 const bodies = new Map<string, THREE.BufferGeometry>();
-export const body = (role: string) => bodies.get(role) ?? bodies.set(role, figureGeometry(ROLES[role].figure, 0.026)).get(role)!;
+export const body = (role: string) => bodies.get(role) ?? bodies.set(role, ROLES[role].hearingAid ? merge([figureGeometry(ROLES[role].figure, 0.018, 0.007), ...olderFace(), ...hearingAid(1), ...hearingAid(-1)]) : figureGeometry(ROLES[role].figure, 0.026)).get(role)!;
+/** Fine features for someone you'll sit across from: lids, white eyebrows, a thin smile and the lines of a long life. */
+function olderFace() {
+  const line = (points: [number, number, number][], r: number, color: string) => piece(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 12, r, 6), { color });
+  // Takes the colour of the skin.
+  const skin = (g: THREE.BufferGeometry) => {
+    const part = g.getAttribute('part');
+    for (let i = 0; i < part.count; i++) part.setX(i, 2);
+    return g;
+  };
+  return [
+    ...[-1, 1].flatMap((s) => [
+      piece(new THREE.SphereGeometry(0.0105, 14, 10).translate(0.0925, 1.652, s * 0.034), { color: '#f3efe8', shine: 0.5 }),
+      piece(new THREE.SphereGeometry(0.0052, 12, 8).translate(0.0992, 1.652, s * 0.0335), { color: '#4d6f86', shine: 0.6 }),
+      piece(new THREE.SphereGeometry(0.0027, 8, 6).translate(0.1024, 1.652, s * 0.0333), { color: '#0c0d10', shine: 0.9 }),
+      skin(piece(new THREE.SphereGeometry(0.0122, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42).rotateZ(-0.35).translate(0.0925, 1.6525, s * 0.034), { color: '#ffffff' })),
+      skin(piece(new THREE.SphereGeometry(0.0118, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.3).rotateZ(Math.PI + 0.35).translate(0.0925, 1.6505, s * 0.034), { color: '#ffffff' })),
+      line([[0.0985, 1.671, s * 0.018], [0.0985, 1.6755, s * 0.034], [0.089, 1.672, s * 0.052]], 0.0034, '#e9e6df'),
+      line([[0.101, 1.612, s * 0.021], [0.0985, 1.597, s * 0.029], [0.0935, 1.583, s * 0.032]], 0.0011, '#a9745f'),
+      ...[-1, 0, 1].map((k) => line([[0.0815, 1.652 + k * 0.004, s * 0.0535], [0.074, 1.652 + k * 0.009, s * 0.062]], 0.0009, '#b07c66')),
+    ]),
+    line([[0.0945, 1.5865, -0.02], [0.1, 1.583, -0.009], [0.101, 1.5822, 0], [0.1, 1.583, 0.009], [0.0945, 1.5865, 0.02]], 0.0021, '#a4604f'),
+  ];
+}
+/** The part that sits behind the ear, and the clear tube that goes over it. */
+function hearingAid(side: number) {
+  const over = new THREE.CatmullRomCurve3([[-0.022, 1.672], [-0.008, 1.688], [0.014, 1.68], [0.02, 1.655], [0.012, 1.64]].map(([x, y], i) => new THREE.Vector3(x, y, side * (0.106 + (i > 1 ? 0.003 : 0)))));
+  return [
+    piece(new THREE.CapsuleGeometry(0.0085, 0.026, 4, 10).rotateZ(-0.35).translate(-0.028, 1.652, side * 0.104), { color: '#8b9299', shine: 0.7 }),
+    piece(new THREE.TubeGeometry(over, 16, 0.0028, 6), { color: '#e6edf0', shine: 0.9 }),
+    piece(new THREE.SphereGeometry(0.0065, 10, 8).translate(0.011, 1.638, side * 0.106), { color: '#d9dee2', shine: 0.6 }),
+  ];
+}

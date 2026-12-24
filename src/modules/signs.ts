@@ -97,6 +97,11 @@ export class Signs implements Layer {
     this.object.add(this.boards, this.awnings, this.blades);
   }
 
+  /** Takes down the signs of buildings that are made by hand. */
+  without(buildings: string[]) {
+    this.shops = this.shops.filter(({ s }) => !s.building || !buildings.includes(s.building.split('#')[0]));
+  }
+
   private paint(slot: number, { name }: Shop, seed: number) {
     const c = this.canvas.getContext('2d')!;
     // The first row of slots is at the bottom of the image.

@@ -7,6 +7,12 @@ export interface Role {
   /** How they introduce themselves. */
   title: string;
   figure: Figure;
+  /** A real name, for someone in particular. Everyone else gets a made-up one. */
+  name?: string;
+  /** From 0, dark, to 1, light. Left out, it varies. */
+  skin?: number;
+  /** An older face, with a hearing aid in each ear. */
+  hearingAid?: boolean;
   /** Colour of the top. */
   coat: string;
   /** What they say when you stop to talk. */
@@ -33,14 +39,15 @@ export const ROLES: Record<string, Role> = Object.fromEntries([
   role('musician', 'musician', '#2f2a3d', { hair: 'beanie', hairColor: '#8a3b2a', top: 'hoodie' }, ['This one’s about the fog.', 'The echo by the water does half the work.']),
   role('courier', 'courier', '#1f8a6b', { hair: 'cap', hairColor: '#1f8a6b', top: 'tank', legs: 'shorts', bag: true }, ['Flat street, then a wall. That’s cycling here.', 'I’ll race you down.'], 'race'),
   role('skipper', 'boat skipper', '#dfe3e6', { hair: 'cap', hairColor: '#22314a', top: 'jacket' }, ['There’s a gap in the wind behind the island.', 'Keep well clear of the ferries.'], 'rescue'),
+  { ...role('steven', 'regular', '#5d7391', { hairColor: '#efede8', top: 'jacket', blank: true }, ['They call me Mr. Burlingame, but Hillstone restaurant is my favorite. I love the French Dip Sandwiches.']), name: 'Steven Taylor', skin: 1, hearingAid: true },
 ].map((r) => [r.id, r]));
 
 const FIRST = ['Maya', 'Leo', 'Ana', 'Wei', 'Priya', 'Sam', 'Rosa', 'Kenji', 'Nadia', 'Theo', 'Linh', 'Omar', 'Grace', 'Mateo', 'Ines', 'Jun', 'Ruth', 'Malik', 'Elena', 'Kofi', 'Mei', 'Diego', 'Hana', 'Eli', 'Zara', 'Tomas', 'Amara', 'Nikhil', 'Bea', 'Carlos'];
 const LAST = ['Chen', 'Rivera', 'Okafor', 'Kim', 'Rossi', 'Patel', 'Nguyen', 'Haddad', 'Silva', 'Tanaka', 'Moreau', 'Santos', 'Wong', 'Garcia', 'Ali', 'Novak', 'Reyes', 'Lam', 'Costa', 'Singh'];
 
 /** A made-up person, the same one every time for the same seed. Their number uses digits kept aside for fiction. */
-export function person(seed: number): { name: string; number: string } {
+export function person(seed: number, role?: Role): { name: string; number: string } {
   const pick = (list: string[], k: number) => list[Math.floor(hash(seed * 1.37 + k) * list.length)];
-  return { name: `${pick(FIRST, 1)} ${pick(LAST, 2)}`, number: `415-555-01${String(Math.floor(hash(seed * 2.71 + 3) * 100)).padStart(2, '0')}` };
+  return { name: role?.name ?? `${pick(FIRST, 1)} ${pick(LAST, 2)}`, number: `415-555-01${String(Math.floor(hash(seed * 2.71 + 3) * 100)).padStart(2, '0')}` };
 }
 export const lineOf = (r: Role, k: number) => r.lines[k % r.lines.length];

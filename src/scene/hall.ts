@@ -8,7 +8,7 @@ import { body, materials, type Interior, type RoomKind } from './interior.ts';
 import { merge, piece } from './shapes.ts';
 
 /** What the rest of the game needs from the inside of a building, however it was made. */
-export type Indoors = Pick<Interior, 'object' | 'name' | 'height' | 'door' | 'inward' | 'storey' | 'storeys' | 'building' | 'canGo' | 'blocked' | 'update' | 'nearest' | 'call' | 'riding' | 'inCabin' | 'atDoor' | 'kindAt' | 'floorName' | 'dispose'> & { core: { lift: boolean } | null };
+export type Indoors = Pick<Interior, 'object' | 'name' | 'height' | 'door' | 'inward' | 'storey' | 'storeys' | 'building' | 'canGo' | 'blocked' | 'update' | 'nearest' | 'call' | 'riding' | 'inCabin' | 'atDoor' | 'kindAt' | 'floorName' | 'dispose'> & Partial<Pick<Interior, 'seatNear' | 'dine'>> & { core: { lift: boolean } | null };
 
 /** Metres across the building's own plan. */
 export type Spot = [x: number, z: number];

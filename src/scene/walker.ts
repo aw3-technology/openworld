@@ -3,6 +3,7 @@ import { buildModel, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import type { Ride } from '../modules/transit.ts';
 import type { Look } from '../ui/phone.ts';
 import type { Point, RouteKind } from '../geo/types.ts';
+import type { Seat } from '../modules/meal.ts';
 import type { Indoors } from './hall.ts';
 import type { PlaceScene } from './place.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
@@ -66,6 +67,8 @@ export class Walker {
   onArrive: () => void = () => {};
   /** The building you're inside, if any. */
   inside: Indoors | null = null;
+  /** Where you've sat down to eat, and where you were standing before. */
+  seated: { seat: Seat; from: Point; eyes: boolean; still: boolean } | null = null;
   private seat = new THREE.Vector3();
   private since = 10;
   /** See through your own eyes when you're on foot. */
@@ -130,7 +133,26 @@ export class Walker {
   private get onFoot() {
     return this.travel === 'walk' && !this.model && !this.ride && !this.trip;
   }
+  /** Sits down facing the table, looking through your own eyes. */
+  sitDown(seat: Seat) {
+    this.seated = { seat, from: [this.east, this.north], eyes: this.ownEyes, still: false };
+    [this.east, this.north] = seat.at;
+    this.look = this.facing = Math.PI / 2 - seat.turn;
+    this.pitch = 0.42;
+    this.ownEyes = true;
+    this.sit.value = 1.3;
+    this.hop = this.rising = 0;
+  }
+  standUp() {
+    if (!this.seated) return;
+    [this.east, this.north] = this.seated.from;
+    this.ownEyes = this.seated.eyes;
+    this.pitch = 0.16;
+    this.sit.value = 0;
+    this.seated = null;
+  }
   jump() {
+    if (this.seated) return this.standUp();
     if (this.onFoot && !this.hop) this.rising = 3.6;
   }
   private get fast() {
@@ -280,6 +302,7 @@ export class Walker {
   }
   goOut() {
     if (!this.inside) return;
+    this.standUp();
     const { door, inward } = this.inside;
     this.world.leave(this.inside);
     this.inside = null;
@@ -488,7 +511,11 @@ export class Walker {
     if (this.trip) this.passenger(dt);
     else if (this.model) this[this.model.flight ? 'piloting' : 'driving'](this.model, this.active ? THREE.MathUtils.clamp(x, -1, 1) : 0, this.active ? THREE.MathUtils.clamp(y, -1, 1) : 0, dt);
     const amount = !this.model && this.active ? Math.min(1, Math.hypot(x, y)) : 0;
-    if (amount > 0.05) {
+    if (this.seated) {
+      // Moving gets you up, once you've let go of the keys you walked over with.
+      if (amount < 0.05) this.seated.still = true;
+      else if (this.seated.still) this.standUp();
+    } else if (amount > 0.05) {
       const fast = this.fast;
       let step = SPEED[this.travel === 'fly' ? 'fly' : 'walk'][fast ? 1 : 0] * amount * dt;
       if (this.travel !== 'fly') this.stride.value += Math.min(step, 5.5 * dt);
@@ -551,7 +578,7 @@ export class Walker {
       rider.position.set(-sat.back - Math.sin(sat.lean) * hip, sat.up + hip - Math.cos(sat.lean) * hip, 0);
       rider.rotation.set(0, sat.sideways ? 1.2 : 0, -sat.lean);
     } else {
-      rider.position.set(0, 0, 0);
+      rider.position.set(0, this.seated ? this.seated.seat.up - 0.38 : 0, 0);
       rider.rotation.set(0, 0, 0);
     }
     if (this.model?.light) {
@@ -563,7 +590,7 @@ export class Walker {
 
   get head() {
     if (this.ride) return this.seat.clone().add(new THREE.Vector3(0, this.ride.line.route.kind === 'ferry' ? 7 : 2.4, 0));
-    return new THREE.Vector3(this.east, this.floor + this.up + this.hop + (this.inside ? 1.6 : this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
+    return new THREE.Vector3(this.east, this.floor + this.up + this.hop + (this.seated ? 1.26 + this.seated.seat.up : this.inside ? 1.6 : this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
   }
 
   /** Where the camera belongs behind you, pulled in when a wall is in the way. */

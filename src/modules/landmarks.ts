@@ -79,7 +79,7 @@ export function gable(length: number, width: number, rise: number, y: number, co
   return piece(new THREE.ExtrudeGeometry(s, { depth: length, bevelEnabled: false }).translate(0, y, -length / 2).rotateY(PI / 2), { color, shine });
 }
 /** A window with a pointed or round top, laid on a wall. */
-function lancet(w: number, h: number, x: number, y: number, z: number, glow = '#7a5a30', color = '#20262c'): Geo[] {
+export function lancet(w: number, h: number, x: number, y: number, z: number, glow = '#7a5a30', color = '#20262c'): Geo[] {
   const s = new THREE.Shape();
   s.moveTo(-w / 2, 0).lineTo(w / 2, 0).lineTo(w / 2, h - w * 0.8).quadraticCurveTo(w / 2, h - w * 0.2, 0, h).quadraticCurveTo(-w / 2, h - w * 0.2, -w / 2, h - w * 0.8);
   return [piece(new THREE.ShapeGeometry(s, 6).translate(x, y, z + 0.05), { color, shine: 0.6, glow }), box(0.12, h * 0.9, 0.12, x, y + h * 0.45, z + 0.08, '#8d8a82'), box(w + 0.4, 0.25, 0.4, x, y - 0.12, z + 0.1, '#a8a59c')];

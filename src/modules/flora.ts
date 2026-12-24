@@ -160,7 +160,7 @@ export class Trees implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
 
-  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = []) {
+  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = [], open: (e: number, n: number) => boolean = () => true) {
     const taken = new Set<string>();
     const kinds = planted?.species.map(speciesOf) ?? [];
     const lists = new Map<TreeForm, Spot[]>();
@@ -169,6 +169,7 @@ export class Trees implements Layer {
       lists.get(form)!.push(spot);
     };
     const grow = (e: number, n: number, kind: number, trunk: number, seed: number) => {
+      if (!open(e, n)) return;
       const s = SPECIES[kind];
       const grown = trunk ? THREE.MathUtils.clamp(0.42 + trunk / 22, 0.42, 1.25) : 0.7 + hash(seed) * 0.4;
       const tint = new THREE.Color(leafColour(kind, month).color).multiplyScalar(0.86 + hash(seed + 0.4) * 0.26);

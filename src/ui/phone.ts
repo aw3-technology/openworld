@@ -99,7 +99,7 @@ export function phone(host: PhoneHost) {
 
   function people() {
     const list = contacts.map((c) => {
-      const { name, number } = person(c.seed);
+      const { name, number } = person(c.seed, ROLES[c.role]);
       return el('li', {}, el('h3', { textContent: name }), el('p', { textContent: `${cap(ROLES[c.role].title)}, ${number}` }), button('Call', () => call(c), 'button quiet'));
     });
     show('Contacts', list.length ? el('ul', { className: 'people' }, ...list) : el('p', { textContent: 'Nobody yet. Talk to people in the city and swap numbers.' }), back());
@@ -107,7 +107,7 @@ export function phone(host: PhoneHost) {
   let calls = 0;
   function call(c: Contact) {
     const role = ROLES[c.role];
-    const { name } = person(c.seed);
+    const { name } = person(c.seed, role);
     show(`Calling ${name}`, el('p', { textContent: 'It’s ringing.' }), back());
     setTimeout(() => {
       if (!dialog.open || !screen.textContent?.startsWith(`Calling ${name}`)) return;
@@ -180,7 +180,7 @@ export function phone(host: PhoneHost) {
   let said = 0;
   function chat(who: Someone) {
     with_ = { who, at: [walker.east, walker.north] };
-    const { name } = person(who.seed);
+    const { name } = person(who.seed, who.role);
     const known = () => contacts.some((c) => c.seed === who.seed);
     const words = el('p', { className: 'said', textContent: lineOf(who.role, said++) });
     const row = el('div', { className: 'row' });

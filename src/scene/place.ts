@@ -9,6 +9,7 @@ import { Fogbank } from '../modules/fogbank.ts';
 import { Beyond, type Far } from '../modules/beyond.ts';
 import { cutOut, Horizon, shoreline, sketch } from '../modules/horizon.ts';
 import { Landmarks } from '../modules/landmarks.ts';
+import { openGround } from '../modules/sights.ts';
 import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Moment, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
@@ -188,6 +189,7 @@ export class PlaceScene {
   /** Everything in the place, a piece at a time. */
   private *fill(f: Features, city: City, details: Details | null, trees: StreetTrees | null, far: Far | null): Generator<void> {
     const { place } = this;
+    let signs: Signs | null = null;
     this.indexPavements();
     yield;
 
@@ -230,7 +232,7 @@ export class PlaceScene {
     const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
-    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this))));
+    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this)), openGround(place)));
     yield;
     this.add(new Meadow(f.areas, f.roads, site, few, this.cover));
     yield;
@@ -253,7 +255,8 @@ export class PlaceScene {
       yield;
       this.add(this.folk, this.transit, this.parked, new Props(details.props, site), this.trim);
       yield;
-      this.add(new Signs(details.shops, site));
+      signs = new Signs(details.shops, site);
+      this.add(signs);
       yield;
       this.add(...streetLayers(f, details, site));
       yield;
@@ -264,6 +267,7 @@ export class PlaceScene {
     if (far) this.add(new Beyond(place, far, () => this.dome.horizon.value, few));
     yield;
     const { instead } = this.landmarks;
+    signs?.without(instead);
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
 

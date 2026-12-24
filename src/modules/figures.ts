@@ -155,6 +155,8 @@ export interface Figure {
   /** Grey at the temples, glasses, or something to lean on. */
   glasses?: boolean;
   cane?: boolean;
+  /** Leaves the eyes and mouth off, for a face that's drawn separately. */
+  blank?: boolean;
   hairColor: string;
   broad: number;
   bag?: boolean;
@@ -196,8 +198,9 @@ export function seated(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
-export const figureGeometry = (f: Figure, cell: number) => keep(`${cell} ${JSON.stringify(f)}`, () => sculpt(f, cell));
-function sculpt(f: Figure, cell: number): THREE.BufferGeometry {
+/** `face` is how finely the head is sculpted, for someone you'll see up close. */
+export const figureGeometry = (f: Figure, cell: number, face = cell * 0.72) => keep(`${cell} ${face} ${JSON.stringify(f)}`, () => sculpt(f, cell, face));
+function sculpt(f: Figure, cell: number, face: number): THREE.BufferGeometry {
   const w = f.broad;
   const bare = f.top === 'tee' || f.top === 'dress' || f.top === 'tank';
   const hair = (a: V, b: V, ra: number, rb = ra) => blob(a, b, ra, rb, PLAIN, f.hairColor, 0.25);
@@ -213,6 +216,7 @@ function sculpt(f: Figure, cell: number): THREE.BufferGeometry {
     blob([0.103, 1.583, -0.018], [0.103, 1.583, 0.018], 0.0085, 0.0085, PLAIN, '#8f4a40'),
   ];
   const ball = (x: number, y: number, r: number, color = f.hairColor, shine = 0.25) => blob([x, y, -0.004], [x, y, 0.004], r, r, PLAIN, color, shine);
+  if (f.blank) for (let i = head.length - 1; i >= 0; i--) if (head[i].kind === PLAIN) head.splice(i, 1);
   if (f.glasses) for (const s of [-1, 1]) for (let i = 0; i < 6; i++) head.push(ball2(0.108, 1.652 + Math.sin(i) * 0.018, s * 0.036 + Math.cos(i) * 0.02));
   if (f.hair === 'bald') head.push();
   else if (f.hair === 'hardhat' || f.hair === 'helmet') {
@@ -290,7 +294,7 @@ function sculpt(f: Figure, cell: number): THREE.BufferGeometry {
     return [wrap(leg, cell, 0.011, 1, s, 0.9), wrap(arm, cell, 0.011, 1, -s * 0.75, 1.4)];
   });
   // Corners stay shared, so each is only worked out once.
-  return mergeGeometries([wrap(head, Math.min(cell, cell * 0.72), 0.008, 1, 0, 0), wrap(torso, cell, 0.024, 0.72, 0, 0), ...limbs]);
+  return mergeGeometries([wrap(head, face, 0.008, 1, 0, 0), wrap(torso, cell, 0.024, 0.72, 0, 0), ...limbs]);
 }
 
 /** The same person in about a hundred triangles, for when they're only a few pixels tall. */
