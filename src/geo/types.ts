@@ -87,3 +87,23 @@ export interface Features {
   /** Hand-placed, from the place's extras.json. */
   bridges?: Bridge[];
 }
+
+export type PropKind = 'hydrant' | 'bench' | 'bin' | 'postbox' | 'rack' | 'shelter' | 'stop' | 'signal' | 'station';
+export type RouteKind = 'cable' | 'streetcar' | 'tram' | 'bus' | 'ferry';
+export interface Route {
+  kind: RouteKind;
+  name: string;
+  /** The number or letter on the front. */
+  ref: string;
+  color?: string;
+  points: Point[];
+  stops: Point[];
+}
+
+/** Street life from details.json. A place works without it. */
+export interface Details {
+  /** East, north, and the way it faces in degrees clockwise from north. */
+  props: Partial<Record<PropKind, [east: number, north: number, turn: number][]>>;
+  shops: { name: string; kind: string; at: Point; turn: number; width: number }[];
+  routes: Route[];
+}

@@ -12,6 +12,13 @@ export interface Weather {
   summary: string;
 }
 
+/** Weather a visitor can choose instead of the real thing. */
+export const CHOSEN: Record<string, Weather> = {
+  clear: { temperature: 18, cloud: 0.08, rain: 0, wind: 9, windFrom: 270, visibility: 30_000, summary: 'clear' },
+  fog: { temperature: 12, cloud: 0.5, rain: 0, wind: 22, windFrom: 270, visibility: 14_000, summary: 'fog' },
+  rain: { temperature: 11, cloud: 1, rain: 1.4, wind: 26, windFrom: 200, visibility: 9000, summary: 'rain' },
+};
+
 function summarize(code: number): string {
   if (code === 0) return 'clear';
   if (code <= 2) return 'partly cloudy';

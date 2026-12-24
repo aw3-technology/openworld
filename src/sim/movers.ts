@@ -65,7 +65,8 @@ export function carLanes(roads: Road[], driveOnLeft = false): Lane[] {
   return roads.flatMap((r, i) => {
     if (r.kind !== 'major' && r.kind !== 'street') return [];
     const speed = r.kind === 'major' ? 10 : 7;
-    const offset = r.oneway ? 0 : (r.width / 4) * side;
+    // Narrow streets leave room for the cars parked along them.
+    const offset = r.oneway ? 0 : (r.width < 11 ? 1.35 : r.width / 4) * side;
     const there = lane(r.points, offset, speed, 34, i * 2);
     const back = r.oneway ? null : lane([...r.points].reverse(), offset, speed, 34, i * 2 + 1);
     return [there, back].filter((l) => l !== null);

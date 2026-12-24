@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 
 export interface FacadeUniforms {
@@ -17,7 +18,7 @@ export interface FacadeUniforms {
 export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
   material.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uNight: u.night, uAwake: u.awake, uTop: u.top, uHorizon: u.horizon, uNoise: { value: billows() } });
+    Object.assign(s.uniforms, { uNight: u.night, uAwake: u.awake, uTop: u.top, uHorizon: u.horizon, uNoise: { value: billows() }, ...surfaces });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 wall; varying vec4 vWall; varying vec3 vSpot; varying vec3 vOut;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = wall; vSpot = position; vOut = normal;');
@@ -27,6 +28,7 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
         `#include <common>
         varying vec4 vWall; varying vec3 vSpot; varying vec3 vOut;
         uniform float uNight, uAwake; uniform vec3 uTop, uHorizon; uniform sampler2D uNoise;
+        ${SURFACE_GLSL}
         float wHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
         float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
         float line(float x, float at, float half_, float w) { return 1.0 - smoothstep(half_, half_ + w * 1.5, abs(x - at)); }
@@ -57,6 +59,7 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        vec3 bump = vec3(0.0, 0.0, 0.86);
         float pane = 0.0; vec3 inside = vec3(0.0); vec2 tilt = vec2(0.0);
         vec3 outward = normalize(vOut) * (gl_FrontFacing ? 1.0 : -1.0);
         vec3 along3 = vec3(outward.z, 0.0, -outward.x);
@@ -66,9 +69,12 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
         if (vWall.x < -1.5) {
           float patchy = texture2D(uNoise, vSpot.xz / 23.0).r - 0.5;
           float seam = line(fract(vSpot.x / 2.4), 0.5, 0.012, fwidth(vSpot.x / 2.4)) * (1.0 - smoothstep(0.1, 0.4, fwidth(vSpot.x / 2.4)));
-          diffuseColor.rgb *= 1.0 + patchy * 0.55 - seam * 0.16;
+          diffuseColor.rgb *= matColour(5.0, vSpot.xz / 3.7) * (1.0 + patchy * 0.6 - seam * 0.16);
+          bump = matSurface(5.0, vSpot.xz / 3.7);
         } else if (vWall.x < 0.0 || !gl_FrontFacing) {
-          diffuseColor.rgb *= 1.0 + grime * 0.4;
+          vec2 q = abs(outward.y) > 0.6 ? vSpot.xz : vec2(along, vSpot.y);
+          diffuseColor.rgb *= matColour(5.0, q / 2.6) * (1.0 + grime * 0.4);
+          bump = matSurface(5.0, q / 2.6);
         } else {
           vec2 g = vWall.xy; vec2 f = fract(g); vec2 cell = floor(g + 0.0001); vec2 w = fwidth(g) + 0.0005;
           float seed = abs(vWall.z);
@@ -80,23 +86,27 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           float pick = wHash(vec3(seed, 5.0, 2.0));
           vec3 trimColor = mix(diffuseColor.rgb, vec3(0.80, 0.77, 0.71), 0.6);
 
-          // The wall itself: brick up close where the colour is red enough, cast panels elsewhere.
-          float red = smoothstep(0.10, 0.22, diffuseColor.r - diffuseColor.b);
-          vec2 b = vec2(along / 0.22, vSpot.y / 0.072); b.x += 0.5 * mod(floor(b.y), 2.0);
-          vec2 bw = fwidth(b);
-          float close = 1.0 - smoothstep(0.15, 0.6, max(bw.x, bw.y));
-          float mortar = max(line(fract(b.y), 0.0, 0.09, bw.y) + line(fract(b.y), 1.0, 0.09, bw.y), line(fract(b.x), 0.0, 0.04, bw.x));
-          vec3 wallColor = diffuseColor.rgb * (1.0 + grime * 0.34 + streak * 0.22);
-          wallColor *= 1.0 + red * close * ((wHash(vec3(floor(b), 1.0)) - 0.5) * 0.32);
-          wallColor = mix(wallColor, vec3(0.55, 0.51, 0.46), clamp(mortar, 0.0, 1.0) * red * close * 0.5);
-          float joint = max(line(f.y, 0.0, 0.006, w.y), line(f.x, 0.0, 0.006, w.x)) * (1.0 - red);
-          wallColor *= 1.0 - joint * 0.35 * near;
+          // The wall itself: brick where the colour is red enough, otherwise plaster, boards, concrete or stone.
+          float red = step(2.3, diffuseColor.r / (diffuseColor.b + 0.001));
+          float stuff = red > 0.5 ? 3.0 : floors < 5.5 ? (pick < 0.42 ? 7.0 : 4.0) : (pick < 0.5 ? 6.0 : 5.0);
+          float size = stuff == 3.0 ? 2.6 : stuff == 6.0 ? 4.6 : stuff == 5.0 ? 3.6 : 2.2;
+          vec2 onWall = vec2(along, vSpot.y) / size + seed * 0.37;
+          vec3 grain = matColour(stuff, onWall);
+          bump = matSurface(stuff, onWall);
+          vec3 wallColor = diffuseColor.rgb * mix(vec3(dot(grain, vec3(0.333))), grain, red) * (1.0 + grime * 0.5 + streak * 0.34);
+          // Rain leaves its mark under ledges and near the pavement.
+          wallColor *= 1.0 - 0.22 * smoothstep(0.05, 0.4, streak) * smoothstep(floors - 3.0, floors, g.y);
+          float joint = max(line(f.y, 0.0, 0.006, w.y), line(f.x, 0.0, 0.006, w.x)) * step(4.5, stuff) * step(stuff, 6.5);
+          wallColor *= 1.0 - joint * 0.4 * near;
 
           vec3 look = normalize(vSpot - cameraPosition);
           vec3 ray = vec3(dot(look, along3), look.y, max(0.02, -dot(look, outward)));
           float shopFloor = step(cell.y, 0.5) * step(0.0, vWall.z);
           float crown = smoothstep(floors - 0.34 - w.y, floors - 0.34, g.y) * step(2.5, floors) * (1.0 - step(0.5, abs(style - 1.0)) * 0.0);
           vec2 span = vec2(3.0, 1.0);
+          // Glass sits back in the wall, so looking sideways shows the side of the opening.
+          vec2 sideways = clamp(ray.xy / ray.z, -3.0, 3.0) / vec2(3.1, 3.6) * near;
+          vec2 deep = f + sideways * 0.2; float hole = 0.0;
           float frame = 0.0; float reveal = 0.0; vec3 frameColor = vec3(0.12, 0.13, 0.14);
           float average;
 
@@ -115,14 +125,15 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           } else if (style < 0.5) {
             // Punched windows with a frame, a sash bar and a stone sill.
             vec4 e = pick < 0.5 ? vec4(0.29, 0.71, 0.20, 0.78) : vec4(0.18, 0.82, 0.24, 0.80);
-            pane = band(f.x, e.x, e.y, w.x) * band(f.y, e.z, e.w, w.y);
+            hole = band(f.x, e.x, e.y, w.x) * band(f.y, e.z, e.w, w.y);
+            pane = hole * band(deep.x, e.x, e.y, w.x) * band(deep.y, e.z, e.w, w.y);
             float outer = band(f.x, e.x - 0.05, e.y + 0.05, w.x) * band(f.y, e.z - 0.03, e.w + 0.05, w.y);
-            wallColor = mix(wallColor, trimColor, (outer - pane) * shown * (pick < 0.7 ? 0.85 : 0.15));
+            wallColor = mix(wallColor, trimColor, (outer - hole) * shown * (pick < 0.7 ? 0.85 : 0.15));
             float sill = band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.055, e.z - 0.015, w.y);
             wallColor = mix(wallColor, trimColor * 1.1, sill * shown);
             wallColor *= 1.0 - band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.13, e.z - 0.055, w.y) * 0.28 * shown;
-            frame = max(line(f.y, (e.z + e.w) * 0.5, 0.012, w.y), pick < 0.5 ? 0.0 : line(f.x, 0.5, 0.012, w.x));
-            frame = max(frame, 1.0 - band(f.x, e.x + 0.02, e.y - 0.02, w.x) * band(f.y, e.z + 0.018, e.w - 0.018, w.y));
+            frame = max(line(deep.y, (e.z + e.w) * 0.5, 0.010, w.y), pick < 0.5 ? 0.0 : line(deep.x, 0.5, 0.010, w.x));
+            frame = max(frame, 1.0 - band(deep.x, e.x + 0.02, e.y - 0.02, w.x) * band(deep.y, e.z + 0.018, e.w - 0.018, w.y));
             frameColor = pick < 0.35 ? vec3(0.13, 0.15, 0.15) : vec3(0.72, 0.70, 0.66);
             reveal = 0.09; span = vec2(1.0, 1.0);
             average = (e.y - e.x) * (e.w - e.z);
@@ -139,17 +150,25 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
             average = 0.88;
           } else if (pick < 0.5) {
             // Long ribbons of glass between solid bands.
-            pane = band(f.y, 0.34, 0.84, w.y);
-            frame = max(line(f.x, 0.0, 0.016, w.x), max(line(f.x, 1.0, 0.016, w.x), line(f.x, 0.5, 0.010, w.x)));
+            hole = band(f.y, 0.34, 0.84, w.y);
+            pane = hole * band(deep.y, 0.34, 0.84, w.y);
+            float dx = fract(deep.x);
+            frame = max(line(dx, 0.0, 0.016, w.x), max(line(dx, 1.0, 0.016, w.x), line(dx, 0.5, 0.010, w.x)));
             reveal = 0.07; average = 0.5;
           } else {
             // Tall piers with recessed panels between the windows.
             float gap = band(f.x, 0.17, 0.83, w.x);
-            pane = gap * band(f.y, 0.26, 0.90, w.y);
-            wallColor = mix(wallColor, wallColor * 0.55, (gap - pane) * shown);
-            frame = line(f.x, 0.5, 0.012, w.x);
+            deep = f + sideways * 0.34;
+            float back = gap * band(deep.x, 0.17, 0.83, w.x);
+            hole = gap;
+            pane = back * band(deep.y, 0.26, 0.90, w.y);
+            wallColor = mix(wallColor, wallColor * 0.6, (gap - pane) * shown);
+            frame = line(deep.x, 0.5, 0.012, w.x);
             reveal = 0.08; average = 0.42;
           }
+          // The sides of an opening: bright underneath and on the lit side, dark at the top.
+          wallColor *= 1.0 - (hole - min(hole, pane)) * shown * near * mix(0.3, 0.62, step(0.0, sideways.y)) * step(style, 2.5) * step(0.5, 1.0 - shopFloor);
+          hole *= 1.0 - crown;
           pane *= 1.0 - crown;
           wallColor = mix(wallColor, trimColor * (1.0 - 0.35 * line(g.y, floors - 0.34, 0.03, w.y)), crown * 0.8);
           wallColor *= 1.0 - 0.18 * line(f.y, 0.0, 0.02, w.y) * shown * (1.0 - shopFloor);
@@ -185,9 +204,16 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           // Streets gather shade: walls darken gently towards the pavement.
           diffuseColor.rgb *= 0.74 + 0.26 * smoothstep(0.0, 2.2, g.y + step(vWall.z, 0.0) * 0.6);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.016, 0.02), pane);
+          bump.xy *= 1.0 - clamp(pane + bars + hole * 0.7, 0.0, 1.0);
         }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, pane);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(clamp(bump.z * 0.9 + 0.1, 0.3, 1.0), 0.12, pane);')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `vec3 side = abs(outward.y) > 0.6 ? vec3(1.0, 0.0, 0.0) : along3;
+        vec3 upward = abs(outward.y) > 0.6 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+        normal = normalize((viewMatrix * vec4(normalize(outward + side * bump.x * 0.9 + upward * bump.y * 0.9), 0.0)).xyz);`,
+      )
       .replace(
         '#include <opaque_fragment>',
         `if (pane > 0.001) {

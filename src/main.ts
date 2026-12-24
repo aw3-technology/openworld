@@ -6,14 +6,18 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { N8AOPass } from 'n8ao';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { EARTH_AREA_KM2, toLatLon } from './geo/geometry.ts';
-import type { Building, Features, Place, Terrain } from './geo/types.ts';
+import type { Building, Features, Place, RouteKind, Terrain } from './geo/types.ts';
+import type { Ride } from './modules/transit.ts';
+import type { Line } from './sim/transit.ts';
 import type { City } from './scene/build.ts';
 import { Clouds } from './scene/clouds.ts';
 import { Globe } from './scene/globe.ts';
+import { loadSurfaces } from './scene/materials.ts';
 import { PlaceScene } from './scene/place.ts';
 import { Walker, type Travel } from './scene/walker.ts';
-import { fetchWeather, type Weather } from './sim/weather.ts';
-import { loadFeatures, loadPlaces, loadTerrain } from './world.ts';
+import { play } from './ui/play.ts';
+import { CHOSEN, fetchWeather, type Weather } from './sim/weather.ts';
+import { loadDetails, loadFeatures, loadPlaces, loadTerrain } from './world.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -79,12 +83,14 @@ async function start() {
   const clouds = new Clouds();
   await globe.load(renderer.capabilities.getMaxAnisotropy());
   /** The place itself, which arrives a little after the globe. */
-  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow> } | null = null;
+  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play> } | null = null;
 
+  let live: Weather | null = null;
   let weather: Weather | null = null;
   let weatherRead = false;
   const readWeather = async () => {
-    weather = (await fetchWeather(...place.center)) ?? weather;
+    live = (await fetchWeather(...place.center)) ?? live;
+    weather = CHOSEN[$<HTMLSelectElement>('sky').value] ?? live;
     weatherRead = true;
     describe();
   };
@@ -105,8 +111,8 @@ async function start() {
     const time = shownTime();
     const now = clockText(place, new Date());
     const sky = weather ? `${Math.round(weather.temperature)}°C and ${weather.summary}` : '';
-    $('now').textContent = weather
-      ? `Right now in ${place.name} it’s ${now}, ${sky}. The sun, sky and weather you see follow the real ones.`
+    $('now').textContent = live
+      ? `Right now in ${place.name} it’s ${now}, ${Math.round(live.temperature)}°C and ${live.summary}. The sun, sky and weather you see follow the real ones.`
       : `Right now in ${place.name} it’s ${now}. The sun and sky you see follow the real ones.`;
     $('conditions').textContent =
       `${clockText(place, time)}, ` + (sky || (weatherRead ? 'weather unavailable' : 'reading the weather'));
@@ -123,6 +129,11 @@ async function start() {
   setInterval(describe, 5000);
   setInterval(readWeather, 15 * 60_000);
 
+  $('sky').addEventListener('change', () => {
+    weather = CHOSEN[$<HTMLSelectElement>('sky').value] ?? live;
+    $('sky').blur();
+    describe();
+  });
   for (const id of ['clock', 'sun']) {
     $(id).addEventListener('input', () => {
       offset += (Number($<HTMLInputElement>(id).value) - localMinutes(place, shownTime())) * 60_000;
@@ -204,6 +215,7 @@ async function start() {
     } else {
       pin.hidden = true;
       walker.update(dt);
+      if (visit) city?.game?.update(dt);
       const q = smoothstep(eased, 0.5, 0.97);
       if (!visit && walker.travel !== 'walk') walker.setTravel('walk');
       const near = walker.cameraPosition();
@@ -218,6 +230,7 @@ async function start() {
       camera.lookAt(new THREE.Vector3(0, 30, 0).lerp(walker.cameraTarget(), smoothstep(q, 0.1, 0.8)));
       const focus = new THREE.Vector3(0, 0, 0).lerp(walker.head, smoothstep(q, 0.3, 0.9));
       world.update(time, localMinutes(place, time) / 60, weather, focus);
+      world.reflectSky(renderer);
       if (import.meta.env.DEV && debug.eye) {
         camera.position.set(...debug.eye);
         camera.near = 0.5;
@@ -245,8 +258,14 @@ async function start() {
   });
 
   // The city is built on another thread, so the globe keeps turning meanwhile.
-  const [features, terrain] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id)]);
-  const world = new PlaceScene(place, features, terrain, await buildAway(place, features, terrain));
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const [features, terrain, details] = await Promise.all([
+    loadFeatures(place.id),
+    loadTerrain(place.id),
+    loadDetails(place.id),
+    loadSurfaces(phone, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
+  ]);
+  const world = new PlaceScene(place, features, terrain, await buildAway(place, features, terrain), details);
   const walker = new Walker(world, canvas);
   const glow = afterglow(renderer, world);
   city = { world, walker, glow };
@@ -273,13 +292,83 @@ async function start() {
       `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat.toFixed(6)},${lon.toFixed(6)}`;
   }
   $('close-card').addEventListener('click', () => showCard(null));
-  walker.onPick = (x, y) => showCard(world.pick((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2));
+  walker.onPick = (x, y) => $('maker').hidden && showCard(world.pick((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2));
   walker.onEdge = () => hint('This is the edge of what’s been built.', 2500);
 
+  // Public transport
+
+  const coarse = phone;
+  const lines = $<HTMLSelectElement>('line');
+  const board = $<HTMLButtonElement>('board');
+  const { transit } = world;
+  const lineName = (l: Line) => ({ cable: `${l.route.name}`, streetcar: `F streetcar ${l.route.name.replace(/^F /, '')}`, tram: `${l.route.name} train`, bus: `${l.route.name} bus`, ferry: `${l.route.name} ferry` })[l.route.kind];
+  if (transit) {
+    const groups: [RouteKind, string][] = [['cable', 'Cable cars'], ['streetcar', 'Streetcars'], ['tram', 'Muni trains'], ['bus', 'Buses'], ['ferry', 'Ferries']];
+    for (const [kind, label] of groups) {
+      const group = document.createElement('optgroup');
+      group.label = label;
+      transit.lines.forEach((l, i) => {
+        if (l.route.kind === kind) group.append(new Option(lineName(l), String(i)));
+      });
+      if (group.childElementCount) lines.append(group);
+    }
+  }
+  $('transit').hidden = !transit?.lines.length;
+  let offered: Ride | null = null;
+  function ride(to: Ride | null) {
+    if (to) {
+      walker.board(to);
+      for (const m of modes) m.checked = false;
+      hint(`You’re on the ${lineName(to.line)}. Drag to look around.`);
+    } else if (walker.ride) {
+      walker.alight();
+      for (const m of modes) m.checked = m.value === walker.travel;
+    }
+    offered = null;
+    offer();
+  }
+  /** Says what the ride button does right now, if anything. */
+  function offer() {
+    const text = walker.ride ? 'Get off' : offered ? `Ride the ${lineName(offered.line)}` : (game?.offer()?.text ?? '');
+    board.hidden = !text;
+    if (board.textContent !== text) board.textContent = text;
+  }
+  const act = () => {
+    if (walker.ride || offered) ride(walker.ride ? null : offered);
+    else game?.offer()?.act();
+    offer();
+  };
+  board.addEventListener('click', act);
+  lines.addEventListener('change', () => {
+    const line = transit?.lines[Number(lines.value)];
+    lines.value = '';
+    lines.blur();
+    if (!line || !transit) return;
+    const next = transit.nearest(walker.east, walker.north, Infinity, (l) => l === line);
+    if (next) ride(next);
+    else hint('The next one hasn’t set off yet. Try again in a minute.');
+  });
+  walker.onArrive = () => {
+    hint('That’s the end of the line.');
+    go('walk');
+  };
+  setInterval(() => {
+    if (!walker.active || walker.ride) return;
+    offered = walker.travel === 'fly' || walker.model ? null : (transit?.nearest(walker.east, walker.north, 9) ?? null);
+    offer();
+  }, 250);
+
+  let game: ReturnType<typeof play> | null = null;
   const modes = [...document.querySelectorAll<HTMLInputElement>('input[name="travel"]')];
+  const sync = () => {
+    for (const m of modes) m.checked = m.value === walker.travel;
+  };
   const go = (travel: Travel) => {
     walker.setTravel(travel);
-    for (const m of modes) m.checked = m.value === travel;
+    if (walker.ride) ride(null);
+    sync();
+    offer();
+    if (travel === 'drive') hint(coarse ? 'Push the stick to drive and steer' : 'Drive with W and S, steer with A and D. Hold Shift to go faster.');
     if (travel === 'fly') hint('Look where you want to go, then move forward');
   };
   for (const m of modes) {
@@ -289,11 +378,16 @@ async function start() {
     });
   }
   addEventListener('keydown', (e) => {
-    if (!walker.active || e.metaKey || e.ctrlKey || e.altKey) return;
-    const travel = ({ Digit1: 'walk', Digit2: 'bike', Digit3: 'fly' } as Record<string, Travel>)[e.code];
+    if (!walker.active || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.('input:not([type=radio]), select, dialog')) return;
+    const travel = ({ Digit1: 'walk', Digit2: 'bike', Digit3: 'drive', Digit4: 'fly' } as Record<string, Travel>)[e.code];
     if (travel) go(travel);
+    if (e.code === 'KeyE' && !e.repeat) act();
     if (e.code === 'Escape') showCard(null);
   });
+
+  game = play({ world, walker, place, features, details, phone, hint, go, sync });
+  city.game = game;
+  $<HTMLDetailsElement>('options').open = !phone;
 
   let landingScroll = 0;
   function setMode(visit: boolean) {
@@ -307,6 +401,8 @@ async function start() {
       walker.release();
       go('walk');
       offset = 0;
+      $<HTMLSelectElement>('sky').value = '';
+      weather = live;
       showCard(null);
       describe();
       scrollTo({ top: landingScroll, behavior: 'instant' });

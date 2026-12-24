@@ -18,6 +18,10 @@ export interface City {
   /** `end` is the last face belonging to the building at `index`. */
   buildings: { shape: Shape; owners: { end: number; index: number }[] }[];
   lamps: { p: Point; turn: number }[];
+  /** Raised pavements: the kerb from a to b, then how far it reaches back. Six numbers each. */
+  pavements: Float32Array;
+  /** The kerbs with room to park beside them, in the same form. */
+  parking: Float32Array;
 }
 
 function pack(g: THREE.BufferGeometry): Shape {
@@ -413,12 +417,12 @@ function buildings(solids: Solids): City['buildings'] {
   return [...chunks.values()].map((c) => ({ shape: pack(merge(c.parts)), owners: c.owners }));
 }
 
-/** Lamps along both kerbs, kept clear of buildings and other streets. */
-function lampSpots(f: Features, solids: Solids): City['lamps'] {
-  const streets = f.roads.filter((r) => r.kind === 'major' || r.kind === 'street' || r.kind === 'service');
+/** Answers whether a spot is on any street. */
+function streetFinder(f: Features): (p: Point, slack: number) => boolean {
   const near = new Map<string, { a: Point; b: Point; half: number }[]>();
   const spot = (v: number) => Math.floor(v / 40);
-  for (const r of streets) {
+  for (const r of f.roads) {
+    if (r.kind !== 'major' && r.kind !== 'street' && r.kind !== 'service') continue;
     for (let i = 1; i < r.points.length; i++) {
       const [a, b] = [r.points[i - 1], r.points[i]];
       for (let x = spot(Math.min(a[0], b[0]) - 10); x <= spot(Math.max(a[0], b[0]) + 10); x++) {
@@ -430,12 +434,87 @@ function lampSpots(f: Features, solids: Solids): City['lamps'] {
       }
     }
   }
-  const nearRoad = (p: Point) =>
+  return (p, slack) =>
     near.get(`${spot(p[0])},${spot(p[1])}`)?.some(({ a, b, half }) => {
       const d = [b[0] - a[0], b[1] - a[1]];
       const t = THREE.MathUtils.clamp(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1), 0, 1);
-      return Math.hypot(a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1]) < half + 0.4;
+      return Math.hypot(a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1]) < half + slack;
     }) ?? false;
+}
+type OnStreet = ReturnType<typeof streetFinder>;
+
+export const PAVEMENT_Y = 0.36;
+const PAVEMENT_WIDTH = 3.2;
+/** Pavements down both sides of every street, stopping wherever another street or drive crosses. */
+function pavements(f: Features, onStreet: OnStreet): [Point, Point, Point, number][] {
+  const out: [Point, Point, Point, number][] = [];
+  // Tracks run through the open, so nothing is raised over them.
+  const rails = streetFinder({ ...f, roads: f.roads.filter((r) => r.kind === 'rail').map((r) => ({ ...r, kind: 'service', width: 2.6 })) });
+  // Where two streets run close together, only the first gets the strip between them.
+  const taken = new Map<string, number>();
+  const cell = (p: Point) => `${Math.floor(p[0] / 1.5)},${Math.floor(p[1] / 1.5)}`;
+  let id = 0;
+  const dry = (p: Point) => f.land.some((l) => contains(l, ...p));
+  for (const r of f.roads) {
+    if (r.kind !== 'major' && r.kind !== 'street') continue;
+    id++;
+    for (let i = 1; i < r.points.length; i++) {
+      const [a, b] = [r.points[i - 1], r.points[i]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1) continue;
+      const d: Point = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      const steps = Math.max(1, Math.round(len / 1.2));
+      for (const side of [-1, 1]) {
+        const n: Point = [d[1] * side, -d[0] * side];
+        const on = (along: number, off: number): Point => [a[0] + d[0] * along + n[0] * off, a[1] + d[1] * along + n[1] * off];
+        const kerb = r.width / 2;
+        let from = -1;
+        for (let k = 0; k <= steps; k++) {
+          const at = ((k + 0.5) * len) / steps;
+          const middle = cell(on(at, kerb + 1.6));
+          const clear = k < steps && !onStreet(on(at, kerb + 0.15), 0.05) && !onStreet(on(at, kerb + 1.6), 0) && dry(on(at, kerb + 1))
+            && [0.2, 1.6, 3].every((off) => !rails(on(at, kerb + off), 0)) && (taken.get(middle) ?? id) === id;
+          if (clear) for (const off of [0.4, 1.6, 2.8]) taken.set(cell(on(at, kerb + off)), taken.get(cell(on(at, kerb + off))) ?? id);
+          if (clear && from < 0) from = k;
+          if (!clear && from >= 0) {
+            // Overlap the next stretch a little so bends don't gape.
+            const [s, e] = [(from * len) / steps - (from ? 0 : 0.25), (k * len) / steps + (k === steps ? 0.25 : 0)];
+            if (e - s > 1.5) out.push([on(s, kerb), on(e, kerb), n, r.width]);
+            from = -1;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** The upright face of each kerb. */
+function kerbs(list: [Point, Point, Point, number][], solids: Solids): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  for (const [a, b, n] of list) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const steps = Math.max(1, Math.ceil(len / 8));
+    for (let k = 0; k < steps; k++) {
+      const [p, q] = [k, k + 1].map((s): Point => [a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps]);
+      const [hp, hq] = [solids.ground(...p), solids.ground(...q)];
+      const v = [[p[0], hp + 0.1, -p[1]], [q[0], hq + 0.1, -q[1]], [q[0], hq + PAVEMENT_Y, -q[1]], [p[0], hp + PAVEMENT_Y, -p[1]]];
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        pos.push(...v[i]);
+        nor.push(-n[0], 0, n[1]);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
+}
+
+/** Lamps along both kerbs, kept clear of buildings and other streets. */
+function lampSpots(f: Features, solids: Solids, onStreet: OnStreet): City['lamps'] {
+  const streets = f.roads.filter((r) => r.kind === 'major' || r.kind === 'street');
   const taken = new Map<string, Point[]>();
   const crowded = (p: Point) => {
     const [x, y] = [Math.floor(p[0] / 14), Math.floor(p[1] / 14)];
@@ -446,7 +525,6 @@ function lampSpots(f: Features, solids: Solids): City['lamps'] {
   };
   const spots: { p: Point; turn: number }[] = [];
   for (const r of streets) {
-    if (r.kind === 'service') continue;
     let next = 12;
     let run = 0;
     for (let i = 1; i < r.points.length; i++) {
@@ -458,7 +536,7 @@ function lampSpots(f: Features, solids: Solids): City['lamps'] {
           const off = (r.width / 2 + 0.9) * side;
           const n = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
           const p: Point = [a[0] + (b[0] - a[0]) * t + n[0] * off, a[1] + (b[1] - a[1]) * t + n[1] * off];
-          if (crowded(p) || nearRoad(p) || !solids.canStand(...p)) continue;
+          if (crowded(p) || onStreet(p, 0.4) || !solids.canStand(...p)) continue;
           const key = `${Math.floor(p[0] / 14)},${Math.floor(p[1] / 14)}`;
           taken.set(key, [...(taken.get(key) ?? []), p]);
           spots.push({ p, turn: Math.atan2(-n[1] * side, -n[0] * side) });
@@ -470,7 +548,7 @@ function lampSpots(f: Features, solids: Solids): City['lamps'] {
   return spots;
 }
 
-function ground(f: Features, terrain: Terrain, solids: Solids): { shapes: Shape[]; edges: Shape } {
+function ground(f: Features, terrain: Terrain, solids: Solids, paved: [Point, Point, Point, number][]): { shapes: Shape[]; edges: Shape } {
   const drape = new Drape(terrain);
   const add = drape.add.bind(drape);
   const edges: THREE.BufferGeometry[] = [];
@@ -500,11 +578,31 @@ function ground(f: Features, terrain: Terrain, solids: Solids): { shapes: Shape[
       }
     }
   }
+  for (const [a, b, n] of paved) {
+    const back = (p: Point, d: number): Point => [p[0] + n[0] * d, p[1] + n[1] * d];
+    const strip = (from: number, to: number, y = PAVEMENT_Y) => {
+      const ring = [back(a, from), back(b, from), back(b, to), back(a, to)];
+      return flat([ring], y);
+    };
+    // A hair lower, so the paving wins wherever two strips meet.
+    add(strip(0, 0.18, PAVEMENT_Y - 0.03), '#a9a59c', PLAIN + 4);
+    add(strip(0.18, PAVEMENT_WIDTH), '#8f8b84', PAVING);
+  }
+  edges.push(kerbs(paved, solids));
   return { shapes: drape.shapes(), edges: pack(merge(edges)) };
 }
 
 export function buildCity(place: Place, f: Features, terrain: Terrain): City {
   const solids = new Solids(place, f, terrain);
-  const { shapes, edges } = ground(f, terrain, solids);
-  return { ground: shapes, edges, buildings: buildings(solids), lamps: lampSpots(f, solids) };
+  const onStreet = streetFinder(f);
+  const paved = pavements(f, onStreet);
+  const { shapes, edges } = ground(f, terrain, solids, paved);
+  return {
+    ground: shapes,
+    edges,
+    buildings: buildings(solids),
+    lamps: lampSpots(f, solids, onStreet),
+    parking: Float32Array.from(paved.flatMap(([a, b, n, width]) => (width >= 6.5 ? [...a, ...b, ...n] : []))),
+    pavements: Float32Array.from(paved.flatMap(([a, b, n]) => [...a, ...b, ...n])),
+  };
 }

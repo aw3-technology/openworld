@@ -5,12 +5,12 @@ import { paint } from './shapes.ts';
 
 /** A sprig of leaves, with a solid corner for bark. */
 function sprig(): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const c = canvas.getContext('2d')!;
-  for (let i = 0; i < 74; i++) {
-    const r = Math.sqrt(hash(i * 3.3)) * size * 0.4;
+  for (let i = 0; i < 420; i++) {
+    const r = Math.sqrt(hash(i * 3.3)) * size * 0.46;
     const a = hash(i * 5.7) * Math.PI * 2;
     c.save();
     c.translate(size / 2 + Math.cos(a) * r, size / 2 + Math.sin(a) * r);
@@ -18,12 +18,12 @@ function sprig(): THREE.CanvasTexture {
     const v = Math.round(150 + hash(i * 2.3) * 105);
     c.fillStyle = `rgb(${v},${v},${Math.round(v * 0.9)})`;
     c.beginPath();
-    c.ellipse(0, 0, size * 0.062, size * 0.03, 0, 0, Math.PI * 2);
+    c.ellipse(0, 0, size * 0.03, size * 0.0135, 0, 0, Math.PI * 2);
     c.fill();
     c.restore();
   }
   c.fillStyle = '#fff';
-  c.fillRect(0, size - 12, 12, 12);
+  c.fillRect(0, size - 24, 24, 24);
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -46,7 +46,7 @@ export function treeShape(): THREE.BufferGeometry {
     parts.push(bark(new THREE.CylinderGeometry(0.03, 0.08, 2.4, 5).translate(0, 1.2, 0).rotateZ(0.55).rotateY(i * 1.6).translate(0, 2.8, 0)));
   }
   const heart = new THREE.Vector3(0, 4.7, 0);
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 150; i++) {
     const a = hash(i * 1.9) * Math.PI * 2;
     const y = hash(i * 4.3) * 2 - 1;
     const r = Math.cbrt(0.25 + 0.75 * hash(i * 7.1));

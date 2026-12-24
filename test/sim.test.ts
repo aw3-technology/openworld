@@ -24,7 +24,7 @@ test('traffic is the same for everyone at the same moment, and keeps right', () 
   const road = { kind: 'street' as const, width: 8, points: [[0, 0], [0, 100]] as [number, number][] };
   const [north] = carLanes([road]);
   expect(poseAt(north, 0, 1000, 1)).toEqual(poseAt(north, 0, 1000, 1));
-  expect(poseAt(north, 0, 1000, 1)!.east).toBeCloseTo(2);
+  expect(poseAt(north, 0, 1000, 1)!.east).toBeCloseTo(1.35);
 });
 
 test('broken places are refused with a reason', () => {

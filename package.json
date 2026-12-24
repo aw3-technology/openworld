@@ -14,7 +14,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "world": "node scripts/build-world.ts",
-    "import": "node scripts/import-place.ts"
+    "import": "node scripts/import-place.ts",
+    "details": "node scripts/import-details.ts"
   },
   "dependencies": {
     "@fontsource-variable/gabarito": "^5.3.1",
