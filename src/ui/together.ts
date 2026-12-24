@@ -43,9 +43,13 @@ export function together({ world, walker, place, mobile, hint }: Host) {
   let heard: Line[] = [];
   let busy = false;
   let misses = 0;
+  /** Where you last said you were. Alone and standing still, there's no need to say so as often. */
+  let lastBeat = { east: NaN, north: NaN, turn: 0, quiet: 0, alone: false };
   let onHeard = () => {};
   async function beat() {
     if (!online || !walker.active || document.hidden || busy) return;
+    const moved = Math.hypot(walker.east - lastBeat.east, walker.north - lastBeat.north) > 0.3 || Math.abs(walker.heading - lastBeat.turn) > 0.2;
+    if (!(moved || Number.isNaN(lastBeat.east)) && lastBeat.alone && ++lastBeat.quiet < 3) return;
     busy = true;
     try {
       const base = walker.travel === 'sail' ? world.waterAt(walker.east, walker.north) : world.floor(walker.east, walker.north);
@@ -54,6 +58,7 @@ export function together({ world, walker, place, mobile, hint }: Host) {
         way: walker.ride ? 'ride' : walker.travel, model: walker.model?.id ?? null, look: { ...LOOK, ...store.get<Partial<Look>>('look', {}) }, since,
       });
       misses = 0;
+      lastBeat = { east: walker.east, north: walker.north, turn: walker.heading, quiet: 0, alone: !r.people.length };
       if (!online) return;
       others.see(r.people.filter((p) => !muted.has(p.id)));
       const fresh = r.messages.filter((m) => !muted.has(m.from));
@@ -78,6 +83,7 @@ export function together({ world, walker, place, mobile, hint }: Host) {
   setInterval(beat, 3000);
   function setOnline(on: boolean) {
     online = on;
+    lastBeat.east = NaN;
     store.set('online', on);
     misses = 0;
     if (on) void beat();

@@ -4,7 +4,7 @@ import { contains, square } from '../geo/geometry.ts';
 import { SPECIES, speciesOf, type TreeForm } from '../geo/species.ts';
 import type { Area, Point, Road, StreetTrees } from '../geo/types.ts';
 import { leaves } from '../scene/tree.ts';
-import { paint } from '../scene/shapes.ts';
+import { paint, send, still } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
@@ -90,9 +90,9 @@ function fronds(count: number, at: number, long: number, wide: number, arch: num
 
 /** Every form stands ten metres tall, and each tree scales it. `fine` is 1 up close. */
 export function shape(form: TreeForm, fine: number): THREE.BufferGeometry {
-  const n = (cards: number) => Math.max(10, Math.round(cards * fine));
-  const big = fine < 1 ? 1.9 : 1;
-  const sides = fine < 1 ? 5 : 9;
+  const n = (cards: number) => Math.max(fine < 0.1 ? 4 : 10, Math.round(cards * fine));
+  const big = fine < 0.1 ? 2.7 : fine < 1 ? 1.9 : 1;
+  const sides = fine < 0.1 ? 3 : fine < 1 ? 5 : 9;
   const oval = (t: number, wide: number, peak = 0.45) => wide * Math.sqrt(Math.max(0.03, 1 - ((t - peak) / (t < peak ? peak + 0.06 : 1.04 - peak)) ** 2));
   const parts: THREE.BufferGeometry[] = [];
   if (form === 'broad') parts.push(trunk(0.27, 4.4, sides, '#8a7c69'), ...limbs(fine < 1 ? 2 : 6, 3.4, 3.8, 0.6, 0.12, '#8a7c69'), ...crown(n(170), 3.3, 10, (t) => oval(t, 3.4), 1.55 * big, 1));
@@ -159,7 +159,9 @@ export class Trees implements Layer {
     for (const [form, spots] of lists) {
       this.pools.push(
         new Scatter(spots, [{ geometry: shape(form, 1), material }], { range: near, max: few ? 40 : 170, step: 9 }),
-        new Scatter(spots, [{ geometry: shape(form, 0.13), material }], { range: far, from: near, max: few ? 700 : 4200, step: 9, shadow: !few }),
+        new Scatter(spots, [{ geometry: shape(form, 0.13), material }], { range: Math.min(far, 310), from: near, max: few ? 500 : 1400, step: 9, shadow: !few }),
+        // Beyond where shadows reach.
+        new Scatter(spots, [{ geometry: shape(form, 0.06), material }], { range: far, from: 310, max: few ? 400 : 3600, step: 24, shadow: false }),
       );
     }
     this.object.add(...this.pools.map((p) => p.object));
@@ -255,7 +257,7 @@ export class Meadow implements Layer {
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
       mesh.castShadow = g === shrub;
-      this.object.add(mesh);
+      this.object.add(still(mesh));
       return mesh;
     });
   }
@@ -320,8 +322,10 @@ export class Meadow implements Layer {
     }
     this.meshes.forEach((m, k) => {
       m.count = counts[k];
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor!.needsUpdate = true;
+      m.visible = counts[k] > 0;
+      if (!counts[k]) return;
+      send(m.instanceMatrix, counts[k]);
+      send(m.instanceColor, counts[k]);
     });
   }
 }

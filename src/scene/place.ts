@@ -246,7 +246,8 @@ export class PlaceScene {
     // The world itself stays put. Left alone, it would make everything in it work out its place again every frame.
     still(this.scene);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    const fine = few ? 2048 : 4096;
+    this.sun.shadow.mapSize.set(fine, fine);
     Object.assign(this.sun.shadow.camera, { left: -300, right: 300, top: 300, bottom: -300, near: 1, far: 1800 });
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.4;
@@ -548,6 +549,8 @@ export class PlaceScene {
         }`,
     });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 24), material);
+    // Drawn last, so none of it is worked out behind buildings.
+    dome.renderOrder = 1;
     dome.frustumCulled = false;
     // First of all, so the hills on the horizon can go over it.
     dome.renderOrder = -100;
@@ -887,8 +890,14 @@ export class PlaceScene {
     this.sun.intensity = up ? 3.4 * THREE.MathUtils.smoothstep(s.altitude, -1, 9) * (1 - cloud * 0.75) * 1.25 + 0.05 : (0.1 + 0.6 * moonlight) * (1 - cloud * 0.6);
     const from = up ? dir.clone() : moon[1] > 0.05 ? new THREE.Vector3(...moon) : new THREE.Vector3(0.45, 0.75, 0.35).normalize();
     from.y = Math.max(from.y, 0.06);
-    this.sun.position.copy(focus).addScaledVector(from.normalize(), 700);
-    this.sun.target.position.copy(focus);
+    from.normalize();
+    // Moving in whole shadow pixels keeps the edges of shadows from crawling as you walk.
+    const texel = 600 / this.sun.shadow.mapSize.x;
+    const across = new THREE.Vector3(0, 1, 0).cross(from).normalize();
+    const upward = from.clone().cross(across);
+    const aim = this.sun.target.position.copy(focus);
+    for (const axis of [across, upward]) aim.addScaledVector(axis, Math.round(focus.dot(axis) / texel) * texel - focus.dot(axis));
+    this.sun.position.copy(aim).addScaledVector(from, 700);
     this.sky.color.copy(this.dome.top.value).lerp(shade('#fff8ee'), 0.68);
     this.sky.groundColor.set('#8d8a80').multiplyScalar(0.35 + day * 0.65);
     this.sky.intensity = 0.56 + day * 0.12 + this.dome.flash.value * 1.6;

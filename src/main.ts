@@ -163,13 +163,21 @@ async function start() {
   renderer.autoClear = false;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Shadows are drawn about thirty times a second, whatever the screen does.
+  renderer.shadowMap.autoUpdate = false;
+  let shadowed = 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
   // A city's districts share one pin.
   const pinned = places.filter((p) => !p.city || p === places.find((q) => q.city === p.city));
   const globe = new Globe(pinned);
   const clouds = new Clouds();
-  await globe.load(renderer.capabilities.getMaxAnisotropy());
+  const painted = globe.load(renderer.capabilities.getMaxAnisotropy());
+  // Coming straight to a place, you won't see the globe for a while, so the place goes first.
+  if (wanted && place.id === wanted) {
+    prepare(place).catch(() => {});
+    painted.catch((e) => console.warn('The globe didn’t load.', e));
+  } else await painted;
   /** The place itself, which arrives a little after the globe. */
   let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play>; sound?: Sound; pad?: (dt: number) => void; close: () => void } | null = null;
 
@@ -392,6 +400,10 @@ async function start() {
       const focus = new THREE.Vector3(0, 0, 0).lerp(walker.head, smoothstep(q, 0.3, 0.9));
       world.update(time, localMinutes(place, time) / 60, weather, focus);
       world.reflectSky(renderer);
+      if (now - shadowed > 30 || calm) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowed = now;
+      }
       if (import.meta.env.DEV && debug.eye) {
         camera.position.set(...debug.eye);
         camera.near = 0.5;
@@ -422,7 +434,7 @@ async function start() {
 
   // The city is built on another thread, so the globe keeps turning meanwhile.
   const phone = matchMedia('(pointer: coarse)').matches;
-  const surfacesReady = loadSurfaces(phone, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const surfacesReady = loadSurfaces(true, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   let walker: Walker | null = null;
   let glow: ReturnType<typeof afterglow> | undefined;
   const chosen: PlaceScene['chosen'] = { moon: null, sea: null };
@@ -768,6 +780,8 @@ async function start() {
 
   await open(place);
   document.body.dataset.ready = '';
+  // Now there's time, swap in the sharper surfaces.
+  if (!phone && fancy) setTimeout(() => void loadSurfaces(false, Math.min(8, renderer.capabilities.getMaxAnisotropy())), 3000);
 }
 
 start().catch((e) => {

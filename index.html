@@ -7,6 +7,17 @@
     <meta property="og:title" content="OpenWorld" />
     <meta property="og:description" content="The whole Earth, built by everyone. An open-source replica that starts blank and fills in as people build it." />
     <meta property="og:url" content="https://openworld.one" />
+    <script>
+      // Coming straight to a place, ask for what it's made of before the rest of the page has even arrived.
+      (() => {
+        const id = /^\/place\/([a-z0-9-]+)\/?$/.exec(location.pathname)?.[1];
+        if (!id) return;
+        for (const file of ['features', 'terrain', 'details', 'trees', 'records', 'cover']) {
+          const link = Object.assign(document.createElement('link'), { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: `/world/places/${id}/${file}.json` });
+          document.head.append(link);
+        }
+      })();
+    </script>
   </head>
   <body>
     <canvas id="view" aria-label="A live 3D view of Earth"></canvas>
