@@ -25,7 +25,9 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## How it works
 
-- **Places.** Each built part of Earth is a folder in `world/places`: a circle up to a kilometre in radius, stored as plain JSON. Everything outside a place is blank.
+- **Places.** Each built part of Earth is a folder in `world/places`: a circle up to 2.5 kilometres in radius, stored as plain JSON. Everything outside a place is blank.
+- **Real ground.** Hills come from open elevation data, sampled when a place is imported. Roads, paths and buildings are laid over them.
+- **Guessed surfaces.** Open maps rarely say what a wall is made of, so facades, windows, bay windows and rooftop machinery are generated.
 - **Real time.** The sun is computed from the clock and the place's coordinates. Weather comes from Open-Meteo.
 - **Shared without a server.** Traffic and people are a pure function of world time, so everyone sees the same car on the same corner at the same moment. They are simulated, not live data.
 
@@ -40,13 +42,12 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Not built yet
 
 - Seeing other visitors
-- Hills, bridges and building interiors. Ground is flat for now, so steep neighbourhoods look wrong.
+- Building interiors, and most bridges. The Bay Bridge is placed by hand in `extras.json`: its towers and route are real, its road heights are estimates.
 - Moving between neighbouring places without returning to the globe
 
 ## Where it's going
 
 1. Uploading cities people have already made, checking them and fitting them together by their real coordinates.
-1. Hills, from open elevation data. San Francisco needs them most.
 1. Seeing and talking to other visitors.
 1. More of San Francisco, with neighbouring places joined together.
 1. An SDK: the place format, importer and checks as a package others can build on, once the format has settled.
@@ -56,5 +57,6 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - Code: [AGPL-3.0-or-later](LICENSE)
 - World data in `world/`: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors
 - Coastlines: Natural Earth, public domain
+- Elevation: [Mapterhorn](https://mapterhorn.com/attribution), see `world/LICENSE.md`
 - Weather: [Open-Meteo](https://open-meteo.com/), CC BY 4.0. Its free service is for non-commercial use.
 - The OpenWorld name and logo are not covered by these licences

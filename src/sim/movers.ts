@@ -14,6 +14,8 @@ export interface Lane {
   /** A circle around the lane, for skipping ones far from view. */
   middle: Point;
   reach: number;
+  /** Heights above sea level, for lanes that aren't on the ground. */
+  ups?: number[];
 }
 
 export interface Pose {
@@ -25,6 +27,8 @@ export interface Pose {
   scale: number;
   /** Metres travelled along the lane. */
   along: number;
+  /** Height above sea level, when not on the ground. */
+  up?: number;
 }
 
 export function hash(n: number): number {
@@ -32,7 +36,7 @@ export function hash(n: number): number {
   return s - Math.floor(s);
 }
 
-function lane(points: Point[], offset: number, speed: number, spacing: number, seed: number): Lane | null {
+export function lane(points: Point[], offset: number, speed: number, spacing: number, seed: number): Lane | null {
   const shifted = points.map((p, i): Point => {
     const a = points[Math.max(0, i - 1)];
     const b = points[Math.min(points.length - 1, i + 1)];
@@ -97,7 +101,8 @@ export function poseAt(l: Lane, i: number, seconds: number, busy: number): Pose 
     east: ax + (bx - ax) * t,
     north: ay + (by - ay) * t,
     angle: Math.atan2(by - ay, bx - ax),
-    scale: Math.min(1, at / 3, (l.total - at) / 3),
+    scale: Math.min(1, at / 0.5, (l.total - at) / 0.5),
     along: at,
+    ...(l.ups && { up: l.ups[k - 1] + (l.ups[k] - l.ups[k - 1]) * t }),
   };
 }

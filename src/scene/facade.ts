@@ -1,0 +1,218 @@
+import * as THREE from 'three';
+import { billows } from './noise.ts';
+
+export interface FacadeUniforms {
+  night: { value: number };
+  /** Share of rooms still lit, 0 to 1. */
+  awake: { value: number };
+  top: { value: THREE.Color };
+  horizon: { value: THREE.Color };
+}
+
+/**
+ * Everything on a wall is drawn here rather than modelled. The `wall` attribute
+ * carries bay, floor, seed (negative without shops) and style + 4 * floors.
+ * A bay of -1 is plain, and -2 is a roof.
+ */
+export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
+  material.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uNight: u.night, uAwake: u.awake, uTop: u.top, uHorizon: u.horizon, uNoise: { value: billows() } });
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 wall; varying vec4 vWall; varying vec3 vSpot; varying vec3 vOut;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = wall; vSpot = position; vOut = normal;');
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec4 vWall; varying vec3 vSpot; varying vec3 vOut;
+        uniform float uNight, uAwake; uniform vec3 uTop, uHorizon; uniform sampler2D uNoise;
+        float wHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+        float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
+        float line(float x, float at, float half_, float w) { return 1.0 - smoothstep(half_, half_ + w * 1.5, abs(x - at)); }
+
+        /** Looks through the glass into a box-shaped room. p is where the eye enters, d the way it looks. */
+        vec3 roomSeen(vec2 p, vec3 d, float id, float lit, vec3 warmth, out float glow) {
+          vec3 inv = 1.0 / max(abs(d), vec3(0.0001));
+          float tx = (d.x > 0.0 ? 1.0 - p.x : p.x) * inv.x;
+          float ty = (d.y > 0.0 ? 1.0 - p.y : p.y) * inv.y;
+          float t = min(min(tx, ty), inv.z);
+          vec3 h = vec3(p, 0.0) + d * t;
+          float tone = 0.55 + 0.4 * wHash(vec3(id, 3.0, 7.0));
+          vec3 c = vec3(tone, tone * 0.97, tone * 0.91);
+          glow = 0.0;
+          if (t == ty && d.y > 0.0) {
+            c *= 0.9;
+            glow = band(fract(h.x * 3.0), 0.3, 0.7, 0.04) * band(fract(h.z * 2.0), 0.2, 0.8, 0.04);
+          } else if (t == ty) {
+            c = vec3(0.30, 0.25, 0.21) * (0.7 + 0.5 * tone);
+          } else {
+            float along = t == tx ? h.z : h.x;
+            float furniture = step(h.y, 0.18 + 0.32 * wHash(vec3(floor(along * 5.0), id, 1.0)));
+            c = mix(c * (t == tx ? 0.8 : 1.0), vec3(0.20, 0.18, 0.17), furniture * 0.75);
+          }
+          return c * warmth * lit * (1.0 - 0.45 * h.z) * (0.62 + 0.38 * h.y);
+        }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float pane = 0.0; vec3 inside = vec3(0.0); vec2 tilt = vec2(0.0);
+        vec3 outward = normalize(vOut) * (gl_FrontFacing ? 1.0 : -1.0);
+        vec3 along3 = vec3(outward.z, 0.0, -outward.x);
+        float along = dot(vSpot, along3);
+        float grime = texture2D(uNoise, vec2(along / 38.0, vSpot.y / 90.0)).r - 0.5;
+        float streak = texture2D(uNoise, vec2(along / 5.0, vSpot.y / 70.0)).r - 0.5;
+        if (vWall.x < -1.5) {
+          float patchy = texture2D(uNoise, vSpot.xz / 23.0).r - 0.5;
+          float seam = line(fract(vSpot.x / 2.4), 0.5, 0.012, fwidth(vSpot.x / 2.4)) * (1.0 - smoothstep(0.1, 0.4, fwidth(vSpot.x / 2.4)));
+          diffuseColor.rgb *= 1.0 + patchy * 0.55 - seam * 0.16;
+        } else if (vWall.x < 0.0 || !gl_FrontFacing) {
+          diffuseColor.rgb *= 1.0 + grime * 0.4;
+        } else {
+          vec2 g = vWall.xy; vec2 f = fract(g); vec2 cell = floor(g + 0.0001); vec2 w = fwidth(g) + 0.0005;
+          float seed = abs(vWall.z);
+          float packed = floor(vWall.w + 0.5);
+          float style = mod(packed, 4.0);
+          float floors = floor(packed / 4.0);
+          float shown = 1.0 - smoothstep(0.30, 0.95, max(w.x, w.y));
+          float near = 1.0 - smoothstep(0.02, 0.09, max(w.x, w.y));
+          float pick = wHash(vec3(seed, 5.0, 2.0));
+          vec3 trimColor = mix(diffuseColor.rgb, vec3(0.80, 0.77, 0.71), 0.6);
+
+          // The wall itself: brick up close where the colour is red enough, cast panels elsewhere.
+          float red = smoothstep(0.10, 0.22, diffuseColor.r - diffuseColor.b);
+          vec2 b = vec2(along / 0.22, vSpot.y / 0.072); b.x += 0.5 * mod(floor(b.y), 2.0);
+          vec2 bw = fwidth(b);
+          float close = 1.0 - smoothstep(0.15, 0.6, max(bw.x, bw.y));
+          float mortar = max(line(fract(b.y), 0.0, 0.09, bw.y) + line(fract(b.y), 1.0, 0.09, bw.y), line(fract(b.x), 0.0, 0.04, bw.x));
+          vec3 wallColor = diffuseColor.rgb * (1.0 + grime * 0.34 + streak * 0.22);
+          wallColor *= 1.0 + red * close * ((wHash(vec3(floor(b), 1.0)) - 0.5) * 0.32);
+          wallColor = mix(wallColor, vec3(0.55, 0.51, 0.46), clamp(mortar, 0.0, 1.0) * red * close * 0.5);
+          float joint = max(line(f.y, 0.0, 0.006, w.y), line(f.x, 0.0, 0.006, w.x)) * (1.0 - red);
+          wallColor *= 1.0 - joint * 0.35 * near;
+
+          vec3 look = normalize(vSpot - cameraPosition);
+          vec3 ray = vec3(dot(look, along3), look.y, max(0.02, -dot(look, outward)));
+          float shopFloor = step(cell.y, 0.5) * step(0.0, vWall.z);
+          float crown = smoothstep(floors - 0.34 - w.y, floors - 0.34, g.y) * step(2.5, floors) * (1.0 - step(0.5, abs(style - 1.0)) * 0.0);
+          vec2 span = vec2(3.0, 1.0);
+          float frame = 0.0; float reveal = 0.0; vec3 frameColor = vec3(0.12, 0.13, 0.14);
+          float average;
+
+          if (shopFloor > 0.5) {
+            float unit = floor(cell.x / 3.0);
+            float door = step(0.8, wHash(vec3(cell.x, 9.0, seed)));
+            float pier = line(fract(g.x / 3.0), 0.0, 0.035, w.x / 3.0) + line(fract(g.x / 3.0), 1.0, 0.035, w.x / 3.0);
+            pane = band(f.y, mix(0.13, 0.015, door), 0.74, w.y) * (1.0 - clamp(pier, 0.0, 1.0));
+            frame = max(line(f.x, 0.0, 0.014, w.x), line(f.x, 1.0, 0.014, w.x));
+            frame = max(frame, max(line(f.y, 0.58, 0.012, w.y), door * line(f.x, 0.5, 0.014, w.x)));
+            vec3 cloth = 0.42 + 0.38 * cos(6.283 * (wHash(vec3(unit, 4.0, seed)) + vec3(0.0, 0.12, 0.28)));
+            cloth = mix(vec3(dot(cloth, vec3(0.33))), cloth, 0.55) * 0.55;
+            float sign = band(f.y, 0.78, 0.93, w.y) * (1.0 - clamp(pier, 0.0, 1.0));
+            wallColor = mix(wallColor * 0.82, cloth, sign * step(0.35, wHash(vec3(unit, 6.0, seed))) * 0.9);
+            average = 0.55;
+          } else if (style < 0.5) {
+            // Punched windows with a frame, a sash bar and a stone sill.
+            vec4 e = pick < 0.5 ? vec4(0.29, 0.71, 0.20, 0.78) : vec4(0.18, 0.82, 0.24, 0.80);
+            pane = band(f.x, e.x, e.y, w.x) * band(f.y, e.z, e.w, w.y);
+            float outer = band(f.x, e.x - 0.05, e.y + 0.05, w.x) * band(f.y, e.z - 0.03, e.w + 0.05, w.y);
+            wallColor = mix(wallColor, trimColor, (outer - pane) * shown * (pick < 0.7 ? 0.85 : 0.15));
+            float sill = band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.055, e.z - 0.015, w.y);
+            wallColor = mix(wallColor, trimColor * 1.1, sill * shown);
+            wallColor *= 1.0 - band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.13, e.z - 0.055, w.y) * 0.28 * shown;
+            frame = max(line(f.y, (e.z + e.w) * 0.5, 0.012, w.y), pick < 0.5 ? 0.0 : line(f.x, 0.5, 0.012, w.x));
+            frame = max(frame, 1.0 - band(f.x, e.x + 0.02, e.y - 0.02, w.x) * band(f.y, e.z + 0.018, e.w - 0.018, w.y));
+            frameColor = pick < 0.35 ? vec3(0.13, 0.15, 0.15) : vec3(0.72, 0.70, 0.66);
+            reveal = 0.09; span = vec2(1.0, 1.0);
+            average = (e.y - e.x) * (e.w - e.z);
+          } else if (style < 1.5) {
+            // Curtain wall: glass edge to edge, thin fins, an opaque strip hiding each floor slab.
+            float slab = band(f.y, 0.0, 0.17, w.y);
+            pane = 1.0;
+            frame = max(line(f.x, 0.0, 0.016, w.x), line(f.x, 1.0, 0.016, w.x));
+            if (pick < 0.6) frame = max(frame, line(f.x, 0.5, 0.012, w.x));
+            frame = max(frame, max(line(f.y, 0.17, 0.010, w.y), line(f.y, 0.99, 0.010, w.y)));
+            frameColor = pick < 0.5 ? vec3(0.42, 0.44, 0.46) : vec3(0.10, 0.11, 0.12);
+            inside = vec3(0.0);
+            pane = mix(1.0, 0.72, slab);
+            average = 0.88;
+          } else if (pick < 0.5) {
+            // Long ribbons of glass between solid bands.
+            pane = band(f.y, 0.34, 0.84, w.y);
+            frame = max(line(f.x, 0.0, 0.016, w.x), max(line(f.x, 1.0, 0.016, w.x), line(f.x, 0.5, 0.010, w.x)));
+            reveal = 0.07; average = 0.5;
+          } else {
+            // Tall piers with recessed panels between the windows.
+            float gap = band(f.x, 0.17, 0.83, w.x);
+            pane = gap * band(f.y, 0.26, 0.90, w.y);
+            wallColor = mix(wallColor, wallColor * 0.55, (gap - pane) * shown);
+            frame = line(f.x, 0.5, 0.012, w.x);
+            reveal = 0.08; average = 0.42;
+          }
+          pane *= 1.0 - crown;
+          wallColor = mix(wallColor, trimColor * (1.0 - 0.35 * line(g.y, floors - 0.34, 0.03, w.y)), crown * 0.8);
+          wallColor *= 1.0 - 0.18 * line(f.y, 0.0, 0.02, w.y) * shown * (1.0 - shopFloor);
+
+          // Rooms: a few bays wide in offices, one window in homes.
+          vec2 roomPos = vec2(g.x / span.x, g.y);
+          vec2 room = floor(roomPos + 0.0001);
+          float id = wHash(vec3(room, seed));
+          float tenant = wHash(vec3(floor(room.y / 2.0), seed, 11.0));
+          float chance = style < 0.5 ? 0.42 : mix(0.10, 0.78, step(0.74, tenant));
+          chance = mix(chance, 0.8, shopFloor) * uAwake;
+          float lit = step(1.0 - chance, id) * (0.45 + 0.55 * wHash(vec3(room.yx, seed + 3.0)));
+          vec3 lampColor = mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.80, 0.54), style < 0.5 ? wHash(vec3(id, 1.0, 1.0)) * 0.7 : 0.55 + 0.45 * pick);
+          float day = 1.0 - uNight;
+          float glow;
+          vec3 d = normalize(vec3(ray.x / (3.1 * span.x), ray.y / 3.6, ray.z / 5.5));
+          vec3 seen = roomSeen(fract(roomPos), d, id, 1.0, vec3(1.0), glow);
+          float drop = wHash(vec3(cell, seed + 8.0)); drop = drop < 0.55 ? 0.0 : (drop - 0.55) * 1.2;
+          float blind = smoothstep(0.86 - drop - w.y, 0.86 - drop, f.y) * step(0.01, drop) * (1.0 - shopFloor) * shown;
+          vec3 blindColor = vec3(0.70, 0.67, 0.61) * (0.86 + 0.14 * step(0.5, fract(f.y * 26.0)));
+          inside = seen * day * 0.16 + (seen * 1.5 + glow * 3.0) * lit * lampColor * uNight;
+          inside = mix(inside, blindColor * (day * 0.42 + lit * lampColor * uNight * 0.95), blind);
+          vec3 far = vec3(0.06) * day + lampColor * chance * 0.95 * uNight;
+          inside = mix(far, inside, shown);
+          if (style > 0.5 && style < 1.5 && shopFloor < 0.5) inside *= mix(1.0, 0.12, band(f.y, 0.0, 0.17, w.y));
+
+          // Glass sits back from the wall, so the edge above throws a shadow on it.
+          if (reveal > 0.0) inside *= 1.0 - 0.6 * smoothstep(1.0 - reveal * 3.0, 1.0, f.y / 0.86) * shown;
+          tilt = (vec2(wHash(vec3(cell, seed + 1.0)), wHash(vec3(cell, seed + 2.0))) - 0.5) * (style < 1.5 && style > 0.5 ? 0.022 : 0.04);
+          float bars = frame * pane * shown;
+          pane = mix(average * (1.0 - crown), pane * (1.0 - frame), shown);
+          diffuseColor.rgb = mix(wallColor, frameColor, clamp(bars, 0.0, 1.0));
+          // Streets gather shade: walls darken gently towards the pavement.
+          diffuseColor.rgb *= 0.74 + 0.26 * smoothstep(0.0, 2.2, g.y + step(vWall.z, 0.0) * 0.6);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.016, 0.02), pane);
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, pane);')
+      .replace(
+        '#include <opaque_fragment>',
+        `if (pane > 0.001) {
+          vec3 away = normalize(vSpot - cameraPosition);
+          vec3 n = normalize(outward + along3 * tilt.x + vec3(0.0, tilt.y, 0.0));
+          vec3 r = reflect(away, n);
+          float up = clamp(r.y, 0.0, 1.0);
+          vec3 sky = mix(uHorizon, uTop, pow(up, 0.55));
+          float cloudy = texture2D(uNoise, r.xz / (abs(r.y) + 0.25) * 0.16).r;
+          sky = mix(sky, uHorizon * 1.12, smoothstep(0.5, 0.8, cloudy) * smoothstep(0.02, 0.3, r.y) * 0.5);
+          // The street opposite, standing in the lower part of the reflection.
+          float around = atan(r.z, r.x) * 9.0 + (vSpot.x + vSpot.z) / 46.0;
+          float block_ = floor(around);
+          float roofline = 0.10 + 0.42 * wHash(vec3(block_, 2.0, 5.0)) - vSpot.y / 420.0;
+          vec3 opposite = mix(uHorizon, vec3(0.30, 0.29, 0.28) * (0.3 + 0.7 * (1.0 - uNight)), 0.72) * (0.55 + 0.4 * wHash(vec3(block_, 8.0, 1.0)));
+          opposite *= 0.86 + 0.14 * step(0.5, fract(r.y * 46.0));
+          float edge = fwidth(r.y) + 0.004;
+          sky = mix(sky, opposite, 1.0 - smoothstep(roofline - edge, roofline + edge, r.y));
+          float facing = max(dot(-away, n), 0.0);
+          float mirror = 0.17 + 0.80 * pow(1.0 - facing, 4.0);
+          vec3 glassLight = inside * (1.0 - mirror) + sky * mirror * mix(1.0, 0.8, uNight) + reflectedLight.directSpecular;
+          outgoingLight = mix(outgoingLight, glassLight, pane);
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  return material;
+}

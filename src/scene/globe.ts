@@ -74,17 +74,73 @@ async function paintEarth(): Promise<HTMLCanvasElement> {
   return canvas;
 }
 
+/** The sky behind the Earth: deep overhead, warm where the sun sits low. */
+function sky(descent: { value: number }) {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { descent },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        uniform float descent; varying vec2 vUv;
+        void main() {
+          float y = vUv.y;
+          vec3 c = mix(vec3(1.0, 0.80, 0.66), vec3(0.72, 0.85, 0.98), smoothstep(0.08, 0.46, y));
+          c = mix(c, vec3(0.30, 0.56, 0.90), smoothstep(0.34, 1.08, y));
+          float d = length((vUv - vec2(0.98, 0.30)) * vec2(1.25, 1.0));
+          c += vec3(1.0, 0.62, 0.34) * exp(-d * d * 7.0) * 0.42;
+          c = mix(c, vec3(0.62, 0.79, 0.96), descent);
+          float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+          gl_FragColor = vec4(c + grain / 160.0, 1.0);
+        }`,
+    }),
+  );
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -2;
+  return mesh;
+}
+
+/** Air glowing around the edge of the planet, brightest towards the sun. */
+function atmosphere(descent: { value: number }) {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.4, 3.4),
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { descent },
+      vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `
+        uniform float descent; varying vec2 vP;
+        void main() {
+          float r = length(vP);
+          float lit = 0.45 + 0.55 * dot(normalize(vP), normalize(vec2(0.8, 0.35)));
+          float a = exp(-max(r - 1.0, 0.0) * 8.5) * smoothstep(1.7, 1.2, r);
+          vec3 c = mix(vec3(0.42, 0.70, 1.0), vec3(1.0, 0.88, 0.74), lit * 0.7);
+          gl_FragColor = vec4(c * a * (0.10 + lit * 0.42) * (1.0 - descent), 1.0);
+        }`,
+    }),
+  );
+  mesh.renderOrder = -1;
+  return mesh;
+}
+
 export class Globe {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(32, 1, 0.005, 50);
   private earth = new THREE.Group();
-  private uniforms = { map: { value: new THREE.Texture() }, sun: { value: new THREE.Vector3(0, 0, 1) } };
+  private uniforms = { map: { value: new THREE.Texture() }, sun: { value: new THREE.Vector3(0, 0, 1) }, descent: { value: 0 } };
   private pins: THREE.Mesh[] = [];
+  private descent = { value: 0 };
+  private halo = atmosphere(this.descent);
   /** Added by dragging, in degrees of longitude. */
   spin = 0;
 
   constructor(places: Place[]) {
-    this.scene.background = new THREE.Color('#a9cdf0');
+    this.scene.add(sky(this.descent), this.halo);
     const geometry = new THREE.SphereGeometry(1, 128, 96).rotateY(-Math.PI / 2);
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -97,15 +153,25 @@ export class Globe {
           gl_Position = projectionMatrix * p;
         }`,
       fragmentShader: `
-        uniform sampler2D map; uniform vec3 sun;
+        uniform sampler2D map; uniform vec3 sun; uniform float descent;
         varying vec2 vUv; varying vec3 vN; varying vec3 vView;
         void main() {
           vec3 day = texture2D(map, vUv).rgb;
+          vec3 v = normalize(vView);
+          // Real daylight sets the colour; a low sun on the right gives the planet its form.
           float lit = smoothstep(-0.12, 0.2, dot(normalize(vN), sun));
-          vec3 night = day * vec3(0.50, 0.58, 0.80);
-          float rim = pow(1.0 - max(normalize(vView).z, 0.0), 3.0);
-          vec3 c = mix(night, day, lit);
-          gl_FragColor = vec4(mix(c, vec3(0.80, 0.90, 1.0), rim * 0.75), 1.0);
+          vec3 c = mix(day * vec3(0.52, 0.60, 0.86), day, lit);
+          vec3 key = normalize(vec3(0.72, 0.30, 0.62));
+          float form = smoothstep(-0.25, 0.95, dot(v, key));
+          float shaped = 1.0 - descent;
+          c *= mix(vec3(1.0), mix(vec3(0.34, 0.42, 0.72), vec3(1.06, 1.02, 0.97), form), shaped);
+          float sea = smoothstep(0.12, 0.4, day.b - day.r);
+          vec3 h = normalize(key + vec3(0.0, 0.0, 1.0));
+          float glint = pow(max(dot(v, h), 0.0), 38.0) * 0.34 + pow(max(dot(v, h), 0.0), 7.0) * 0.10;
+          c += vec3(1.0, 0.86, 0.70) * glint * sea * shaped;
+          float rim = pow(1.0 - max(v.z, 0.0), 2.6);
+          vec3 air = mix(vec3(0.34, 0.56, 0.95), vec3(1.0, 0.93, 0.86), form);
+          gl_FragColor = vec4(mix(c, air, rim * 0.7 * mix(0.6, 1.0, shaped)), 1.0);
           #include <colorspace_fragment>
         }`,
     });
@@ -130,9 +196,10 @@ export class Globe {
   }
 
   /** approach: 0 is the whole Earth, 1 is just above the place. */
-  update(place: Place, approach: number, time: Date, aspect: number) {
+  update(place: Place, approach: number, time: Date, aspect: number, rise = 1) {
     const [lat, lon] = place.center;
     const settle = THREE.MathUtils.smoothstep(approach, 0, 0.55);
+    this.descent.value = this.uniforms.descent.value = settle;
     const view = {
       lat: THREE.MathUtils.lerp(Math.max(-25, Math.min(25, lat * 0.6)), lat, settle),
       lon: lon + (18 + this.spin) * (1 - settle),
@@ -149,6 +216,7 @@ export class Globe {
     const shift = (1 - settle) * distance * 0.17;
     this.camera.position.x = wide ? -shift * 1.05 : 0;
     this.camera.position.y = wide ? -shift * 0.12 : -shift * 0.6;
+    this.camera.position.y += (1 - rise) * 0.75;
     const sun = subsolarPoint(time);
     this.uniforms.sun.value.copy(onSphere(sun.lat, sun.lon));
     for (const pin of this.pins) pin.scale.setScalar(0.0065 * height);

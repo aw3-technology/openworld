@@ -3,3 +3,8 @@ https://opendatacommons.org/licenses/odbl/1-0/
 
 Contains information from OpenStreetMap, © OpenStreetMap contributors:
 https://www.openstreetmap.org/copyright
+
+Ground heights, in each place's `terrain.json`, are not covered by the ODbL. They come from Mapterhorn, which combines national and global surveys, each under its own terms:
+https://mapterhorn.com/attribution
+
+Some places may use heights produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.

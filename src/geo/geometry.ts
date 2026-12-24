@@ -1,23 +1,26 @@
 import type { Point, Ring } from './types.ts';
 
-const EARTH_RADIUS = 6371008.8;
 export const EARTH_AREA_KM2 = 510_065_623;
 const RAD = Math.PI / 180;
 
-/** Flat local projection. Good to centimetres at the size of one place. */
+/** Metres per degree of latitude and longitude, on the ellipsoid GPS uses (WGS 84). */
+function metresPerDegree(lat: number): [north: number, east: number] {
+  const a = 6378137;
+  const e2 = 0.00669437999014;
+  const w = Math.sqrt(1 - e2 * Math.sin(lat * RAD) ** 2);
+  return [((a * (1 - e2)) / w ** 3) * RAD, (a / w) * Math.cos(lat * RAD) * RAD];
+}
+
+/** Flat local coordinates. Within a metre at the edge of the largest place. */
 export function toLocal(center: [number, number], lat: number, lon: number): Point {
-  return [
-    (lon - center[1]) * RAD * EARTH_RADIUS * Math.cos(center[0] * RAD),
-    (lat - center[0]) * RAD * EARTH_RADIUS,
-  ];
+  const [north, east] = metresPerDegree(center[0]);
+  return [(lon - center[1]) * east, (lat - center[0]) * north];
 }
 
 /** The reverse of toLocal. */
-export function toLatLon(center: [number, number], [east, north]: Point): [lat: number, lon: number] {
-  return [
-    center[0] + north / RAD / EARTH_RADIUS,
-    center[1] + east / RAD / EARTH_RADIUS / Math.cos(center[0] * RAD),
-  ];
+export function toLatLon(center: [number, number], [e, n]: Point): [lat: number, lon: number] {
+  const [north, east] = metresPerDegree(center[0]);
+  return [center[0] + n / north, center[1] + e / east];
 }
 
 export function signedArea(ring: Ring): number {

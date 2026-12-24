@@ -16,7 +16,7 @@
     <main id="landing" class="landing-only">
       <button id="pin" class="pin" type="button" hidden></button>
       <section class="screen hero">
-        <h1>The whole Earth, built by everyone.</h1>
+        <h1><span class="line"><span>The whole</span></span> <span class="line"><span>Earth, built</span></span> <span class="line"><span>by everyone.</span></span></h1>
         <p>OpenWorld is an open-source replica of the planet. It starts blank and fills in as people build it.</p>
       </section>
       <section class="screen story"><div class="note">
@@ -26,16 +26,19 @@
       <section class="screen gap" aria-hidden="true"></section>
       <section class="screen story"><div class="note">
         <h2>It runs on real time.</h2>
-        <p id="now" aria-live="off"></p>
+        <p id="now"></p>
+        <label class="sun" for="sun"><span>Move the sun</span><output id="sun-time" for="sun"></output></label>
+        <input id="sun" type="range" min="0" max="1439" step="1" />
+        <button id="reset-sun" class="link" type="button" hidden>Return to now</button>
       </div></section>
       <section class="screen arrive"><div class="note">
         <h2 id="arrive-name"></h2>
-        <p>Every building and street here is a real one, drawn from open maps. Walk it, bike it or fly over it, and click any building to see what it is.</p>
+        <p>Every building, street and hill here is a real one, drawn from open data. Windows and materials are our best guess. Walk it, bike it or fly over it, and click any building to see what it is.</p>
         <button class="button" id="enter" type="button">Go in</button>
       </div></section>
       <section id="build" class="build">
         <h2>Build the next place</h2>
-        <p class="lead">A place is a folder of plain files. Pick somewhere you know, up to a kilometre from its centre.</p>
+        <p class="lead">A place is a folder of plain files. Pick somewhere you know, up to two and a half kilometres from its centre.</p>
         <ol>
           <li><h3>Import it</h3><p>One command pulls the streets, buildings and trees from OpenStreetMap.</p>
             <pre><code>npm run import -- --id my-street \
@@ -51,6 +54,7 @@
         <p class="lead">People everywhere are rebuilding their cities in 3D, one at a time and each on its own. Every piece of Earth has one right position, so they can all fit together here.</p>
         <p class="lead">Send us yours and we’ll work with you to place it on the globe, with your name on it.</p>
         <a class="button" href="mailto:contact@aw3.tech?subject=OpenWorld%3A%20my%20city">Send us your city</a>
+        <img src="/shots/street.webp" alt="A bike ride towards Market Street, San Francisco, in OpenWorld" width="1600" height="900" loading="lazy" />
       </section>
       <section class="build next">
         <h2>What works, and what’s next</h2>
@@ -58,7 +62,7 @@
           <div>
             <h3>You can do this today</h3>
             <ul>
-              <li>Walk, bike or fly around downtown San Francisco</li>
+              <li>Walk, bike or fly from Pier 39 to Oracle Park, over the city’s real hills</li>
               <li>See the real time, sunlight and weather, or change the time of day</li>
               <li>Click any building to find out what it is</li>
               <li>Import almost any neighbourhood on Earth</li>
@@ -67,7 +71,7 @@
           <div>
             <h3>We’re working towards</h3>
             <ul>
-              <li>Hills, bridges and richer streets</li>
+              <li>Closer likenesses of landmarks, and richer streets</li>
               <li>Uploading your own city and joining it to its neighbours</li>
               <li>Meeting other people in the world</li>
               <li>The rest of San Francisco, then other cities</li>
@@ -77,6 +81,7 @@
         </div>
       </section>
       <section class="why">
+        <img src="/shots/dusk.webp" alt="" width="2200" height="1240" loading="lazy" />
         <h2>A map shows you a place. A world lets you be there.</h2>
         <p>The best models of our planet belong to a few companies. We think there should be one that belongs to everyone.</p>
         <a class="button" href="/mission">Read our mission</a>
@@ -107,7 +112,7 @@
       </section>
       <p id="hint" class="hint" role="status"></p>
       <div id="stick" class="stick" aria-hidden="true"><span></span></div>
-      <p class="credit">Maps © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. Traffic and people are simulated.</p>
+      <p class="credit">Maps © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Hills from <a href="https://mapterhorn.com/attribution">Mapterhorn</a>. Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. Traffic and people are simulated.</p>
     </div>
 
     <p id="problem" class="problem" role="alert" hidden></p>

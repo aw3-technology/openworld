@@ -1,14 +1,19 @@
 import '@fontsource-variable/gabarito';
 import './style.css';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { N8AOPass } from 'n8ao';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { EARTH_AREA_KM2, toLatLon } from './geo/geometry.ts';
-import type { Building, Place } from './geo/types.ts';
+import type { Building, Features, Place, Terrain } from './geo/types.ts';
+import type { City } from './scene/build.ts';
 import { Clouds } from './scene/clouds.ts';
 import { Globe } from './scene/globe.ts';
 import { PlaceScene } from './scene/place.ts';
 import { Walker, type Travel } from './scene/walker.ts';
 import { fetchWeather, type Weather } from './sim/weather.ts';
-import { loadFeatures, loadPlaces } from './world.ts';
+import { loadFeatures, loadPlaces, loadTerrain } from './world.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -27,6 +32,31 @@ function localMinutes(place: Place, time: Date): number {
 }
 const clockText = (place: Place, time: Date) =>
   new Intl.DateTimeFormat(undefined, { timeZone: place.timezone, hour: 'numeric', minute: '2-digit' }).format(time);
+
+const buildAway = (place: Place, features: Features, terrain: Terrain) =>
+  new Promise<City>((done, fail) => {
+    const worker = new Worker(new URL('./scene/build.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => {
+      worker.terminate();
+      done(e.data);
+    };
+    worker.onerror = (e) => fail(new Error(`The city couldn’t be built: ${e.message}`));
+    worker.postMessage({ place, features, terrain });
+  });
+
+/** Soft shade in corners, and lights that glow after dark. Phones skip both to stay smooth. */
+function afterglow(renderer: THREE.WebGLRenderer, world: PlaceScene) {
+  if (matchMedia('(pointer: coarse)').matches) return null;
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  const shade = new N8AOPass(world.scene, world.camera, 1, 1);
+  Object.assign(shade.configuration, { aoRadius: 5, distanceFalloff: 1, intensity: 2.6, halfRes: true, gammaCorrection: false });
+  shade.setQualityMode('Medium');
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.55, 0.82);
+  composer.addPass(shade);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  return { composer, bloom };
+}
 
 async function start() {
   document.body.dataset.mode = 'landing';
@@ -47,9 +77,9 @@ async function start() {
 
   const globe = new Globe(places);
   const clouds = new Clouds();
-  const [, features] = await Promise.all([globe.load(renderer.capabilities.getMaxAnisotropy()), loadFeatures(place.id)]);
-  const world = new PlaceScene(place, features);
-  const walker = new Walker(world, canvas);
+  await globe.load(renderer.capabilities.getMaxAnisotropy());
+  /** The place itself, which arrives a little after the globe. */
+  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow> } | null = null;
 
   let weather: Weather | null = null;
   let weatherRead = false;
@@ -80,23 +110,147 @@ async function start() {
       : `Right now in ${place.name} it’s ${now}. The sun and sky you see follow the real ones.`;
     $('conditions').textContent =
       `${clockText(place, time)}, ` + (sky || (weatherRead ? 'weather unavailable' : 'reading the weather'));
-    if (document.activeElement !== $('clock') || !offset) $<HTMLInputElement>('clock').value = String(localMinutes(place, time));
-    $('clock').setAttribute('aria-valuetext', clockText(place, time));
-    $('reset-clock').hidden = Math.abs(offset) < 30_000;
+    for (const id of ['clock', 'sun']) {
+      const slider = $<HTMLInputElement>(id);
+      if (document.activeElement !== slider || !offset) slider.value = String(localMinutes(place, time));
+      slider.setAttribute('aria-valuetext', clockText(place, time));
+    }
+    $('sun-time').textContent = clockText(place, time);
+    $('reset-clock').hidden = $('reset-sun').hidden = Math.abs(offset) < 30_000;
   }
   describe();
   void readWeather();
   setInterval(describe, 5000);
   setInterval(readWeather, 15 * 60_000);
 
-  $('clock').addEventListener('input', () => {
-    offset += (Number($<HTMLInputElement>('clock').value) - localMinutes(place, shownTime())) * 60_000;
-    describe();
+  for (const id of ['clock', 'sun']) {
+    $(id).addEventListener('input', () => {
+      offset += (Number($<HTMLInputElement>(id).value) - localMinutes(place, shownTime())) * 60_000;
+      describe();
+    });
+  }
+  for (const id of ['reset-clock', 'reset-sun']) {
+    $(id).addEventListener('click', () => {
+      offset = 0;
+      describe();
+    });
+  }
+
+  // Turning the globe by hand
+
+  let grab: number | null = null;
+  addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && document.body.dataset.mode === 'landing' && !(e.target as Element).closest('a, button, input, .note, .build, .why, .foot, h1, p')) grab = e.clientX;
   });
-  $('reset-clock').addEventListener('click', () => {
-    offset = 0;
-    describe();
+  addEventListener('pointermove', (e) => {
+    if (grab === null) return;
+    globe.spin -= (e.clientX - grab) * 0.2;
+    grab = e.clientX;
   });
+  addEventListener('pointerup', () => (grab = null));
+
+  // Drawing
+
+  function resize() {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2));
+    renderer.setSize(innerWidth, innerHeight, false);
+    city?.glow?.composer.setPixelRatio(renderer.getPixelRatio());
+    city?.glow?.composer.setSize(innerWidth, innerHeight);
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  const arrive = document.querySelector<HTMLElement>('.arrive')!;
+  /** Development only: fixes the camera, for checking views. */
+  const debug: { eye?: [number, number, number]; at: [number, number, number] } = { at: [0, 0, 0] };
+  const visiting = () => location.pathname.startsWith('/place/');
+  document.body.toggleAttribute('data-waiting', visiting());
+  const opened = performance.now();
+  let eased = -1;
+  let last = performance.now();
+  renderer.setAnimationLoop((now) => {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const visit = document.body.dataset.mode === 'visit';
+    const end = arrive.offsetTop + arrive.offsetHeight - innerHeight;
+    // Until the city is ready, the way down stops in the clouds.
+    const target = visit || (!city && visiting()) ? 1 : clamp(scrollY / end, 0, 1);
+    const { world, walker, glow } = city ?? {};
+    eased = eased < 0 || visit || calm ? target : lerp(eased, target, 1 - Math.exp(-dt * 7));
+    // Nothing behind the page is visible once the last section covers it.
+    document.body.toggleAttribute('data-past', !visit && scrollY > end + innerHeight + 40);
+    if (!visit && scrollY > end + innerHeight - 50) {
+      delete document.body.dataset.dark;
+      pin.hidden = true;
+      if (scrollY > end + innerHeight) return;
+    }
+
+    const rise = calm ? 1 : 1 - Math.pow(1 - clamp((now - opened) / 2400, 0, 1), 4);
+    const time = shownTime();
+    const aspect = innerWidth / innerHeight;
+    if (!world) eased = Math.min(eased, 0.485);
+    const approach = smoothstep(eased, 0.06, 0.52);
+    const cover = smoothstep(eased, 0.36, 0.47) * (1 - smoothstep(eased, 0.52, 0.66));
+    const inPlace = eased >= 0.495;
+    renderer.clear();
+
+    if (!inPlace || !world || !walker) {
+      if (!calm && grab === null && eased < 0.05) globe.spin -= dt * 0.8;
+      globe.update(place, approach, time, aspect, rise);
+      renderer.render(globe.scene, globe.camera);
+      const spot = eased < 0.36 ? globe.locate(place, innerWidth, innerHeight) : null;
+      pin.hidden = !spot;
+      if (spot) pin.style.transform = `translate(${spot.x + 8}px, ${spot.y + 8}px)`;
+    } else {
+      pin.hidden = true;
+      walker.update(dt);
+      const q = smoothstep(eased, 0.5, 0.97);
+      if (!visit && walker.travel !== 'walk') walker.setTravel('walk');
+      const near = walker.cameraPosition();
+      const camera = world.camera;
+      const turn = walker.look + Math.PI + (1 - q) * 1.9;
+      const out = 1500 * Math.pow(1 - q, 1.7);
+      const sky = new THREE.Vector3(near.x + Math.sin(turn) * out, near.y + 820 * Math.pow(1 - q, 1.7), near.z - Math.cos(turn) * out);
+      camera.position.copy(sky);
+      camera.aspect = aspect;
+      camera.near = q < 0.9 ? 2 : 0.3;
+      camera.updateProjectionMatrix();
+      camera.lookAt(new THREE.Vector3(0, 30, 0).lerp(walker.cameraTarget(), smoothstep(q, 0.1, 0.8)));
+      const focus = new THREE.Vector3(0, 0, 0).lerp(walker.head, smoothstep(q, 0.3, 0.9));
+      world.update(time, localMinutes(place, time) / 60, weather, focus);
+      if (import.meta.env.DEV && debug.eye) {
+        camera.position.set(...debug.eye);
+        camera.near = 0.5;
+        camera.updateProjectionMatrix();
+        camera.lookAt(...debug.at);
+      }
+      if (glow) {
+        glow.bloom.strength = lerp(0.62, 0.05, smoothstep(world.sunAltitude, -5, 7));
+        renderer.autoClear = true;
+        glow.composer.render(dt);
+        renderer.autoClear = false;
+      } else renderer.render(world.scene, camera);
+    }
+    const altitude = world?.sunAltitude ?? 10;
+    const dark = inPlace && altitude < 0;
+    if (dark && cover < 0.5 && (visit || scrollY < end + innerHeight - 50)) document.body.dataset.dark = '';
+    else delete document.body.dataset.dark;
+    clouds.render(renderer, {
+      cover,
+      bank: (1 - smoothstep(eased, 0.03, 0.2)) * lerp(1, rise, 0.35),
+      push: smoothstep(eased, 0, 0.66),
+      light: 1 - smoothstep(eased, 0.44, 0.52) * (1 - smoothstep(altitude, -6, 6)),
+      seconds: calm ? 0 : now / 1000,
+    });
+  });
+
+  // The city is built on another thread, so the globe keeps turning meanwhile.
+  const [features, terrain] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id)]);
+  const world = new PlaceScene(place, features, terrain, await buildAway(place, features, terrain));
+  const walker = new Walker(world, canvas);
+  const glow = afterglow(renderer, world);
+  city = { world, walker, glow };
+  resize();
 
   // Visiting
 
@@ -158,7 +312,6 @@ async function start() {
       scrollTo({ top: landingScroll, behavior: 'instant' });
     }
   }
-  const visiting = () => location.pathname.startsWith('/place/');
   const enter = () => {
     history.pushState(null, '', `/place/${place.id}`);
     setMode(true);
@@ -174,6 +327,7 @@ async function start() {
   });
   addEventListener('popstate', () => setMode(visiting()));
   if (visiting()) setMode(true);
+  delete document.body.dataset.waiting;
 
   const stick = $('stick');
   const knob = stick.firstElementChild as HTMLElement;
@@ -198,92 +352,7 @@ async function start() {
     });
   }
 
-  // Turning the globe by hand
-
-  let grab: number | null = null;
-  addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' && document.body.dataset.mode === 'landing' && !(e.target as Element).closest('a, button, .note, .build, .why, .foot, h1, p')) grab = e.clientX;
-  });
-  addEventListener('pointermove', (e) => {
-    if (grab === null) return;
-    globe.spin -= (e.clientX - grab) * 0.2;
-    grab = e.clientX;
-  });
-  addEventListener('pointerup', () => (grab = null));
-
-  // Drawing
-
-  function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2));
-    renderer.setSize(innerWidth, innerHeight, false);
-  }
-  addEventListener('resize', resize);
-  resize();
-
-  const arrive = document.querySelector<HTMLElement>('.arrive')!;
-  let eased = -1;
-  let last = performance.now();
-  renderer.setAnimationLoop((now) => {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    const visit = document.body.dataset.mode === 'visit';
-    const end = arrive.offsetTop + arrive.offsetHeight - innerHeight;
-    const target = visit ? 1 : clamp(scrollY / end, 0, 1);
-    eased = eased < 0 || visit || calm ? target : lerp(eased, target, 1 - Math.exp(-dt * 7));
-    // Nothing behind the page is visible once the last section covers it.
-    document.body.toggleAttribute('data-past', !visit && scrollY > end + innerHeight + 40);
-    if (!visit && scrollY > end + innerHeight - 50) {
-      delete document.body.dataset.dark;
-      pin.hidden = true;
-      if (scrollY > end + innerHeight) return;
-    }
-
-    const time = shownTime();
-    const aspect = innerWidth / innerHeight;
-    const approach = smoothstep(eased, 0.06, 0.52);
-    const cover = smoothstep(eased, 0.36, 0.47) * (1 - smoothstep(eased, 0.52, 0.66));
-    const inPlace = eased >= 0.495;
-    renderer.clear();
-
-    if (!inPlace) {
-      if (!calm && grab === null && eased < 0.05) globe.spin -= dt * 0.8;
-      globe.update(place, approach, time, aspect);
-      renderer.render(globe.scene, globe.camera);
-      const spot = eased < 0.36 ? globe.locate(place, innerWidth, innerHeight) : null;
-      pin.hidden = !spot;
-      if (spot) pin.style.transform = `translate(${spot.x + 8}px, ${spot.y + 8}px)`;
-    } else {
-      pin.hidden = true;
-      walker.update(dt);
-      const q = smoothstep(eased, 0.5, 0.97);
-      if (!visit && walker.travel !== 'walk') walker.setTravel('walk');
-      const near = walker.cameraPosition();
-      const camera = world.camera;
-      const turn = walker.look + Math.PI + (1 - q) * 1.9;
-      const out = 620 * Math.pow(1 - q, 1.35);
-      const sky = new THREE.Vector3(near.x + Math.sin(turn) * out, near.y + 560 * Math.pow(1 - q, 1.6), near.z - Math.cos(turn) * out);
-      camera.position.copy(sky);
-      camera.aspect = aspect;
-      camera.near = q < 0.9 ? 2 : 0.3;
-      camera.updateProjectionMatrix();
-      camera.lookAt(new THREE.Vector3(0, 0, 0).lerp(walker.cameraTarget(), smoothstep(q, 0.1, 0.8)));
-      const focus = new THREE.Vector3(0, 0, 0).lerp(walker.head, smoothstep(q, 0.3, 0.9));
-      world.update(time, localMinutes(place, time) / 60, weather, focus);
-      renderer.render(world.scene, camera);
-    }
-    const dark = inPlace && world.sunAltitude < 0;
-    if (dark && cover < 0.5 && (visit || scrollY < end + innerHeight - 50)) document.body.dataset.dark = '';
-    else delete document.body.dataset.dark;
-    clouds.render(renderer, {
-      cover,
-      bank: 1 - smoothstep(eased, 0.03, 0.2),
-      push: smoothstep(eased, 0, 0.66),
-      light: 1 - smoothstep(eased, 0.44, 0.52) * (1 - smoothstep(world.sunAltitude, -6, 6)),
-      seconds: calm ? 0 : now / 1000,
-    });
-  });
-
-  if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer } });
+  if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer, glow, debug } });
   document.body.dataset.ready = '';
 }
 

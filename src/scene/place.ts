@@ -1,179 +1,32 @@
 import * as THREE from 'three';
-import { circle, contains, signedArea } from '../geo/geometry.ts';
-import type { Building, Facade, Features, Place, Point, Ring, RoadKind } from '../geo/types.ts';
+import { circle } from '../geo/geometry.ts';
+import { slopeAt } from '../geo/terrain.ts';
+import type { Building, Features, Place, Terrain } from '../geo/types.ts';
+import { bridgeLanes, bridgeMeshes } from './bridge.ts';
+import { at, flat, WATER_Y, type City, type Shape } from './build.ts';
+import { facadeMaterial } from './facade.ts';
 import { billows } from './noise.ts';
 import { carShape, merge, moverMaterial, paint, personShape } from './shapes.ts';
+import { Solids } from './solids.ts';
+import { treeMaterial, treeShape } from './tree.ts';
 import { bustle, carLanes, hash, poseAt, walkLanes, type Lane } from '../sim/movers.ts';
 import { sunFrom } from '../sim/sun.ts';
 import type { Weather } from '../sim/weather.ts';
 
 const palette = (colors: string[]) => colors.map((c) => new THREE.Color(c));
 
-const FACADES: Record<Facade, { style: number; colors: string[] }> = {
-  windows: { style: 0, colors: ['#b06a50', '#e2d5c0', '#9c5a45', '#d9c3a2', '#cbbfae', '#b98a6c'] },
-  glass: { style: 1, colors: ['#8fa3b3', '#a9b6bf', '#7c8f9f', '#b8bfc2'] },
-  bands: { style: 2, colors: ['#dcd7cd', '#c9c5bc', '#e6e0d4', '#b9b4ab'] },
-};
 const CARS = palette(['#f4f5f6', '#2b2f36', '#8b939c', '#c8ccd0', '#3a5f94', '#a6362f', '#e8b83a']);
 const COATS = palette(['#36506e', '#8c4a3e', '#4d6b52', '#e0d6c4', '#2c2c31', '#b98a4a', '#7a6a8c']);
 const CAR_RANGE = 700;
 const WALKER_RANGE = 260;
 
-/** Surface patterns, drawn in the ground shader. */
-const PLAIN = 0;
-const ASPHALT = 1;
-const PAVING = 2;
-const GRASS = 3;
-const ROAD: Record<RoadKind, { color: string; y: number }> = {
-  path: { color: '#cdc6b9', y: 0.1 },
-  service: { color: '#7d8187', y: 0.15 },
-  street: { color: '#61666d', y: 0.2 },
-  major: { color: '#595e66', y: 0.25 },
-  rail: { color: '#474c53', y: 0.33 },
-  crossing: { color: '#f1efe9', y: 0.31 },
-};
 const MAX_CARS = 500;
 const MAX_WALKERS = 700;
 
-const WATER_Y = -1.6;
-/** Places use east and north; the scene uses x east, z south. */
-const at = (p: Point, y: number) => new THREE.Vector3(p[0], y, -p[1]);
-
-function flat(rings: Ring[], y: number): THREE.BufferGeometry {
-  const loops = rings.map((r, i) => {
-    const ccw = signedArea(r) > 0;
-    return (i === 0) === ccw ? r : [...r].reverse();
-  });
-  const v = loops.map((r) => r.map((p) => new THREE.Vector2(p[0], p[1])));
-  const faces = THREE.ShapeUtils.triangulateShape(v[0], v.slice(1));
-  const pts = v.flat();
+function unpack(shape: Shape): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flatMap((p) => [p.x, y, -p.y]), 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pts.flatMap(() => [0, 1, 0]), 3));
-  g.setIndex(faces.flat());
+  for (const [name, a] of Object.entries(shape)) g.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized));
   return g;
-}
-
-const BAY = 3.1;
-const FLOOR = 3.6;
-
-/** Walls carry bay, floor, seed and style, fitted so windows never get cut at a corner. */
-function walls(rings: Ring[], bottom: number, top: number, seed: number, style = 0) {
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const wall: number[] = [];
-  const floors = Math.max(1, Math.round((top - bottom) / FLOOR));
-  rings.forEach((ring, k) => {
-    const r = (signedArea(ring) > 0) === (k === 0) ? ring : [...ring].reverse();
-    let run = 0;
-    r.forEach((a, i) => {
-      const b = r[(i + 1) % r.length];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (len < 0.01) return;
-      const n = [(b[1] - a[1]) / len, 0, (b[0] - a[0]) / len];
-      // Curves are many short segments, so windows run on across them.
-      const bays = len < 2 ? len / BAY : Math.max(1, Math.round(len / BAY));
-      const start = len < 2 ? run : Math.ceil(run);
-      run = start + bays;
-      const quad: [Point, number, number, number][] = [
-        [a, bottom, start, 0], [b, bottom, run, 0], [b, top, run, floors],
-        [a, bottom, start, 0], [b, top, run, floors], [a, top, start, floors],
-      ];
-      for (const [p, y, u, v] of quad) {
-        pos.push(p[0], y, -p[1]);
-        nor.push(...n);
-        wall.push(u, v, bottom > 0.5 ? -seed : seed, style);
-      }
-    });
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('wall', new THREE.Float32BufferAttribute(wall, 4));
-  return g;
-}
-
-/** Walls that lean in to meet at a point. */
-function taper(ring: Ring, bottom: number, top: number, seed: number, style: number) {
-  const g = walls([ring], bottom, top, seed, style);
-  const p = g.getAttribute('position');
-  const wall = g.getAttribute('wall');
-  const middle = ring.reduce((m, q) => [m[0] + q[0] / ring.length, m[1] + q[1] / ring.length], [0, 0]);
-  for (let i = 0; i < p.count; i++) {
-    if (p.getY(i) > bottom + 0.001) p.setXYZ(i, middle[0], top, -middle[1]);
-    // Short roofs are plain; a tall one is a tower with floors.
-    if (top - bottom < 30) wall.setX(i, -1);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Short bars laid across a line: dashes when long, zebra stripes when wide. */
-function bars(points: Point[], y: number, length: number, gap: number, width: number, offset = 0): THREE.BufferGeometry | null {
-  const pos: number[] = [];
-  let next = gap;
-  let run = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const d: Point = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-    for (; next + length <= run + len; next += length + gap) {
-      const s = next - run;
-      if (s < 0) continue;
-      const c = (along: number, side: number) => {
-        const w = offset + (side * width) / 2;
-        return [a[0] + d[0] * along + d[1] * w, y, -(a[1] + d[1] * along - d[0] * w)];
-      };
-      const [p, q, r, t] = [c(s, -1), c(s, 1), c(s + length, 1), c(s + length, -1)];
-      pos.push(...p, ...q, ...r, ...p, ...r, ...t);
-    }
-    run += len;
-  }
-  if (!pos.length) return null;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  return g;
-}
-
-function surface(g: THREE.BufferGeometry, kind: number): THREE.BufferGeometry {
-  const n = g.getAttribute('position').count;
-  g.setAttribute('kind', new THREE.Float32BufferAttribute(new Float32Array(n).fill(kind), 1));
-  return g;
-}
-
-function ribbon(points: Point[], width: number, y: number): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const h = width / 2;
-  const tri = (a: Point, b: Point, c: Point) => pos.push(a[0], y, -a[1], b[0], y, -b[1], c[0], y, -c[1]);
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 0.01) continue;
-    const n: Point = [(-(b[1] - a[1]) / len) * h, ((b[0] - a[0]) / len) * h];
-    const [al, ar, bl, br]: Point[] = [
-      [a[0] + n[0], a[1] + n[1]], [a[0] - n[0], a[1] - n[1]],
-      [b[0] + n[0], b[1] + n[1]], [b[0] - n[0], b[1] - n[1]],
-    ];
-    tri(ar, br, bl);
-    tri(ar, bl, al);
-  }
-  // Round joints hide the gaps where segments and streets meet.
-  for (const p of points) {
-    for (let k = 0; k < 10; k++) {
-      const [s, e] = [(k / 10) * Math.PI * 2, ((k + 1) / 10) * Math.PI * 2];
-      tri(p, [p[0] + Math.cos(s) * h, p[1] + Math.sin(s) * h], [p[0] + Math.cos(e) * h, p[1] + Math.sin(e) * h]);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  return g;
-}
-
-interface Solid {
-  building: Building;
-  box: [number, number, number, number];
 }
 
 export class PlaceScene {
@@ -183,13 +36,14 @@ export class PlaceScene {
   /** Sun height above the horizon, in degrees. */
   sunAltitude = 0;
   private features: Features;
-  private solids: Solid[];
-  private grid = new Map<string, Solid[]>();
-  private buildingMesh: THREE.Mesh;
-  private faceOwners: { end: number; building: Building }[] = [];
+  private solids: Solids;
+  private city: City;
+  private terrain: Terrain;
+  private buildingMeshes: THREE.Mesh[];
   private sun = new THREE.DirectionalLight('#ffffff', 3);
   private sky = new THREE.HemisphereLight('#ffffff', '#8a8f86', 1);
   private night = { value: 0 };
+  private awake = { value: 1 };
   private dome = {
     top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
     sun: { value: new THREE.Vector3() }, glow: { value: 1 }, stars: { value: 0 },
@@ -201,35 +55,28 @@ export class PlaceScene {
   private walkLanes: Lane[];
   private rain: THREE.LineSegments;
   private rainFall = { value: 0 };
+  private waves = { value: 0 };
+  private chop = { value: 1 };
   private water: THREE.MeshStandardMaterial;
 
-  constructor(place: Place, f: Features) {
+  constructor(place: Place, f: Features, terrain: Terrain, city: City) {
     this.place = place;
+    this.terrain = terrain;
     this.features = f;
-    this.solids = f.buildings.map((building) => {
-      const xs = building.rings[0].map((p) => p[0]);
-      const ys = building.rings[0].map((p) => p[1]);
-      return { building, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
-    });
-    for (const s of this.solids) {
-      for (let x = Math.floor(s.box[0] / 30); x <= Math.floor(s.box[2] / 30); x++) {
-        for (let y = Math.floor(s.box[1] / 30); y <= Math.floor(s.box[3] / 30); y++) {
-          const key = `${x},${y}`;
-          if (!this.grid.has(key)) this.grid.set(key, []);
-          this.grid.get(key)!.push(s);
-        }
-      }
-    }
+    this.solids = new Solids(place, f, terrain);
+    this.city = city;
 
     this.scene.fog = new THREE.Fog('#ffffff', 100, 3000);
     this.addSky();
-    this.water = new THREE.MeshStandardMaterial({ color: '#3f78ad', roughness: 0.25, metalness: 0.1 });
+    this.water = this.waterMaterial();
     this.addGround();
-    this.buildingMesh = this.addBuildings();
+    this.buildingMeshes = this.addBuildings();
     this.addTrees();
     this.addLamps();
 
-    this.carLanes = carLanes(f.roads);
+    const bridges = f.bridges ?? [];
+    for (const b of bridges) this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
+    this.carLanes = [...carLanes(f.roads), ...bridgeLanes(bridges)];
     this.walkLanes = walkLanes(f.roads);
     this.cars = this.addInstances(carShape(), MAX_CARS);
     this.people = this.addInstances(personShape(), MAX_WALKERS);
@@ -237,10 +84,69 @@ export class PlaceScene {
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
-    Object.assign(this.sun.shadow.camera, { left: -300, right: 300, top: 300, bottom: -300, near: 1, far: 1400 });
+    Object.assign(this.sun.shadow.camera, { left: -300, right: 300, top: 300, bottom: -300, near: 1, far: 1800 });
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.4;
     this.scene.add(this.sun, this.sun.target, this.sky);
+  }
+
+  ground(east: number, north: number): number {
+    return this.solids.ground(east, north);
+  }
+  solidAt(east: number, north: number, height: number): Building | null {
+    return this.solids.solidAt(east, north, height);
+  }
+  canStand(east: number, north: number): boolean {
+    return this.solids.canStand(east, north);
+  }
+
+  private addBuildings(): THREE.Mesh[] {
+    const material = facadeMaterial({ night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
+    return this.city.buildings.map((b) => {
+      const mesh = new THREE.Mesh(unpack(b.shape), material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.owners = b.owners;
+      this.scene.add(mesh);
+      return mesh;
+    });
+  }
+
+  /** The bay: two layers of ripples, reflecting the sky more as you look across it. */
+  private waterMaterial(): THREE.MeshStandardMaterial {
+    const m = new THREE.MeshStandardMaterial({ color: '#16384a', roughness: 0.16 });
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, { uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSea;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSea = position;');
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vSea; uniform sampler2D uNoise; uniform float uTime, uChop; uniform vec3 uTop, uHorizon;
+          float swell(vec2 p) {
+            return texture2D(uNoise, p / 61.0 + uTime * vec2(0.006, 0.004)).r + 0.6 * texture2D(uNoise, p / 23.0 - uTime * vec2(0.011, -0.007)).r + 0.3 * texture2D(uNoise, p.yx / 7.0 + uTime * vec2(0.03, 0.02)).r;
+          }`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `vec2 q = vSea.xz; float far = length(vSea - cameraPosition); float e = 0.35 + far * 0.004;
+          float h0 = swell(q);
+          vec3 ripple = normalize(vec3(h0 - swell(q + vec2(e, 0.0)), e / (0.9 * uChop) , h0 - swell(q + vec2(0.0, e))));
+          ripple = normalize(mix(ripple, vec3(0.0, 1.0, 0.0), smoothstep(300.0, 2600.0, far) * 0.8));
+          normal = normalize((viewMatrix * vec4(ripple, 0.0)).xyz);`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `vec3 look = normalize(vSea - cameraPosition);
+          vec3 up = reflect(look, ripple); up.y = abs(up.y);
+          vec3 above = mix(uHorizon, uTop, pow(clamp(up.y, 0.0, 1.0), 0.5));
+          float skim = 0.03 + 0.85 * pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
+          outgoingLight = mix(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, above, skim) + reflectedLight.directSpecular * 0.7;
+          #include <opaque_fragment>`,
+        );
+    };
+    return m;
   }
 
   private addSky() {
@@ -257,6 +163,11 @@ export class PlaceScene {
           vec3 d = normalize(vP);
           vec3 c = mix(horizon, top, pow(clamp(d.y, 0.0, 1.0), 0.55));
           float s = max(dot(d, sun), 0.0);
+          // A low sun sets fire to its own side of the sky, and leaves the other side blue.
+          float low = smoothstep(0.32, 0.0, sun.y) * glow;
+          float towards = pow(max(dot(normalize(d.xz + 0.0001), normalize(sun.xz + 0.0001)), 0.0), 2.5);
+          vec3 ember = mix(vec3(1.0, 0.46, 0.16), vec3(0.95, 0.40, 0.42), smoothstep(0.02, 0.42, d.y));
+          c = mix(c, ember, low * towards * exp(-max(d.y, 0.0) * 4.2) * 0.85);
           c += vec3(1.0, 0.72, 0.42) * (pow(s, 8.0) * 0.18 + pow(s, 900.0) * 3.0) * glow;
           c += step(0.9985, hash(floor(d * 210.0))) * stars * smoothstep(0.02, 0.3, d.y) * 0.8;
           if (d.y > 0.01) {
@@ -264,7 +175,9 @@ export class PlaceScene {
             float n = texture2D(noise, p).r * 0.6 + texture2D(noise, p * 2.7 + 0.3).r * 0.28 + texture2D(noise, p * 6.3).r * 0.12;
             float lit = n - texture2D(noise, p + sun.xz * 0.02).r * 0.6 - 0.2;
             float a = smoothstep(0.80 - cloud * 0.62, 1.0 - cloud * 0.55, n) * smoothstep(0.01, 0.16, d.y);
-            c = mix(c, cloudLight * (0.82 + 0.5 * clamp(lit + 0.2, 0.0, 0.5)), a * 0.92);
+            vec3 near = mix(cloudLight, horizon * 1.05, smoothstep(0.5, 0.0, d.y) * 0.7) + vec3(1.0, 0.5, 0.25) * pow(s, 5.0) * glow * 0.35;
+            near = mix(near, ember * 1.1, low * towards * exp(-d.y * 3.0) * 0.6);
+            c = mix(c, near * (0.82 + 0.5 * clamp(lit + 0.2, 0.0, 0.5)), a * 0.92);
           }
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
@@ -281,14 +194,14 @@ export class PlaceScene {
     const { radius } = this.place;
     // Everything past the edge is blank: that part of Earth isn't built yet.
     const blank = new THREE.Mesh(
-      new THREE.RingGeometry(radius, 6000, 128).rotateX(-Math.PI / 2),
+      new THREE.RingGeometry(radius, 7000, 128).rotateX(-Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: '#eef3f8', roughness: 1 }),
     );
     blank.position.y = -0.05;
     const grid: number[] = [];
-    for (let i = -3000; i <= 3000; i += 50) {
+    for (let i = -5000; i <= 5000; i += 50) {
       const inside = Math.sqrt(Math.max(0, radius * radius - i * i));
-      for (const s of [-1, 1]) grid.push(i, 0, s * inside, i, 0, s * 3000, s * inside, 0, i, s * 3000, 0, i);
+      for (const s of [-1, 1]) grid.push(i, 0, s * inside, i, 0, s * 5000, s * inside, 0, i, s * 5000, 0, i);
     }
     const lines = new THREE.LineSegments(
       new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(grid, 3)),
@@ -300,38 +213,6 @@ export class PlaceScene {
       new THREE.MeshStandardMaterial({ color: '#dbe5ee', side: THREE.BackSide, roughness: 1 }),
     );
 
-    const ground: THREE.BufferGeometry[] = [];
-    const add = (g: THREE.BufferGeometry | null, color: string, kind: number) => {
-      if (g) ground.push(surface(paint(g, color), kind));
-    };
-    for (const ring of this.features.land) {
-      add(flat([ring], 0), '#bdb7ab', PAVING);
-      const quay = walls([ring], WATER_Y - 0.5, 0, 0);
-      quay.deleteAttribute('wall');
-      add(quay, '#8d8a83', PLAIN);
-    }
-    const area = { plaza: ['#cfc6b6', 0.05, PAVING], green: ['#7fa35c', 0.07, GRASS], water: ['#4a86bb', 0.09, PLAIN] } as const;
-    for (const a of this.features.areas) add(flat([a.ring], area[a.kind][1]), area[a.kind][0], area[a.kind][2]);
-    for (const r of this.features.roads) {
-      const { color, y } = ROAD[r.kind];
-      if (r.kind === 'crossing') {
-        add(bars(r.points, y, 0.55, 0.6, r.width), color, PLAIN);
-        continue;
-      }
-      if (r.kind === 'rail') {
-        for (const side of [-0.72, 0.72]) add(bars(r.points, y, 4, 0.01, 0.12, side), '#a9aeb4', PLAIN);
-        continue;
-      }
-      add(ribbon(r.points, r.width, y), color, r.kind === 'path' ? PAVING : ASPHALT);
-      if (r.kind === 'major' || r.kind === 'street') {
-        const lanes = Math.max(1, Math.round(r.width / 3.4));
-        for (let k = 1; k < lanes; k++) {
-          const middle = !r.oneway && k === Math.round(lanes / 2);
-          const offset = (k / lanes - 0.5) * r.width;
-          add(bars(r.points, y + 0.03, middle ? 5 : 3, middle ? 0.01 : 5, 0.14, offset), middle ? '#e0b13c' : '#e9e9e4', PLAIN);
-        }
-      }
-    }
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     material.onBeforeCompile = (s) => {
       s.uniforms.uNoise = { value: billows() };
@@ -346,151 +227,38 @@ export class PlaceScene {
           float coarse = texture2D(uNoise, vGround / 47.0).r - 0.5;
           float fine = texture2D(uNoise, vGround / 5.3).r - 0.5;
           if (vKind > 2.5) {
-            diffuseColor.rgb *= 1.0 + coarse * 0.5 + fine * 0.45;
+            float blade = texture2D(uNoise, vGround / vec2(2.3, 1.7)).r - 0.5;
+            float closeUp = 1.0 - smoothstep(0.01, 0.05, fwidth(vGround.x));
+            diffuseColor.rgb *= 1.0 + coarse * 0.5 + fine * 0.45 + blade * 0.3 * closeUp;
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 1.08, 0.8), clamp(coarse + 0.4, 0.0, 1.0) * 0.6);
           } else if (vKind > 1.5) {
-            vec2 t = vGround / 1.5; vec2 w = fwidth(t) + 0.0001;
+            vec2 t = vGround / 1.2; vec2 w = fwidth(t) + 0.0001;
             vec2 j = smoothstep(vec2(0.02) + w, vec2(0.0), min(fract(t), 1.0 - fract(t)));
-            float shown = 1.0 - smoothstep(0.1, 0.45, max(w.x, w.y));
+            float shown = 1.0 - smoothstep(0.03, 0.2, max(w.x, w.y));
             float slab = fract(sin(dot(floor(t), vec2(12.98, 78.23))) * 43758.5);
-            diffuseColor.rgb *= 1.0 + coarse * 0.2 + fine * 0.08 + ((slab - 0.5) * 0.09 - max(j.x, j.y) * 0.28) * shown;
+            diffuseColor.rgb *= 1.0 + coarse * 0.2 + fine * 0.08 + ((slab - 0.5) * 0.09 - max(j.x, j.y) * 0.2) * shown;
           } else if (vKind > 0.5) {
             diffuseColor.rgb *= 1.0 + coarse * 0.3 + fine * 0.2;
           }`,
         );
     };
-    const mesh = new THREE.Mesh(merge(ground), material);
-    for (const m of [mesh, water, blank]) m.receiveShadow = true;
-    this.scene.add(blank, lines, water, bank, mesh);
-  }
-
-  private addBuildings() {
-    const parts: THREE.BufferGeometry[] = [];
-    let faces = 0;
-    this.features.buildings.forEach((b, i) => {
-// Parts of one named building share a look.
-      const key = b.name ? [...b.name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) : i;
-      const facade = b.facade ?? (b.height > 45 ? (hash(key) < 0.55 ? 'glass' : 'bands') : hash(key) < 0.6 ? 'windows' : 'bands');
-      const { style, colors } = FACADES[facade];
-      const color = b.color ?? colors[Math.floor(hash(key + 3) * colors.length)];
-      const eaves = b.height - (b.spire ?? 0);
-      const pieces: THREE.BufferGeometry[] = [];
-      if (eaves - b.base > 0.1) pieces.push(paint(walls(b.rings, b.base, eaves, i + 1, style), color));
-      if (b.spire) pieces.push(paint(taper(b.rings[0], eaves, b.height, i + 1, style), color));
-      for (const y of [...(b.spire ? [] : [b.height]), ...(b.base > 0 ? [b.base] : [])]) {
-        const cap = flat(b.rings, y).toNonIndexed();
-        const n = cap.getAttribute('position').count;
-        cap.setAttribute('wall', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [-1, 0, 0, 0]).flat(), 4));
-        pieces.push(paint(cap, color, 0.88));
-      }
-      for (const p of pieces) faces += p.getAttribute('position').count / 3;
-      parts.push(...pieces);
-      this.faceOwners.push({ end: faces, building: b });
-    });
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
-    material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uNight: this.night, uTop: this.dome.top, uHorizon: this.dome.horizon });
-      s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 wall; varying vec4 vWall;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = wall;');
-      s.fragmentShader = s.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-          varying vec4 vWall; uniform float uNight; uniform vec3 uTop, uHorizon;
-          float wHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-          float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }`,
-        )
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-          float pane = 0.0; vec3 lamp = vec3(0.0);
-          if (vWall.x >= 0.0) {
-            vec2 g = vWall.xy; vec2 f = fract(g); vec2 cell = floor(g + 0.0001); vec2 w = fwidth(g) + 0.001;
-            float seed = abs(vWall.z);
-            float shown = 1.0 - smoothstep(0.35, 0.95, max(w.x, w.y));
-            float on, average;
-            if (cell.y < 0.5 && vWall.z > 0.0) {
-              // Street level: wide shop windows under a coloured fascia, with a door now and then.
-              float shop = floor(cell.x / 3.0);
-              float door = step(0.8, wHash(vec3(cell.x, 9.0, seed)));
-              float glass = band(f.x, 0.05, 0.95, w.x) * band(f.y, mix(0.14, 0.02, door), 0.70, w.y);
-              float mullion = door * band(f.x, 0.48, 0.52, w.x);
-              vec3 sign = 0.5 + 0.5 * cos(6.283 * (wHash(vec3(shop, 4.0, seed)) + vec3(0.0, 0.33, 0.6)));
-              float fascia = band(f.y, 0.75, 0.92, w.y);
-              diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16), sign * 0.45, 0.6), fascia * 0.9);
-              pane = glass * (1.0 - mullion);
-              average = 0.6; on = step(0.25, wHash(vec3(shop, 2.0, seed)));
-              float inside = 0.55 + 0.45 * wHash(vec3(floor(g.x * 7.0), floor(f.y * 5.0), seed));
-              lamp = vec3(1.0, 0.76, 0.46) * on * inside * mix(1.0, 0.75, f.y);
-            } else {
-              vec4 e = vWall.w < 0.5 ? vec4(0.26, 0.74, 0.22, 0.80) : vWall.w < 1.5 ? vec4(0.04, 0.96, 0.10, 0.97) : vec4(0.0, 1.0, 0.34, 0.86);
-              float glass = band(f.x, e.x, e.y, w.x) * band(f.y, e.z, e.w, w.y);
-              if (vWall.w > 1.5) glass *= 1.0 - band(f.x, 0.47, 0.53, w.x) * 0.6;
-              if (vWall.w < 0.5) {
-                float trim = band(f.x, 0.21, 0.79, w.x) * band(f.y, 0.15, 0.85, w.y) * (1.0 - glass);
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.79), trim * 0.65 * shown);
-              }
-              diffuseColor.rgb *= 1.0 - band(f.y, 0.0, 0.05, w.y) * 0.16 * shown;
-              average = (e.y - e.x) * (e.w - e.z);
-              pane = glass;
-              float r = wHash(vec3(cell, seed));
-              on = step(0.66, r);
-              lamp = mix(vec3(1.0, 0.66, 0.34), vec3(0.85, 0.92, 1.0), step(0.93, r) * 0.7) * on * (0.45 + 0.55 * wHash(vec3(cell.yx, seed)));
-              lamp = mix(vec3(1.0, 0.72, 0.42) * 0.22, lamp, shown);
-            }
-            pane = mix(average, pane, shown);
-            lamp *= pane;
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.14, 0.18), pane * 0.92);
-          }`,
-        )
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.18, pane);')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += lamp * uNight * 0.8;')
-        .replace(
-          '#include <opaque_fragment>',
-          `vec3 eye = normalize(vViewPosition);
-          vec3 bounce = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
-          vec3 seen = mix(uHorizon, uTop, pow(clamp(bounce.y, 0.0, 1.0), 0.55)) * mix(0.35, 1.0, smoothstep(-0.25, 0.1, bounce.y));
-          float mirror = 0.28 + 0.6 * pow(1.0 - max(dot(eye, normal), 0.0), 3.0);
-          outgoingLight = mix(outgoingLight, seen + totalEmissiveRadiance, pane * mirror);
-          #include <opaque_fragment>`,
-        );
-    };
-    const mesh = new THREE.Mesh(parts.length ? merge(parts) : new THREE.BufferGeometry(), material);
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.scene.add(mesh);
-    return mesh;
+    const meshes = this.city.ground.map((g) => new THREE.Mesh(unpack(g), material));
+    const sides = new THREE.Mesh(unpack(this.city.edges), new THREE.MeshStandardMaterial({ color: '#8d857a', roughness: 1, side: THREE.DoubleSide }));
+    for (const m of [sides, water, blank, ...meshes]) m.receiveShadow = true;
+    this.scene.add(blank, lines, water, bank, sides, ...meshes);
   }
 
   private addTrees() {
-    const blobs = [[0, 5.1, 0, 1.9], [1.2, 4.5, 0.5, 1.35], [-1.0, 4.6, 0.9, 1.4], [0.1, 4.4, -1.3, 1.4], [0.3, 6.5, 0.2, 1.25]];
-    const crown = merge(
-      blobs.map(([x, y, z, r], i) => {
-        const g = new THREE.IcosahedronGeometry(r, 1);
-        const p = g.getAttribute('position');
-        for (let k = 0; k < p.count; k++) {
-          const v = new THREE.Vector3().fromBufferAttribute(p, k);
-          const bump = 0.86 + 0.28 * hash(Math.round(v.x * 40) + Math.round(v.y * 40) * 7 + Math.round(v.z * 40) * 13 + i);
-          p.setXYZ(k, v.x * bump + x, v.y * bump + y, v.z * bump + z);
-        }
-        g.computeVertexNormals();
-        return paint(g, '#6b9150', 0.82 + i * 0.07);
-      }),
-    );
-    const trunk = paint(new THREE.CylinderGeometry(0.13, 0.22, 4, 7).translate(0, 2, 0), '#6d5846');
-    const mesh = new THREE.InstancedMesh(
-      merge([crown, trunk]),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true }),
-      Math.max(1, this.features.trees.length),
-    );
+    const mesh = new THREE.InstancedMesh(treeShape(), treeMaterial(), Math.max(1, this.features.trees.length));
     mesh.count = this.features.trees.length;
     const o = new THREE.Object3D();
     this.features.trees.forEach((t, i) => {
-      o.position.copy(at(t, 0));
+      o.position.copy(at(t, this.ground(...t)));
       o.rotation.y = hash(i) * 6;
       o.scale.setScalar(0.75 + hash(i + 50) * 0.6);
       o.updateMatrix();
       mesh.setMatrixAt(i, o.matrix);
-      mesh.setColorAt(i, new THREE.Color().setHSL(0.1, 0.25 * hash(i + 9), 0.78 + 0.2 * hash(i + 20)));
+      mesh.setColorAt(i, new THREE.Color().setHSL(0.16 + 0.08 * hash(i + 9), 0.3, 0.62 + 0.3 * hash(i + 20)));
     });
     mesh.castShadow = mesh.receiveShadow = true;
     this.scene.add(mesh);
@@ -508,38 +276,7 @@ export class PlaceScene {
 
   /** Lamps along both kerbs, kept clear of buildings and other streets. */
   private addLamps() {
-    const streets = this.features.roads.filter((r) => r.kind === 'major' || r.kind === 'street' || r.kind === 'service');
-    const nearRoad = (p: Point) =>
-      streets.some((r) =>
-        r.points.some((b, i) => {
-          if (!i) return false;
-          const a = r.points[i - 1];
-          const d = [b[0] - a[0], b[1] - a[1]];
-          const t = THREE.MathUtils.clamp(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1), 0, 1);
-          return Math.hypot(a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1]) < r.width / 2 + 0.4;
-        }),
-      );
-    const spots: { p: Point; turn: number }[] = [];
-    for (const r of streets) {
-      if (r.kind === 'service') continue;
-      let next = 12;
-      let run = 0;
-      for (let i = 1; i < r.points.length; i++) {
-        const [a, b] = [r.points[i - 1], r.points[i]];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        for (; next < run + len; next += 26) {
-          const t = (next - run) / len;
-          for (const side of [-1, 1]) {
-            const off = (r.width / 2 + 0.9) * side;
-            const n = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
-            const p: Point = [a[0] + (b[0] - a[0]) * t + n[0] * off, a[1] + (b[1] - a[1]) * t + n[1] * off];
-            if (!this.canStand(...p) || spots.some((s) => Math.hypot(s.p[0] - p[0], s.p[1] - p[1]) < 14) || nearRoad(p)) continue;
-            spots.push({ p, turn: Math.atan2(-n[1] * side, -n[0] * side) });
-          }
-        }
-        run += len;
-      }
-    }
+    const { lamps: spots } = this.city;
     if (!spots.length) return;
     const dark = '#2f3a40';
     const shape = merge([
@@ -570,10 +307,15 @@ export class PlaceScene {
     );
     const o = new THREE.Object3D();
     spots.forEach(({ p, turn }, i) => {
-      o.position.copy(at(p, 0));
-      o.rotation.y = turn;
+      o.position.copy(at(p, this.ground(...p)));
+      o.rotation.set(0, turn, 0);
       o.updateMatrix();
-      for (const m of [poles, bulbs, pools]) m.setMatrixAt(i, o.matrix);
+      for (const m of [poles, bulbs]) m.setMatrixAt(i, o.matrix);
+      // The light on the ground leans with the hill.
+      const s = slopeAt(this.terrain, ...p);
+      o.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(s[0], s[1], -s[2])));
+      o.updateMatrix();
+      pools.setMatrixAt(i, o.matrix);
     });
     poles.castShadow = true;
     this.scene.add(poles, bulbs, pools);
@@ -620,11 +362,11 @@ export class PlaceScene {
     const mix = (a: string, b: string, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), t);
     this.dome.cloud.value = cloud;
     this.dome.drift.value = ((time.getTime() / 1000) * (2 + (weather?.wind ?? 8)) * 0.000004) % 1;
-    this.dome.cloudLight.value.copy(mix('#232c40', '#f4f7fa', day).lerp(new THREE.Color('#f5a878'), low * 0.55)).multiplyScalar(1 - cloud * 0.22);
+    this.dome.cloudLight.value.copy(mix('#232c40', '#f4f7fa', day).lerp(new THREE.Color('#eba08c'), low * 0.42 * (1 - cloud * 0.5))).multiplyScalar(1 - cloud * 0.22);
     const grey = mix('#2a3040', '#b9c4ce', day);
-    this.dome.top.value.copy(mix('#0a1330', '#3f86d6', day).lerp(grey, cloud * 0.75));
+    this.dome.top.value.copy(mix('#0a1330', '#3f86d6', day).lerp(grey, cloud * 0.55));
     this.dome.horizon.value.copy(
-      mix('#3d4668', '#cfe4f5', day).lerp(new THREE.Color('#f2a36b'), low * 0.65 * (1 - cloud * 0.7)).lerp(grey, cloud * 0.6),
+      mix('#3d4668', '#cfe4f5', day).lerp(new THREE.Color('#e3a59a'), low * 0.5 * (1 - cloud * 0.6)).lerp(grey, cloud * 0.4),
     );
 
     // After dark the same light stands in for the moon.
@@ -635,9 +377,10 @@ export class PlaceScene {
     from.y = Math.max(from.y, 0.06);
     this.sun.position.copy(focus).addScaledVector(from.normalize(), 700);
     this.sun.target.position.copy(focus);
-    this.sky.color.copy(this.dome.top.value).lerp(new THREE.Color('#ffffff'), 0.45);
+    this.sky.color.copy(this.dome.top.value).lerp(new THREE.Color('#fff8ee'), 0.68);
     this.sky.groundColor.set('#8d8a80').multiplyScalar(0.35 + day * 0.65);
-    this.sky.intensity = 1.5 - day * 0.75 + day * (0.9 + cloud * 0.7);
+    this.sky.intensity = 0.8 + day * (0.95 + cloud * 0.75);
+    this.awake.value = localHour < 5 ? 0.5 : localHour > 21 ? THREE.MathUtils.lerp(0.95, 0.65, (localHour - 21) / 3) : 0.95;
     this.night.value = 1 - THREE.MathUtils.smoothstep(s.altitude, -4, 6);
 
     const seen = THREE.MathUtils.clamp(weather?.visibility ?? 20_000, 150, 20_000);
@@ -647,9 +390,10 @@ export class PlaceScene {
     fog.near = fog.far * 0.12;
 
     this.rain.visible = (weather?.rain ?? 0) > 0;
-    this.rain.position.set(this.camera.position.x, 0, this.camera.position.z);
+    this.rain.position.copy(this.camera.position);
     this.rainFall.value = (performance.now() / 1000) % 1000;
-    this.water.roughness = 0.2 + Math.min(0.4, (weather?.wind ?? 8) / 80);
+    this.waves.value = (performance.now() / 1000) % 3600;
+    this.chop.value = 0.5 + Math.min(1.2, (weather?.wind ?? 8) / 25);
 
     const seconds = time.getTime() / 1000;
     const busy = bustle(localHour);
@@ -668,8 +412,10 @@ export class PlaceScene {
       for (let i = 0; i < l.count && n < max; i++) {
         const p = poseAt(l, i, seconds, busy);
         if (!p) continue;
-        this.pose.position.set(p.east, y, -p.north);
-        this.pose.rotation.y = p.angle;
+        const [de, dn] = [Math.cos(p.angle), Math.sin(p.angle)];
+        const rise = p.up !== undefined ? 0 : (this.ground(p.east + de, p.north + dn) - this.ground(p.east - de, p.north - dn)) / 2;
+        this.pose.position.set(p.east, y + (p.up ?? this.ground(p.east, p.north)), -p.north);
+        this.pose.rotation.set(0, p.angle, mesh === this.cars ? Math.atan(rise) : 0, 'YXZ');
         this.pose.scale.setScalar(Math.max(0.001, p.scale));
         this.pose.updateMatrix();
         const c = colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
@@ -682,26 +428,12 @@ export class PlaceScene {
     mesh.instanceMatrix.needsUpdate = stride.needsUpdate = coat.needsUpdate = true;
   }
 
-  /** The solid at a point, if any, below the given height. */
-  solidAt(east: number, north: number, height: number): Building | null {
-    for (const { building: b, box } of this.grid.get(`${Math.floor(east / 30)},${Math.floor(north / 30)}`) ?? []) {
-      if (east < box[0] || east > box[2] || north < box[1] || north > box[3]) continue;
-      if (height < b.base || height > b.height) continue;
-      if (contains(b.rings[0], east, north) && !b.rings.slice(1).some((h) => contains(h, east, north))) return b;
-    }
-    return null;
-  }
-
-  canStand(east: number, north: number): boolean {
-    if (Math.hypot(east, north) > this.place.radius - 1) return false;
-    return !this.solidAt(east, north, 1) && this.features.land.some((r) => contains(r, east, north));
-  }
-
   private ray = new THREE.Raycaster();
   pick(x: number, y: number): Building | null {
     this.ray.setFromCamera(new THREE.Vector2(x, y), this.camera);
-    const hit = this.ray.intersectObject(this.buildingMesh)[0];
+    const hit = this.ray.intersectObjects(this.buildingMeshes)[0];
     if (!hit) return null;
-    return this.faceOwners.find((o) => hit.faceIndex! < o.end)?.building ?? null;
+    const owner = (hit.object.userData.owners as { end: number; index: number }[]).find((o) => hit.faceIndex! < o.end);
+    return this.features.buildings[owner?.index ?? -1] ?? null;
   }
 }

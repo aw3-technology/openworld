@@ -1,6 +1,6 @@
 # Build a place
 
-Pick somewhere you know. Flat places look best for now, because the ground has no hills yet.
+Pick somewhere you know. Streets, buildings, trees and hills come in together.
 
 ## 1. Import it
 
@@ -11,7 +11,7 @@ npm run import -- --id trafalgar-square --name "Trafalgar Square" \
 npm run dev
 ```
 
-Then open `http://localhost:5173/place/trafalgar-square`. Start with a radius of 300 to 500 metres. The most allowed is 1000.
+Then open `http://localhost:5173/place/trafalgar-square`. Start with a radius of 300 to 500 metres. The most allowed is 2500.
 
 Use `--spawn east,north` (metres from the centre) and `--heading` (degrees clockwise from north) to choose where people arrive and what they see first.
 

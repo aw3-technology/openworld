@@ -26,8 +26,11 @@ export interface Building {
   /** OpenStreetMap reference, e.g. "way/123". */
   id: string;
   name?: string;
+  /** Metres above the building's own ground level. */
   height: number;
   base: number;
+  /** Height above sea level of the ground it stands on. Shared by all its parts. */
+  ground?: number;
   /** True when the source had no height and the importer guessed. */
   estimated?: boolean;
   color?: string;
@@ -53,10 +56,34 @@ export interface Area {
   ring: Ring;
 }
 
+/** Ground heights on a square grid centred on the place, south-west corner first. */
+export interface Terrain {
+  /** Metres between points. */
+  step: number;
+  /** Points along each side. */
+  size: number;
+  /** Tenths of a metre above sea level. */
+  heights: number[];
+}
+
+/** A road held up in the air. */
+export interface Bridge {
+  name: string;
+  width: number;
+  /** Decks stacked on top of each other. The points give the top one. */
+  decks: number;
+  /** East, north, and height above sea level. */
+  points: [east: number, north: number, up: number][];
+  /** Suspension towers and anchorages, in order. Cables hang between their tops. */
+  supports?: { at: Point; top: number; anchor?: boolean }[];
+}
+
 export interface Features {
   land: Ring[];
   areas: Area[];
   roads: Road[];
   buildings: Building[];
   trees: Point[];
+  /** Hand-placed, from the place's extras.json. */
+  bridges?: Bridge[];
 }

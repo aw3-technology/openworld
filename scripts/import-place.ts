@@ -7,12 +7,15 @@
  *
  * Importing again replaces features.json. To keep corrections, put them in the
  * place's fixes.json, keyed by building: { "way/123": { "color": "#cfcabb" } }
+ * Things the map can't describe, like suspension bridges, go in extras.json.
  * Use null instead of a correction to leave a building out.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { clipLine, contains, joinWays, landFromCoast, signedArea, toLocal } from '../src/geo/geometry.ts';
-import type { Area, AreaKind, Building, Features, Place, Point, Ring, Road, RoadKind } from '../src/geo/types.ts';
+import sharp from 'sharp';
+import { clipLine, contains, joinWays, landFromCoast, signedArea, toLatLon, toLocal } from '../src/geo/geometry.ts';
+import { cut, groundAt } from '../src/geo/terrain.ts';
+import type { Area, AreaKind, Building, Features, Place, Point, Ring, Road, RoadKind, Terrain } from '../src/geo/types.ts';
 
 const { values: a } = parseArgs({
   options: {
@@ -27,6 +30,8 @@ const { values: a } = parseArgs({
     by: { type: 'string', default: 'OpenWorld contributors' },
     /** Use a saved Overpass response instead of downloading. */
     from: { type: 'string' },
+    /** Keep the Overpass response here, to import again without downloading. */
+    save: { type: 'string' },
   },
 });
 if (!a.id || !a.name || !a.region || !a.at || !a.timezone) {
@@ -54,7 +59,7 @@ async function ask(what: string): Promise<Element[]> {
   const dLat = radius / 111_000;
   const dLon = dLat / Math.cos((center[0] * Math.PI) / 180);
   const box = [center[0] - dLat, center[1] - dLon, center[0] + dLat, center[1] + dLon].map((n) => n.toFixed(6));
-  const data = `[out:json][timeout:60][bbox:${box}];(${what});out geom;`;
+  const data = `[out:json][timeout:170][bbox:${box}];(${what});out geom;`;
   for (let attempt = 0; attempt < 6; attempt++) {
     const host = HOSTS[attempt % HOSTS.length];
     if (attempt) await new Promise((r) => setTimeout(r, 4000 * attempt));
@@ -63,7 +68,7 @@ async function ask(what: string): Promise<Element[]> {
         method: 'POST',
         headers: { 'User-Agent': 'openworld-importer/0.1' },
         body: new URLSearchParams({ data }),
-        signal: AbortSignal.timeout(75_000),
+        signal: AbortSignal.timeout(180_000),
       });
       if (res.ok) return ((await res.json()) as { elements: Element[] }).elements;
       console.warn(`${host} answered ${res.status}. Trying again.`);
@@ -91,8 +96,56 @@ async function download(): Promise<Element[]> {
 }
 
 const elements: Element[] = a.from ? JSON.parse(readFileSync(a.from, 'utf8')).elements : await download();
+if (a.save) writeFileSync(a.save, JSON.stringify({ elements }));
 
-const round = (p: Point): Point => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
+/** Samples open elevation tiles (Mapterhorn, terrarium encoding) onto the place's grid. */
+async function readTerrain(): Promise<Terrain> {
+  const step = 16;
+  const size = 2 * Math.ceil(radius / step) + 3;
+  const px = 512;
+  // The finest level doesn't exist everywhere, so step back until it does.
+  for (let z = 15; z >= 10; z--) {
+    const n = 2 ** z;
+    const tiles = new Map<string, Promise<{ data: Buffer; ch: number } | null>>();
+    const tile = (x: number, y: number) => {
+      const key = `${z}/${x}/${y}`;
+      if (!tiles.has(key)) {
+        tiles.set(key, (async () => {
+          const res = await fetch(`https://tiles.mapterhorn.com/${key}.webp`, { headers: { 'User-Agent': 'openworld-importer/0.1' } });
+          if (res.status === 404) return null;
+          if (!res.ok) throw new Error(`The elevation server answered ${res.status}. Try again in a few minutes.`);
+          const { data, info } = await sharp(await res.arrayBuffer()).raw().toBuffer({ resolveWithObject: true });
+          return { data, ch: info.channels };
+        })());
+      }
+      return tiles.get(key)!;
+    };
+    const heights: number[] = [];
+    let missing = false;
+    for (let j = 0; j < size && !missing; j++) {
+      for (let i = 0; i < size; i++) {
+        const [lat, lon] = toLatLon(center, [(i - (size - 1) / 2) * step, (j - (size - 1) / 2) * step]);
+        const r = (lat * Math.PI) / 180;
+        const x = ((lon + 180) / 360) * n;
+        const y = ((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2) * n;
+        const t = await tile(Math.floor(x), Math.floor(y));
+        if (!t) {
+          missing = true;
+          break;
+        }
+        const k = (Math.floor((y % 1) * px) * px + Math.floor((x % 1) * px)) * t.ch;
+        const h = t.data[k] * 256 + t.data[k + 1] + t.data[k + 2] / 256 - 32768;
+        heights.push(Math.max(0, Math.round(h * 10)));
+      }
+    }
+    if (!missing) return { step, size, heights };
+  }
+  throw new Error('No elevation data was found here.');
+}
+console.log('Reading the hills');
+const terrain = await readTerrain();
+
+const round = (p: Point): Point => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
 const line = (g: Geo[]) => g.filter(Boolean).map((p) => toLocal(center, p.lat, p.lon));
 const open = (l: Point[]): Ring => l.slice(0, -1).map(round);
 const isClosed = (l: Point[]) => l.length > 3 && Math.hypot(l[0][0] - l.at(-1)![0], l[0][1] - l.at(-1)![1]) < 0.05;
@@ -114,6 +167,15 @@ function polygons(e: Element): Ring[][] {
   return rings('outer').map((o) => [o, ...inner.filter((h) => contains(o, h[0][0], h[0][1]))]);
 }
 
+/** Trims an outline to the place's circle. */
+const trim = (r: Ring): Ring => {
+  let out: Point[] = r;
+  for (let k = 0; k < 64; k++) {
+    const [x, y] = [Math.cos((k / 64) * Math.PI * 2), Math.sin((k / 64) * Math.PI * 2)];
+    out = cut(out, (p) => radius - p[0] * x - p[1] * y);
+  }
+  return out.map(round);
+};
 const middle = (r: Ring): Point => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 const within = (r: Ring) => Math.hypot(...middle(r)) < radius;
 const metres = (v?: string) => {
@@ -199,15 +261,26 @@ for (const e of elements) {
 
 // An outline is dropped when its detailed parts cover most of it, as OpenStreetMap intends.
 const parts = buildings.filter((b) => b.part);
+const level = (b: Building) => {
+  const h = b.rings[0].map((p) => groundAt(terrain, ...p));
+  return Math.round((h.reduce((s, v) => s + v, 0) / h.length) * 10) / 10;
+};
 const kept = buildings.filter((b) => {
   if (b.part) return true;
+  b.ground = level(b);
   const own = Math.abs(signedArea(b.rings[0]));
   const inside = parts.filter((p) => contains(b.rings[0], ...middle(p.rings[0])));
-  if (b.name) for (const p of inside) p.name ??= b.name;
+  for (const p of inside) {
+    p.ground = b.ground;
+    if (b.name) p.name ??= b.name;
+  }
   const ground = inside.filter((p) => p.base < 4).reduce((s, p) => s + Math.abs(signedArea(p.rings[0])), 0);
   return ground < own * 0.6;
 });
 
+for (const b of kept) b.ground ??= level(b);
+
+for (const area of areas) area.ring = trim(area.ring);
 const land = [...landFromCoast(coast, radius).map((r) => r.map(round)), ...piers];
 
 function pickSpawn(): Point {
@@ -243,19 +316,27 @@ const place: Place = {
   heading: Number(a.heading),
   builders: [a.by!],
   license: 'ODbL-1.0',
-  sources: ['© OpenStreetMap contributors'],
+  sources: [
+    '© OpenStreetMap contributors',
+    'Elevation from Mapterhorn (mapterhorn.com/attribution)',
+    // The Copernicus licence asks for this wording wherever its heights may be used.
+    'Contains elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.',
+  ],
 };
 const features: Features = {
   land,
-  areas,
+  areas: areas.filter((x) => x.ring.length > 2),
   roads,
   buildings: kept.map(({ part: _, ...b }) => b),
   trees,
+  // Things the map can't describe yet, written by hand.
+  ...(existsSync(new URL('extras.json', dir)) && JSON.parse(readFileSync(new URL('extras.json', dir), 'utf8'))),
 };
 
 if (existsSync(dir)) console.warn(`Replacing the existing place "${a.id}".`);
 mkdirSync(dir, { recursive: true });
 writeFileSync(new URL('place.json', dir), JSON.stringify(place, null, 2) + '\n');
+writeFileSync(new URL('terrain.json', dir), JSON.stringify(terrain) + '\n');
 // One feature per line keeps changes readable in review.
 const body = Object.entries(features)
   .map(([k, list]) => `"${k}":[\n${(list as unknown[]).map((f) => JSON.stringify(f)).join(',\n')}\n]`)

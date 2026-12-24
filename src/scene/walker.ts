@@ -108,9 +108,13 @@ export class Walker {
     [[this.east, this.north], this.up] = [this.world.place.spawn, 0];
   }
 
+  private get floor() {
+    return this.world.ground(this.east, this.north);
+  }
+
   private free(e: number, n: number, up: number): boolean {
     if (this.travel !== 'fly') return this.world.canStand(e, n);
-    return Math.hypot(e, n) < this.world.place.radius - 1 && !this.world.solidAt(e, n, up + 0.3) && !this.world.solidAt(e, n, up + 1.6);
+    return Math.hypot(e, n) < this.world.place.radius - 1 && !this.world.solidAt(e, n, this.floor + up + 0.3) && !this.world.solidAt(e, n, this.floor + up + 1.6);
   }
 
   update(dt: number) {
@@ -130,26 +134,31 @@ export class Walker {
         if (this.free(this.east, this.north, next)) this.up = next;
         step *= Math.cos(climb);
       }
+      const before = this.floor;
       const e = this.east + Math.sin(way) * step;
       const n = this.north + Math.cos(way) * step;
       // Slide along a wall rather than stopping dead.
       if (this.free(e, n, this.up)) [this.east, this.north] = [e, n];
       else if (this.free(e, this.north, this.up)) this.east = e;
       else if (this.free(this.east, n, this.up)) this.north = n;
+      // Flying holds its height while the hills go by underneath.
+      if (this.travel === 'fly') this.up = Math.max(0.5, this.up + before - this.floor);
       if (Math.hypot(e, n) > this.world.place.radius - 1.5) this.onEdge();
       const turn = Math.atan2(Math.sin(way - this.facing), Math.cos(way - this.facing));
       this.facing += turn * Math.min(1, dt * 12);
     }
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
     const rider = this.body.children[0];
-    this.body.position.set(this.east, this.up + 0.12, -this.north);
-    this.body.rotation.set(0, Math.PI / 2 - this.facing, lean);
+    const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
+    const slope = Math.atan((this.world.ground(this.east + de, this.north + dn) - this.world.ground(this.east - de, this.north - dn)) / 1.2);
+    this.body.position.set(this.east, this.floor + this.up + 0.12, -this.north);
+    this.body.rotation.set(0, Math.PI / 2 - this.facing, this.travel === 'bike' ? slope : lean);
     rider.position.set(this.travel === 'bike' ? -0.3 : 0, this.travel === 'bike' ? 0.14 : 0, 0);
     rider.rotation.z = this.travel === 'bike' ? -0.26 : 0;
   }
 
   get head() {
-    return new THREE.Vector3(this.east, this.up + 1.85, -this.north);
+    return new THREE.Vector3(this.east, this.floor + this.up + 1.85, -this.north);
   }
 
   /** Where the camera belongs behind you, pulled in when a wall is in the way. */
@@ -168,7 +177,7 @@ export class Walker {
       reach = d;
     }
     const p = head.clone().addScaledVector(back, reach);
-    p.y = Math.max(p.y, 0.5);
+    p.y = Math.max(p.y, this.world.ground(p.x, -p.z) + 0.5);
     return p;
   }
 

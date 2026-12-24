@@ -42,7 +42,11 @@ export class Clouds {
           float shade = d - puff(p + vec2(-0.012, 0.03) * scale * 2.0);
           float floorLine = height + (d - 0.5) * 0.55;
           float a = max(bank * smoothstep(floorLine + 0.05, floorLine - 0.05, vUv.y), smoothstep(1.0 - thick, 1.12 - thick, d));
-          vec3 c = mix(vec3(0.70, 0.80, 0.93), vec3(0.985, 0.992, 1.0), smoothstep(-0.10, 0.07, shade));
+          float up = smoothstep(-0.10, 0.07, shade);
+          vec3 warm = mix(vec3(0.70, 0.71, 0.90), vec3(1.0, 0.95, 0.90), up);
+          vec3 sunny = mix(vec3(0.93, 0.68, 0.70), vec3(1.0, 0.93, 0.84), up);
+          vec3 c = mix(warm, sunny, smoothstep(0.35, 1.05, vUv.x) * 0.85);
+          c = mix(c, mix(vec3(0.74, 0.83, 0.95), vec3(0.985, 0.992, 1.0), up), max(cover, 1.0 - bank));
           return vec4(c, a);
         }
         void main() {

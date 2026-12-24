@@ -14,8 +14,13 @@ for (const entry of readdirSync(from, { withFileTypes: true })) {
   try {
     const place = JSON.parse(readFileSync(new URL('place.json', dir), 'utf8'));
     const file = new URL('features.json', dir);
-    const problems = validatePlace(entry.name, place, JSON.parse(readFileSync(file, 'utf8')));
-    if (statSync(file).size > 5_000_000) problems.push('features.json must be under 5 MB');
+    const problems = validatePlace(
+      entry.name,
+      place,
+      JSON.parse(readFileSync(file, 'utf8')),
+      JSON.parse(readFileSync(new URL('terrain.json', dir), 'utf8')),
+    );
+    if (statSync(file).size > 12_000_000) problems.push('features.json must be under 12 MB');
     for (const p of problems) console.error(`${entry.name}: ${p}`);
     if (problems.length) failed = true;
     else places.push(place);

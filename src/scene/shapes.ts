@@ -50,17 +50,17 @@ function piece(g: THREE.BufferGeometry, o: Piece): THREE.BufferGeometry {
 export function personShape(): THREE.BufferGeometry {
   const limb = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 2, 7);
   const legs = [-1, 1].flatMap((s) => [
-    piece(limb(0.075, 0.68).translate(0, 0.46, s * 0.1), { color: '#343b4a', swing: s, hinge: 0.9 }),
-    piece(new THREE.BoxGeometry(0.27, 0.09, 0.11).translate(0.05, 0.05, s * 0.1), { color: '#ece9e2', swing: s, hinge: 0.9 }),
+    piece(limb(0.066, 0.72).translate(0, 0.47, s * 0.082), { color: '#343b4a', swing: s, hinge: 0.9 }),
+    piece(new THREE.BoxGeometry(0.25, 0.08, 0.09).translate(0.05, 0.045, s * 0.082), { color: '#ece9e2', swing: s, hinge: 0.9 }),
   ]);
   const arms = [-1, 1].flatMap((s) => [
-    piece(limb(0.058, 0.44).translate(0, 1.13, s * 0.225), { color: '#e8e8e8', coat: true, swing: -s * 0.8, hinge: 1.38 }),
-    piece(new THREE.SphereGeometry(0.06, 7, 5).translate(0, 0.82, s * 0.225), { color: '#b98a6a', swing: -s * 0.8, hinge: 1.38 }),
+    piece(limb(0.046, 0.5).rotateX(-s * 0.07).translate(0, 1.13, s * 0.2), { color: '#e8e8e8', coat: true, swing: -s * 0.8, hinge: 1.38 }),
+    piece(new THREE.SphereGeometry(0.045, 7, 5).translate(0, 0.81, s * 0.222), { color: '#b98a6a', swing: -s * 0.8, hinge: 1.38 }),
   ]);
   return merge([
     ...legs,
     ...arms,
-    piece(new THREE.CapsuleGeometry(0.17, 0.34, 3, 9).scale(0.8, 1, 1.12).translate(0, 1.17, 0), { color: '#ffffff', coat: true }),
+    piece(new THREE.LatheGeometry([[0, 0.8], [0.135, 0.8], [0.15, 0.88], [0.145, 1.0], [0.16, 1.18], [0.185, 1.33], [0.175, 1.41], [0.12, 1.46], [0.06, 1.49], [0, 1.49]].map(([x, y]) => new THREE.Vector2(x, y)), 14).scale(0.62, 1, 1), { color: '#ffffff', coat: true }),
     piece(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 7).translate(0, 1.49, 0), { color: '#b98a6a' }),
     piece(new THREE.SphereGeometry(0.115, 11, 8).scale(1, 1.18, 0.92).translate(0.01, 1.63, 0), { color: '#c49676' }),
     piece(new THREE.SphereGeometry(0.128, 11, 6, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(1, 1.1, 0.95).translate(-0.02, 1.65, 0), { color: '#33271f' }),

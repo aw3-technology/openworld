@@ -5,10 +5,14 @@ import type { Point } from '../src/geo/types.ts';
 const area = (rings: Point[][]) => rings.reduce((s, r) => s + Math.abs(signedArea(r)), 0);
 const disc = Math.PI * 100 * 100;
 
-test('local coordinates match real distances', () => {
+test('local coordinates match the published length of a degree', () => {
+  // WGS 84 at 45 degrees north: 111,131.7 m of latitude, 78,846.8 m of longitude.
+  const [e45, n45] = toLocal([45, 0], 46, 1);
+  expect(n45 / 111131.7).toBeCloseTo(1, 4);
+  expect(e45 / 78846.8).toBeCloseTo(1, 4);
   const [e, n] = toLocal([60, 10], 60.001, 10.001);
-  expect(n).toBeCloseTo(111.19, 1);
-  expect(e).toBeCloseTo(55.6, 1);
+  expect(n).toBeCloseTo(111.41, 1);
+  expect(e).toBeCloseTo(55.8, 1);
   const [lat, lon] = toLatLon([60, 10], [e, n]);
   expect([lat, lon]).toEqual([expect.closeTo(60.001, 8), expect.closeTo(10.001, 8)]);
 });

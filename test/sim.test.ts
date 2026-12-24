@@ -33,7 +33,7 @@ test('broken places are refused with a reason', () => {
     heading: 0, builders: ['me'], license: 'ODbL-1.0', sources: ['me'],
   };
   const f: Features = { land: [[[0, 0], [1, 0], [1, 1]]], areas: [], roads: [], trees: [], buildings: [{ id: 'x', height: 2, base: 3, rings: [[[0, 0], [1, 0], [1, 1]]] }] };
-  const problems = validatePlace('here', place, f);
+  const problems = validatePlace('here', place, f, { step: 100, size: 3, heights: Array(9).fill(0) });
   expect(problems).toHaveLength(2);
   expect(problems.join()).toMatch(/Mars.*impossible height/);
 });
