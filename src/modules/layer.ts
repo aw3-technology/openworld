@@ -28,5 +28,7 @@ export interface Site {
   /** The same, on top of the pavement where there is one. */
   floor(east: number, north: number): number;
   pavement(east: number, north: number): boolean;
+  /** Whether a building stands there. */
+  built(east: number, north: number): boolean;
   night: { value: number };
 }

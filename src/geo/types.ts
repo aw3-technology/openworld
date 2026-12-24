@@ -1,3 +1,5 @@
+import type { Landmark, USES, Use } from './records.ts';
+
 /** Metres east and north of the place's centre. */
 export type Point = [east: number, north: number];
 export type Ring = Point[];
@@ -21,8 +23,8 @@ export interface Place {
   sources: string[];
 }
 
-/** Punched windows, curtain wall, or long bands of glass. */
-export type Facade = 'windows' | 'glass' | 'bands';
+/** Punched windows, curtain wall, long bands of glass, or a workshop's big steel windows. */
+export type Facade = 'windows' | 'glass' | 'bands' | 'works';
 
 export interface Building {
   /** OpenStreetMap reference, e.g. "way/123". */
@@ -37,6 +39,14 @@ export interface Building {
   estimated?: boolean;
   color?: string;
   facade?: Facade;
+  /** From the city's own records, where it publishes them. */
+  year?: number;
+  use?: (typeof USES)[Use];
+  storeys?: number;
+  units?: number;
+  /** A real shop from the map trades here. Worked out on arrival. */
+  store?: boolean;
+  landmark?: Landmark;
   /** Metres at the top that taper to a point. */
   spire?: number;
   /** Outer ring first, then holes. Rings are not closed. */

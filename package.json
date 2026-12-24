@@ -18,6 +18,7 @@
     "city": "node scripts/import-city.ts",
     "cover": "node scripts/import-cover.ts",
     "around": "node scripts/import-around.ts",
+    "records": "node scripts/import-sf-records.ts",
     "trees": "node scripts/import-sf-trees.ts",
     "details": "node scripts/import-details.ts"
   },

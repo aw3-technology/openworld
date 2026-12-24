@@ -247,6 +247,9 @@ export class Interior {
     if (/hotel|\binn\b/i.test(name)) return 'hotel';
     if (/library/i.test(name)) return 'library';
     if (/museum|gallery|arts/i.test(name)) return 'gallery';
+    if (this.building.use === 'hotel') return 'hotel';
+    if (this.building.use === 'office') return 'office';
+    if (this.building.use === 'home' || this.building.use === 'flats') return 'home';
     return facade === 'glass' || facade === 'bands' || height > 45 ? 'office' : 'home';
   }
   get storey() {

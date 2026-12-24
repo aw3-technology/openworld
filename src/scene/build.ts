@@ -82,7 +82,7 @@ export function flat(rings: Ring[], y: number): THREE.BufferGeometry {
 const BAY = 3.1;
 
 /** Walls carry bay, floor, seed and style, fitted so windows never get cut at a corner. */
-function walls(rings: Ring[], bottom: number, top: number, seed: number, style = 0, shops = false) {
+function walls(rings: Ring[], bottom: number, top: number, seed: number, style = 0, shops = false, { era = 0, bay = BAY, shared }: { era?: number; bay?: number; shared?: (a: Point, b: Point) => boolean } = {}) {
   const pos: number[] = [];
   const nor: number[] = [];
   const wall: number[] = [];
@@ -96,9 +96,11 @@ function walls(rings: Ring[], bottom: number, top: number, seed: number, style =
       if (len < 0.01) return;
       const n = [(b[1] - a[1]) / len, 0, (b[0] - a[0]) / len];
       // Curves are many short segments, so windows run on across them.
-      const bays = len < 2 ? len / BAY : Math.max(1, Math.round(len / BAY));
+      const bays = len < 2 ? len / bay : Math.max(1, Math.round(len / bay));
       const start = len < 2 ? run : Math.ceil(run);
       run = start + bays;
+      // Nobody puts windows in a wall that touches next door.
+      const blank = shared?.(a, b);
       const quad: [Point, number, number, number][] = [
         [a, bottom, start, 0], [b, bottom, run, 0], [b, top, run, floors],
         [a, bottom, start, 0], [b, top, run, floors], [a, top, start, floors],
@@ -106,7 +108,8 @@ function walls(rings: Ring[], bottom: number, top: number, seed: number, style =
       for (const [p, y, u, v] of quad) {
         pos.push(p[0], y, -p[1]);
         nor.push(...n);
-        wall.push(u, v, shops ? seed : -seed, style + 4 * floors);
+        if (blank) wall.push(-1, 0, 0, 1 + (seed % 2));
+        else wall.push(u, v, shops ? seed : -seed, style + 4 * era + 24 * floors);
       }
     });
   });
@@ -336,7 +339,7 @@ function edge(ring: Ring, solids: Solids): THREE.BufferGeometry {
 }
 
 /** The bays that push out over San Francisco's pavements, on walls with open air in front. */
-function bayWindows(solids: Solids, b: Building, bottom: number, eaves: number, seed: number): THREE.BufferGeometry[] {
+function bayWindows(solids: Solids, b: Building, bottom: number, eaves: number, seed: number, era: number): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
   const from = bottom + FLOOR;
   if (eaves - from < 2.8) return out;
@@ -354,7 +357,7 @@ function bayWindows(solids: Solids, b: Building, bottom: number, eaves: number, 
       const c = (len * (k + 0.5)) / count;
       const bay = [at(c - 1.6, -0.1), at(c - 1.05, 0.95), at(c + 1.05, 0.95), at(c + 1.6, -0.1)].reverse();
       const ring = signedArea(bay) > 0 ? bay : bay.reverse();
-      out.push(walls([ring], from, eaves - 0.35, seed, 0));
+      out.push(walls([ring], from, eaves - 0.35, seed, 0, false, { era }));
       for (const y of [from, eaves - 0.35]) {
         const cap = flat([ring], y).toNonIndexed();
         const m = cap.getAttribute('position').count;
@@ -378,7 +381,7 @@ function buildings(solids: Solids): City['buildings'] {
     return flatG;
   };
   solids.list.forEach(({ building: b, bottom, top, box }, i) => {
-    const { key, facade, shops, bays } = look(b, i);
+    const { key, era, facade, shops, bays } = look(b, i);
     const ring = b.rings[0];
     const { style } = FACADES[facade];
     const color = colorOf(b, i);
@@ -386,8 +389,18 @@ function buildings(solids: Solids): City['buildings'] {
     const area = Math.abs(signedArea(ring));
     const grounded = b.base <= 0;
     const pieces: THREE.BufferGeometry[] = [];
-    if (eaves - bottom > 0.1) pieces.push(paint(walls(b.rings, bottom, eaves, i + 1, style, shops), color));
-    if (b.spire) pieces.push(paint(taper(ring, eaves, top, i + 1, style), color));
+    // Row houses touch. Bigger buildings often come in parts that touch too, but those are all one building.
+    const shared = b.name || !grounded || b.height > 30 ? undefined : (p: Point, q: Point) => {
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (len < 3.5) return false;
+      const n = [((q[1] - p[1]) / len) * 0.7, (-(q[0] - p[0]) / len) * 0.7];
+      return [0.25, 0.5, 0.75].filter((t) => {
+        const next = solids.solidAt(p[0] + (q[0] - p[0]) * t + n[0], p[1] + (q[1] - p[1]) * t + n[1], bottom + (eaves - bottom) * 0.55);
+        return next && next !== b;
+      }).length > 1;
+    };
+    if (eaves - bottom > 0.1) pieces.push(paint(walls(b.rings, bottom, eaves, key + 1, style, shops, { era, bay: b.height > 45 ? BAY : BAY * (0.84 + 0.34 * hash(key + 41)), shared }), color));
+    if (b.spire) pieces.push(paint(taper(ring, eaves, top, key + 1, style), color));
     if (!grounded) pieces.push(paint(plain(flat(b.rings, bottom), -1), color, 0.6));
     if (!b.spire) {
       // Flat roofs sit a little below the top of the wall, which makes a parapet.
@@ -399,7 +412,7 @@ function buildings(solids: Solids): City['buildings'] {
         pieces.push(...rooftop(ring, box, area, b.height, eaves - lip, key).map((g) => paint(plain(g, -1), hash(key + 5) < 0.5 ? '#9a9c9c' : '#83817c')));
       }
     }
-    if (bays) pieces.push(...bayWindows(solids, b, bottom, eaves, i + 1).map((g) => paint(g, color, 1.04)));
+    if (bays) pieces.push(...bayWindows(solids, b, bottom, eaves, key + 1, era).map((g) => paint(g, color, 1.04)));
 
     const id = `${Math.floor(ring[0][0] / CHUNK)},${Math.floor(ring[0][1] / CHUNK)}`;
     let chunk = chunks.get(id);

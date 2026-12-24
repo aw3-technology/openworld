@@ -7,6 +7,7 @@ import { N8AOPass } from 'n8ao';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { EARTH_AREA_KM2, toLatLon, toLocal } from './geo/geometry.ts';
 import type { Building, Details, Features, Place, Point, RouteKind, StreetTrees, Terrain } from './geo/types.ts';
+import { addRecords, addStores, recordOf } from './geo/records.ts';
 import { loadFar, type Far } from './modules/beyond.ts';
 import { scoped } from './scope.ts';
 import type { Ride } from './modules/transit.ts';
@@ -22,7 +23,7 @@ import { storyOf } from './ui/history.ts';
 import { Sound } from './sound.ts';
 import { store } from './ui/dom.ts';
 import { CHOSEN, fetchWeather, type Weather } from './sim/weather.ts';
-import { loadDetails, loadFeatures, loadPlaces, loadTerrain, loadTrees } from './world.ts';
+import { loadDetails, loadFeatures, loadPlaces, loadRecords, loadTerrain, loadTrees } from './world.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -102,7 +103,9 @@ function prepare(place: Place): Promise<Ready> {
   let ready = readied.get(place.id);
   if (!ready) {
     ready = (async () => {
-      const [features, terrain, details, trees, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), place.city ? loadFar(place.city) : null]);
+      const [features, terrain, details, trees, records, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), place.city ? loadFar(place.city) : null]);
+      addRecords(features.buildings, records);
+      if (details) addStores(features.buildings, details.shops);
       return { features, terrain, details, trees, far, city: await buildAway(place, features, terrain) };
     })();
     readied.set(place.id, ready);
@@ -512,6 +515,12 @@ async function start() {
 
   /** Connects the page to a district. Everything it listens to ends when you leave for the next one. */
   function settleIn(world: PlaceScene, walker: Walker, { features, details, far }: Ready) {
+  const eyes = $<HTMLInputElement>('eyes');
+  eyes.checked = walker.ownEyes = store.get('eyes', false);
+  eyes.addEventListener('change', () => {
+    walker.ownEyes = eyes.checked;
+    store.set('eyes', eyes.checked);
+  });
   const loud = $<HTMLInputElement>('sound');
   loud.checked = store.get('sound', true);
   const sound = new Sound(world, walker, features, loud.checked);
@@ -544,10 +553,10 @@ async function start() {
   function showCard(b: Building | null) {
     $('card').hidden = !b;
     if (!b) return;
-    $('card-name').textContent = b.name ?? 'Unnamed building';
+    $('card-name').textContent = b.name ?? b.landmark?.name ?? 'Unnamed building';
     $('card-text').textContent = b.estimated
       ? 'Nobody has recorded how tall this is, so its height here is a guess.'
-      : `${Math.round(b.height)} metres tall.`;
+      : `${Math.round(b.height)} metres tall. ${recordOf(b)}`;
     $('card-story').textContent = storyOf(b.name);
     $<HTMLAnchorElement>('card-link').href = `https://www.openstreetmap.org/${b.id.split('#')[0]}`;
     const [lat, lon] = toLatLon(place.center, b.rings[0][0]);
@@ -646,6 +655,8 @@ async function start() {
     const travel = ({ Digit1: 'walk', Digit2: 'bike', Digit3: 'drive', Digit4: 'sail', Digit5: 'fly' } as Record<string, Travel>)[e.code];
     if (travel) go(travel);
     if (e.code === 'KeyE' && !e.repeat) act();
+    if (e.code === 'KeyH' && !e.repeat) sound.honk();
+    if (e.code === 'KeyV' && !e.repeat) eyes.click();
     if (e.code === 'Escape') showCard(null);
   });
 

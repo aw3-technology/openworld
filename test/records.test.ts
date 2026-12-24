@@ -1,0 +1,42 @@
+import { expect, test } from 'vitest';
+import { addRecords, addStores, recordOf, type Records } from '../src/geo/records.ts';
+import type { Building } from '../src/geo/types.ts';
+import { colorOf, ERA, eraOf, look } from '../src/scene/look.ts';
+
+const ring: Building['rings'] = [[[0, 0], [10, 0], [10, 10], [0, 10]]];
+const make = (over: Partial<Building> = {}): Building => ({ id: 'way/1', height: 9, base: 0, rings: ring, ...over });
+const records = (row: Records['buildings'][string]): Records => ({ source: '', buildings: { 'way/1': row }, landmarks: {} });
+
+test('a measured height replaces a guess, but not one somebody mapped', () => {
+  const [guess, mapped] = [make({ estimated: true }), make({ height: 12 })];
+  addRecords([guess], records([6.4, 1908, 'SRES', 2, 1]));
+  addRecords([mapped], records([6.4, 1908, 'SRES', 2, 1]));
+  expect([guess.height, guess.estimated, guess.year, guess.use]).toEqual([6.4, undefined, 1908, 'home']);
+  expect(mapped.height).toBe(12);
+});
+
+test('a building looks the same in every district, whatever its place in the list', () => {
+  const b = make({ year: 1895, use: 'home' });
+  expect(look(b, 3)).toEqual(look(b, 900));
+  expect(colorOf(b, 3)).toBe(colorOf(b, 900));
+});
+
+test('nothing built before the war is a glass tower', () => {
+  for (let i = 0; i < 200; i++) expect(look(make({ id: `way/${i}`, height: 90, year: 1927, use: 'office' }), i).facade).toBe('windows');
+  expect(eraOf(1905)).toBe(ERA.victorian);
+  expect(eraOf(undefined)).toBe(ERA.unknown);
+});
+
+test('homes have no shopfronts unless a real shop is there', () => {
+  const homes = Array.from({ length: 100 }, (_, i) => make({ id: `way/${i}`, use: 'home', year: 1910 }));
+  expect(homes.some((b, i) => look(b, i).shops)).toBe(false);
+  const b = make({ use: 'home' });
+  addStores([b], [{ name: 'Corner shop', kind: 'shop', at: [10.2, 5], turn: 90, width: 5 }]);
+  expect(look(b, 0).shops).toBe(true);
+});
+
+test('says what is on record in plain words', () => {
+  expect(recordOf(make({ year: 1900, use: 'flats', units: 6 }))).toBe('Flats, built around 1900, 6 homes.');
+  expect(recordOf(make())).toBe('');
+  expect(recordOf(make({ landmark: { name: 'Coit Tower', number: 165, style: 'Moderne', by: 'Arthur Brown, Jr.' } }))).toBe('San Francisco Landmark 165, Coit Tower. Style: Moderne. Designed by Arthur Brown, Jr.');
+});
