@@ -12,7 +12,7 @@ import { lengthOf, Streets } from '../play/streets.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Travel, Walker } from '../scene/walker.ts';
 import { Blaze } from '../modules/blaze.ts';
-import { $, button, el, store } from './dom.ts';
+import { $, button, el, icon, store } from './dom.ts';
 import { Chart, drawMarks, gazetteer, Minimap, search, sights, type Found } from './map.ts';
 import { phone as makePhone } from './phone.ts';
 import { together } from './together.ts';
@@ -37,6 +37,9 @@ interface World {
 }
 
 /** Missions, the map, the garage and finding things: everything there is to do. */
+/** The picture beside each job. */
+const BADGES: Record<string, string> = { taxi: 'taxi', courier: 'bike', fire: 'flame', medic: 'heart', council: 'chat', tour: 'camera', race: 'bike', repair: 'fix', rescue: 'sail', reporter: 'fly', 'tour-chinatown': 'map', 'tour-hill': 'map' };
+
 export function play({ world, walker, place, features, details, phone, hint, go, sync }: World) {
   const streets = new Streets(features.roads);
   const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), night: world.nightfall });
@@ -199,7 +202,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   const dialog = $<HTMLDialogElement>('missions');
   function openMissions() {
     const list = $('jobs');
-    list.replaceChildren(...JOBS.filter((job) => !job.only || job.only === place.id).map((job) => el('li', {}, el('h3', { textContent: job.name }), el('p', { textContent: job.about }), button('Start', () => (dialog.close(), startJob(job)), 'button'))));
+    list.replaceChildren(...JOBS.filter((job) => !job.only || job.only === place.id).map((job) => el('li', {}, icon(BADGES[job.id] ?? 'flag'), el('h3', { textContent: job.name }), el('p', { textContent: job.about }), button('Start', () => (dialog.close(), startJob(job)), 'button'))));
     $('mine').replaceChildren(
       ...(mine.length ? mine : []).map((m, i) =>
         el('li', {}, el('h3', { textContent: m.title }), el('p', { textContent: `${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}` }),

@@ -27,7 +27,7 @@ export default defineConfig({
       transformIndexHtml: {
         order: 'pre',
         handler: (html) =>
-          html.replace(/<!-- (head|header|footer) -->/g, (_, name: string) => partial(name)),
+          html.replace(/<!-- (head|header|footer) -->/g, (_, name: string) => partial(name)).replace('<!-- icons -->', () => partial('icons')),
       },
     },
   ],
