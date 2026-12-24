@@ -505,7 +505,7 @@ export const hillstoneRoom: Setting = (() => {
       const p = within(u, v);
       const guest = guests ? guests[side] : hash(u * 3.3 + v * 1.7 + side) < 0.62 ? who(u + v * 2 + side) : null;
       if (guest) person(guest, [p[0] - k * side * 0.86 + c * 0.1, p[1] + c * side * 0.86 + k * 0.1], turn - (side * Math.PI) / 2, true, 0.05);
-      else free(p, turn, { at: [0.36, side * 0.84], faces: (-side * Math.PI) / 2, up: 0.05, top: 0.79, spots: [[0.38, side * 0.2], [0.05, 0], [-0.3, side * 0.2], [0.4, -side * 0.2], [-0.3, -side * 0.2]], drink: [0.08, side * 0.31], server: [[3, 0.1], [1.15, 0.1]] });
+      else free(p, turn, { at: [0.36, side * 0.84], faces: (-side * Math.PI) / 2, up: 0.05, top: 0.79, spots: [[0.38, side * 0.2], [0.05, 0], [-0.3, side * 0.2], [0.4, -side * 0.2], [-0.3, -side * 0.2]], drink: [0.08, side * 0.31], server: [[2.7, 0.1], [1.15, 0.1]] });
     }
   };
   // Booths under the windows, then two rows back to back along a ledge.
@@ -560,7 +560,10 @@ export const hillstoneRoom: Setting = (() => {
   for (const side of [-1, 1]) for (let i = 0; i < 8; i++) {
     const x = -3.1 + i * 0.885;
     if (taken.some(([t, on]) => on === -side && Math.abs(t - 5.2 - x) < 0.5)) continue;
-    free(pointOf([5.2, -4.35]), EAST, { at: [x, side * 2.05], faces: (-side * Math.PI) / 2, up: 0.33, top: 1.1, spots: [[x, side * 1.42], [x + 0.3, side * 1.32], [x - 0.3, side * 1.32]], drink: [x + 0.19, side * 1.53], server: [[x < 0 ? -2.9 : 2.9, side * 0.75], [x * 0.85, side * 0.75]] });
+    // Whoever brings the food comes from your end of the bar, and stops short of the person already behind it.
+    const other = side < 0 ? -1.2 : 1.6;
+    const [from, stop] = x < other ? [-2.9, Math.min(x * 0.85, other - 0.65)] : [2.9, Math.max(x * 0.85, other + 0.65)];
+    free(pointOf([5.2, -4.35]), EAST, { at: [x, side * 2.05], faces: (-side * Math.PI) / 2, up: 0.33, top: 1.1, spots: [[x, side * 1.42], [x + 0.3, side * 1.32], [x - 0.3, side * 1.32]], drink: [x + 0.19, side * 1.53], server: [[from, side * 0.75], [stop, side * 0.75]] });
   }
   for (const [x, side] of [[2.1, 1], [3, 1], [5.65, 1], [7.4, 1], [3, -1], [4.75, -1], [8.3, -1]]) person(who(x * 5 + side), pointOf([x, -4.35 + side * 2.05]), side > 0 ? EAST + Math.PI / 2 : EAST - Math.PI / 2, true, 0.33);
   set('houstons', pointOf([8, -0.45]), EAST + Math.PI / 2);
@@ -577,7 +580,7 @@ export const hillstoneRoom: Setting = (() => {
   item('bass', [33.3, 9.4], DOWN, [[0, 0, 0.45]]);
   person('musician', within(33.8, 9.4), DOWN);
   item('landscape', [32.35, 3.4], DOWN);
-  person('waiter', within(16, 8.6), UP, false, 0, ['The booths by the windows go first.', 'Mind yourself, hot plates.']);
+  person('waiter', within(14.6, 8.6), UP, false, 0, ['The booths by the windows go first.', 'Mind yourself, hot plates.']);
   person('waiter', within(27, 9), DOWN);
   return s;
 })();

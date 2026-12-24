@@ -21,6 +21,13 @@ describe('eating at Hillstone', () => {
       });
     }
   });
+  it('never walks a server through someone', () => {
+    for (const { server: [a, b] } of seats) {
+      for (const p of hillstoneRoom.people) for (let t = 0; t <= 1; t += 0.1) {
+        expect(far([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], p.at), `${p.role} at ${p.at}`).toBeGreaterThan(0.5);
+      }
+    }
+  });
   it('makes every dish, and leaves less of it after each bite', () => {
     expect(MENU.map((d) => d.id)).toEqual(expect.arrayContaining(['dip', 'artichoke', 'chicken']));
     for (const d of MENU) {
