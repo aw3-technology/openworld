@@ -62,15 +62,16 @@ function wheels(at: number[], radius: number, half: number, wide = 0.24): THREE.
   );
 }
 
-export type CarKind = 'sedan' | 'suv' | 'hatch' | 'van' | 'taxi' | 'pickup' | 'sports' | 'classic' | 'police' | 'ambulance';
+export type CarKind = 'sedan' | 'suv' | 'hatch' | 'van' | 'taxi' | 'pickup' | 'sports' | 'classic' | 'robotaxi' | 'police' | 'ambulance';
 /** What you'll meet in traffic. */
-export const CAR_KINDS: CarKind[] = ['sedan', 'suv', 'hatch', 'van', 'taxi', 'pickup', 'sports'];
+export const CAR_KINDS: CarKind[] = ['sedan', 'suv', 'hatch', 'van', 'taxi', 'pickup', 'sports', 'robotaxi'];
 
 /** Nose, windscreen foot, roof front, roof back, rear-screen foot and tail, then belt and roof heights. */
 const CARS: Record<CarKind, { x: [number, number, number, number, number, number]; belt: number; roof: number; half: number }> = {
   sedan: { x: [2.35, 1.0, 0.25, -0.85, -1.75, -2.35], belt: 0.92, roof: 1.44, half: 0.92 },
   taxi: { x: [2.35, 1.0, 0.25, -0.85, -1.75, -2.35], belt: 0.92, roof: 1.46, half: 0.92 },
   suv: { x: [2.35, 1.05, 0.35, -1.75, -2.2, -2.35], belt: 1.08, roof: 1.72, half: 0.97 },
+  robotaxi: { x: [2.35, 1.1, 0.4, -1.4, -2.1, -2.35], belt: 1.02, roof: 1.6, half: 0.97 },
   hatch: { x: [2.05, 1.05, 0.35, -1.2, -1.85, -2.02], belt: 0.95, roof: 1.52, half: 0.89 },
   pickup: { x: [2.8, 1.45, 0.8, -0.45, -0.72, -2.8], belt: 1.12, roof: 1.84, half: 1.0 },
   sports: { x: [2.25, 0.85, 0.0, -0.6, -1.7, -2.2], belt: 0.8, roof: 1.2, half: 0.96 },
@@ -136,6 +137,8 @@ export function carGeometry(kind: CarKind): THREE.BufferGeometry {
     ]),
   ];
   if (kind === 'taxi') parts.push(piece(box(0.22, 0.14, 0.6, (front + back) / 2, roof + 0.09), { color: '#f7f3e8', glow: '#ffd98a' }));
+  // Spinning lidar on the roof, and smaller sensors at each corner.
+  if (kind === 'robotaxi') parts.push(piece(new THREE.CylinderGeometry(0.34, 0.42, 0.16, 20).translate(-0.3, roof + 0.09, 0), { color: '#17191c', shine: 0.7 }), piece(new THREE.CylinderGeometry(0.19, 0.21, 0.24, 20).translate(-0.3, roof + 0.29, 0), { color: '#0c0d0f', shine: 1, glow: '#1d6f8f' }), ...[-1, 1].flatMap((s) => [nose - 0.5, tail + 0.4].map((x) => piece(new THREE.CylinderGeometry(0.09, 0.1, 0.2, 12).translate(x, belt - 0.12, s * (half + 0.03)), { color: '#17191c', shine: 0.8 }))));
   if (tall) parts.push(piece(box(3.0, 0.62, half * 2 - 0.12, -0.95, 1.78), { color: '#ffffff', coat: true, shine: 0.7 }));
   if (kind === 'ambulance') parts.push(piece(box(3.9, 0.16, half * 2 + 0.02, -0.5, 1.12), { color: '#c4221f', shine: 0.7 }), ...[-1, 1].flatMap((s) => [[0.5, 0.16], [0.16, 0.5]].map(([l, h]) => piece(box(l, h, 0.02, -1.0, 1.78, s * (half - 0.05)), { color: '#c4221f' }))));
   if (kind === 'police') parts.push(...[-1, 1].map((s) => piece(box(1.9, 0.62, 0.02, -0.55, 0.72, s * (half + 0.002)), { color: '#f1f2f3', shine: 0.8 })), piece(box(0.1, 0.42, 1.3, nose + 0.05, 0.62), { color: '#1a1b1d' }));

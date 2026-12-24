@@ -3,7 +3,10 @@ import type { Details, Features, Place, Point } from '../geo/types.ts';
 import { GARAGE, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import { Guide } from '../modules/guide.ts';
 import type { ParkedCar } from '../modules/parked.ts';
-import { JOBS, type Job } from '../play/jobs.ts';
+import { JOBS as GENERAL, type Job } from '../play/jobs.ts';
+import { TOUR_JOBS } from '../play/tours.ts';
+
+const JOBS = [...TOUR_JOBS, ...GENERAL];
 import { fromLink, readMission, Run, toLink, type Mission, type Step, type Way } from '../play/mission.ts';
 import { lengthOf, Streets } from '../play/streets.ts';
 import type { PlaceScene } from '../scene/place.ts';
@@ -196,7 +199,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   const dialog = $<HTMLDialogElement>('missions');
   function openMissions() {
     const list = $('jobs');
-    list.replaceChildren(...JOBS.map((job) => el('li', {}, el('h3', { textContent: job.name }), el('p', { textContent: job.about }), button('Start', () => (dialog.close(), startJob(job)), 'button'))));
+    list.replaceChildren(...JOBS.filter((job) => !job.only || job.only === place.id).map((job) => el('li', {}, el('h3', { textContent: job.name }), el('p', { textContent: job.about }), button('Start', () => (dialog.close(), startJob(job)), 'button'))));
     $('mine').replaceChildren(
       ...(mine.length ? mine : []).map((m, i) =>
         el('li', {}, el('h3', { textContent: m.title }), el('p', { textContent: `${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}` }),

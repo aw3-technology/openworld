@@ -12,6 +12,8 @@ import { Parked } from '../modules/parked.ts';
 import { Props } from '../modules/props.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
+import { streetLayers } from '../modules/street.ts';
+import { Trim } from '../modules/trim.ts';
 import { CAR_KINDS, carGeometry } from '../modules/vehicles.ts';
 import { bridgeLanes, bridgeMeshes } from './bridge.ts';
 import { at, PAVEMENT_Y, WATER_Y, type City, type Shape } from './build.ts';
@@ -37,6 +39,7 @@ const palette = (colors: string[]) => colors.map((c) => new THREE.Color(c));
 
 const CARS = palette(['#f4f5f6', '#2b2f36', '#8b939c', '#c8ccd0', '#3a5f94', '#a6362f', '#e8b83a']);
 const TAXI = new THREE.Color('#e3a51c');
+const WHITE = new THREE.Color('#f4f5f6');
 const COATS = palette(['#36506e', '#8c4a3e', '#4d6b52', '#e0d6c4', '#2c2c31', '#b98a4a', '#7a6a8c']);
 /** A line of traffic or people, and a way to go through everyone on it right now. */
 type Stream = [Lane, (seconds: number, busy: number, each: (p: Pose, id: number) => void) => void];
@@ -108,6 +111,7 @@ export class PlaceScene {
   /** Chosen by the visitor. Null follows the real thing. */
   chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
   private landmarks: Landmarks;
+  private trim: Trim | null = null;
   /** Moving cars within earshot. */
   traffic = 0;
   /** How bright lightning is right now, 0 to 1. */
@@ -157,7 +161,8 @@ export class PlaceScene {
       this.parked = new Parked(city.parking, clear, site, this.carLanes.map(([l]) => l));
       this.shops = details.shops;
       this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
-      this.add(this.folk, this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site));
+      this.trim = new Trim(f, site, details.shops.map((s) => s.at), few);
+      this.add(this.folk, this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site), ...streetLayers(f, details, site), this.trim);
     }
     this.landmarks = new Landmarks(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
     this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value));
@@ -267,6 +272,7 @@ export class PlaceScene {
     const inside = new Interior(solid, parts, from, this.floor(...from), shop);
     const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
     this.hide(gone, this.hidden);
+    this.trim?.open(gone);
     this.landmarks.open(parts.map((p) => p.building.id.split('#')[0]));
     this.scene.add(inside.object);
     return inside;
@@ -280,6 +286,7 @@ export class PlaceScene {
     }
     this.hidden = [];
     this.landmarks.open([]);
+    this.trim?.open(new Set());
   }
 
   /** Height of the water above sea level, waves and all. */
@@ -742,7 +749,7 @@ export class PlaceScene {
         this.pose.rotation.set(0, p.angle, driving ? Math.atan(rise) : 0, 'YXZ');
         this.pose.scale.setScalar(Math.max(0.001, p.scale) * (driving ? 1 : 0.92 + hash(l.seed + i * 3) * 0.16));
         this.pose.updateMatrix();
-        const c = driving && CAR_KINDS[which] === 'taxi' ? TAXI : colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
+        const c = driving && CAR_KINDS[which] === 'taxi' ? TAXI : driving && CAR_KINDS[which] === 'robotaxi' ? WHITE : colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
         const { coat, stride } = pools[which].geometry.attributes;
         coat.setXYZW(n, c.r, c.g, c.b, hash(l.seed * 5.3 + i));
         stride.setX(n, p.along);

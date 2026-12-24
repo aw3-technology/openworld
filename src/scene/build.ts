@@ -8,6 +8,7 @@ import { groundAt, splitOnTerrain } from '../geo/terrain.ts';
 import type { Building, Facade, Features, Place, Point, Ring, RoadKind, Terrain } from '../geo/types.ts';
 import { hash } from '../sim/movers.ts';
 import { merge, paint } from './shapes.ts';
+import { FLOOR, look } from './look.ts';
 import { Solids } from './solids.ts';
 
 /** A geometry's arrays, small enough to hand between threads. */
@@ -79,7 +80,6 @@ export function flat(rings: Ring[], y: number): THREE.BufferGeometry {
 }
 
 const BAY = 3.1;
-const FLOOR = 3.6;
 
 /** Walls carry bay, floor, seed and style, fitted so windows never get cut at a corner. */
 function walls(rings: Ring[], bottom: number, top: number, seed: number, style = 0, shops = false) {
@@ -378,19 +378,14 @@ function buildings(solids: Solids): City['buildings'] {
     return flatG;
   };
   solids.list.forEach(({ building: b, bottom, top, box }, i) => {
-    // Parts of one named building share a look.
-    const key = b.name ? [...b.name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) : i;
+    const { key, low, facade, shops, bays } = look(b, i);
     const ring = b.rings[0];
-    const tall = b.height > 45;
-    const low = b.height < 17 && !b.name;
-    const facade = b.facade ?? (tall ? (hash(key) < 0.5 ? 'glass' : 'bands') : hash(key) < (low ? 0.92 : 0.65) ? 'windows' : 'bands');
     const { style } = FACADES[facade];
     const colors = low && facade === 'windows' && hash(key + 7) < 0.8 ? PAINTED : FACADES[facade].colors;
     const color = b.color ?? colors[Math.floor(hash(key + 3) * colors.length)];
     const eaves = top - (b.spire ?? 0);
     const area = Math.abs(signedArea(ring));
     const grounded = b.base <= 0;
-    const shops = grounded && b.height > 5 && (b.height > 20 ? hash(key + 11) < 0.8 : hash(key + 11) < 0.3);
     const pieces: THREE.BufferGeometry[] = [];
     if (eaves - bottom > 0.1) pieces.push(paint(walls(b.rings, bottom, eaves, i + 1, style, shops), color));
     if (b.spire) pieces.push(paint(taper(ring, eaves, top, i + 1, style), color));
@@ -405,7 +400,7 @@ function buildings(solids: Solids): City['buildings'] {
         pieces.push(...rooftop(ring, box, area, b.height, eaves - lip, key).map((g) => paint(plain(g, -1), hash(key + 5) < 0.5 ? '#9a9c9c' : '#83817c')));
       }
     }
-    if (low && style === 0 && grounded && hash(key + 31) < 0.7) pieces.push(...bayWindows(solids, b, bottom, eaves, i + 1).map((g) => paint(g, color, 1.04)));
+    if (bays) pieces.push(...bayWindows(solids, b, bottom, eaves, i + 1).map((g) => paint(g, color, 1.04)));
 
     const id = `${Math.floor(ring[0][0] / CHUNK)},${Math.floor(ring[0][1] / CHUNK)}`;
     let chunk = chunks.get(id);

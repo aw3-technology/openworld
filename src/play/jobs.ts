@@ -16,6 +16,8 @@ export interface Job {
   id: string;
   name: string;
   about: string;
+  /** The only place it makes sense in. */
+  only?: string;
   make(town: Town): Mission | null;
 }
 
