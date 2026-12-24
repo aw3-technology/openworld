@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RouteKind } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
+import { keep } from './figures.ts';
 
 /** Everything here faces +x, stands on y = 0, and is measured in metres. */
 
@@ -81,7 +82,33 @@ const CARS: Record<CarKind, { x: [number, number, number, number, number, number
   van: { x: [2.65, 1.95, 1.25, -2.5, -2.65, -2.7], belt: 1.25, roof: 2.35, half: 1.0 },
 };
 
-export function carGeometry(kind: CarKind): THREE.BufferGeometry {
+export const carGeometry = (kind: CarKind) => keep(`car ${kind}`, () => mergeVertices(assemble(kind)));
+/** The same car in a few hundred triangles, for further down the street. */
+export const farCar = (kind: CarKind) => keep(`far car ${kind}`, () => mergeVertices(outline(kind)));
+function outline(kind: CarKind): THREE.BufferGeometry {
+  const { x: [nose, foot, front, back, rear, tail], belt, roof, half } = CARS[kind];
+  const tall = kind === 'van' || kind === 'ambulance';
+  const wheel = belt > 1 ? 0.37 : 0.33;
+  const hood = tall ? belt - 0.1 : belt - 0.16;
+  const top = half * 0.8;
+  const paintwork = { color: '#ffffff', coat: true, shine: 0.9 };
+  const parts = [
+    piece(loft([[nose, half * 0.78, 0.34, hood - 0.14, 5], [nose - 0.45, half * 0.97, 0.2, hood - 0.02, 6], [foot - 0.2, half, 0.18, belt, 8], [rear + 0.05, half * 0.99, 0.2, belt + 0.02, 7], [tail, half * 0.84, 0.36, belt - 0.1, 5]], 10), paintwork),
+    piece(loft([[foot, half * 0.86, belt - 0.12, belt, 6], [front, top, belt - 0.1, roof - 0.03, 5], [back, top, belt - 0.1, roof - 0.04, 5], [rear, half * 0.84, belt - 0.12, belt + 0.03, 6]], 10), { color: GLASS, shine: 1 }),
+    piece(loft([[front, top * 0.92, roof - 0.08, roof + 0.01, 5], [back, top * 0.92, roof - 0.09, roof, 5]], 10), paintwork),
+    ...[nose - 0.92, tail + 0.92].flatMap((x) => [-1, 1].map((s) => piece(new THREE.CylinderGeometry(wheel, wheel, 0.24, 8).rotateX(Math.PI / 2).translate(x, wheel, s * (half - 0.1)), { color: RUBBER }))),
+    ...[-1, 1].flatMap((s) => [
+      piece(box(0.1, 0.12, 0.34, nose - 0.08, hood - 0.2, s * half * 0.64), { color: '#e9eef0', glow: '#fff1d2', shine: 1 }),
+      piece(box(0.07, 0.12, 0.38, tail + 0.03, belt - 0.2, s * half * 0.66), { color: '#8a1713', glow: '#ff2413', shine: 1 }),
+    ]),
+  ];
+  if (kind === 'taxi') parts.push(piece(box(0.22, 0.14, 0.6, (front + back) / 2, roof + 0.09), { color: '#f7f3e8', glow: '#ffd98a' }));
+  if (kind === 'robotaxi') parts.push(piece(box(0.7, 0.24, 0.7, -0.3, roof + 0.12), { color: '#17191c', shine: 0.7 }));
+  if (kind === 'pickup') parts.push(piece(box(1.86, 0.04, half * 1.62, -1.78, belt + 0.01), { color: '#17181a' }));
+  if (tall) parts.push(piece(box(3.0, 0.62, half * 2 - 0.12, -0.95, 1.78), { ...paintwork, shine: 0.7 }));
+  return merge(parts);
+}
+function assemble(kind: CarKind): THREE.BufferGeometry {
   const { x: [nose, foot, front, back, rear, tail], belt, roof, half } = CARS[kind];
   const tall = kind === 'van' || kind === 'ambulance';
   const wheel = belt > 1 ? 0.37 : 0.33;

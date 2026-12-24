@@ -4,6 +4,7 @@ import type { Point } from '../geo/types.ts';
 import { moverMaterial } from '../scene/shapes.ts';
 import { hash, type Lane } from '../sim/movers.ts';
 import { modelOf } from './garage.ts';
+import { type CarKind, farCar } from './vehicles.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
 
@@ -19,7 +20,7 @@ export interface ParkedCar {
 /** Cars along the kerb. You can take one, and it stays wherever you leave it. */
 export class Parked implements Layer {
   object = new THREE.Group();
-  private pools = new Map<string, Scatter>();
+  private pools = new Map<string, Scatter[]>();
   private grid = new Map<string, ParkedCar[]>();
   private site: Site;
 
@@ -72,13 +73,15 @@ export class Parked implements Layer {
     }
     for (const [kind, list] of spots) {
       const max = 90;
-      const geometry = modelOf(kind).shape();
-      geometry.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(max * 4).fill(1), 4));
-      geometry.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
       // Nobody's in them, so their lights are off.
-      const pool = new Scatter(list, [{ geometry, material: moverMaterial({ value: 0 }) }], { range: 300, max });
-      this.pools.set(kind, pool);
-      this.object.add(pool.object);
+      const material = moverMaterial({ value: 0 });
+      const pools = [{ geometry: modelOf(kind).shape(), from: 0, range: 55 }, { geometry: farCar(kind as CarKind), from: 55, range: 300 }].map(({ geometry, from, range }) => {
+        geometry.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(max * 4).fill(1), 4));
+        geometry.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
+        return new Scatter(list, [{ geometry, material }], { from, range, max, step: 8 });
+      });
+      this.pools.set(kind, pools);
+      this.object.add(...pools.map((p) => p.object));
     }
   }
 
@@ -101,15 +104,15 @@ export class Parked implements Layer {
   }
   take(car: ParkedCar) {
     car.spot.gone = true;
-    this.pools.get(car.kind)!.refresh();
+    for (const p of this.pools.get(car.kind)!) p.refresh();
   }
   /** Leaves a car standing where it is. Kinds that never park just drive off. */
   leave(kind: string, east: number, north: number, turn: number, tint: THREE.Color) {
-    const pool = this.pools.get(kind);
-    if (!pool) return;
+    const pools = this.pools.get(kind);
+    if (!pools) return;
     const spot: Spot = { east, north, up: this.site.ground(east, north) + 0.2, turn, tint };
     this.index({ kind, spot });
-    pool.add(spot);
+    for (const p of pools) p.add(spot);
   }
   /** Whether a spot is inside a parked car. */
   hits(east: number, north: number): boolean {
@@ -120,6 +123,6 @@ export class Parked implements Layer {
     return Math.abs(de * Math.cos(t) + dn * Math.sin(t)) < 2.35 && Math.abs(dn * Math.cos(t) - de * Math.sin(t)) < 0.95;
   }
   update(now: Moment) {
-    for (const p of this.pools.values()) p.update(now);
+    for (const p of this.pools.values()) for (const q of p) q.update(now);
   }
 }

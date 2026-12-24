@@ -24,6 +24,22 @@ export function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   );
 }
 
+/** Sends only the first `count` copies to the graphics card, not the whole list. */
+export function send(a: THREE.BufferAttribute | null | undefined, count: number) {
+  if (!a) return;
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, count * a.itemSize);
+  a.needsUpdate = true;
+}
+
+/** For things that never move, so their place isn't worked out again every frame. */
+export function still<T extends THREE.Object3D>(o: T): T {
+  o.updateMatrix();
+  o.matrixAutoUpdate = false;
+  o.matrixWorldNeedsUpdate = true;
+  return o;
+}
+
 interface Piece {
   color: string;
   /** Takes the owner's coat or paint colour. */
