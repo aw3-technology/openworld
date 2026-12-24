@@ -1,0 +1,23 @@
+{
+  "id": "downtown-san-francisco",
+  "name": "Downtown San Francisco",
+  "region": "California, United States",
+  "center": [
+    37.7936,
+    -122.3975
+  ],
+  "radius": 900,
+  "timezone": "America/Los_Angeles",
+  "spawn": [
+    270,
+    139
+  ],
+  "heading": 46,
+  "builders": [
+    "AW3 Technology"
+  ],
+  "license": "ODbL-1.0",
+  "sources": [
+    "© OpenStreetMap contributors"
+  ]
+}

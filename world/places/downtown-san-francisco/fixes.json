@@ -1,0 +1,49 @@
+{
+  "way/24460886": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/404449724": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/406710833": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/406710834": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/406710835": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/406710836": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/406710837": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/406710838": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/406710839": {
+    "color": "#cfcabb",
+    "facade": "windows"
+  },
+  "way/136615987": null,
+  "way/1568330382": null,
+  "way/1568330383": null,
+  "way/1568330384": null,
+  "way/1568330385": null,
+  "way/451336902": {
+    "height": 260,
+    "spire": 230,
+    "color": "#e9e5da",
+    "facade": "bands"
+  }
+}

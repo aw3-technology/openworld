@@ -1,0 +1,33 @@
+{
+  "name": "openworld",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An open-source replica of Earth, built by the people in it.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "npm run world && vite",
+    "build": "npm run world && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "world": "node scripts/build-world.ts",
+    "import": "node scripts/import-place.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/gabarito": "^5.3.1",
+    "three": "^0.188.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/topojson-client": "^3.1.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

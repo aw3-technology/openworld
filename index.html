@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- head -->
+    <title>OpenWorld: the whole Earth, built by everyone</title>
+    <meta name="description" content="An open-source replica of Earth. It starts blank and fills in as people build it, with real sun, weather and time." />
+    <meta property="og:title" content="OpenWorld" />
+    <meta property="og:description" content="The whole Earth, built by everyone. An open-source replica that starts blank and fills in as people build it." />
+    <meta property="og:url" content="https://openworld.one" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="A live 3D view of Earth"></canvas>
+
+    <!-- header -->
+
+    <main id="landing" class="landing-only">
+      <button id="pin" class="pin" type="button" hidden></button>
+      <section class="screen hero">
+        <h1>The whole Earth, built by everyone.</h1>
+        <p>OpenWorld is an open-source replica of the planet. It starts blank and fills in as people build it.</p>
+      </section>
+      <section class="screen story"><div class="note">
+        <h2 id="count"></h2>
+        <p id="share"></p>
+      </div></section>
+      <section class="screen gap" aria-hidden="true"></section>
+      <section class="screen story"><div class="note">
+        <h2>It runs on real time.</h2>
+        <p id="now" aria-live="off"></p>
+      </div></section>
+      <section class="screen arrive"><div class="note">
+        <h2 id="arrive-name"></h2>
+        <p>Every building and street here is a real one, drawn from open maps. Walk it, bike it or fly over it, and click any building to see what it is.</p>
+        <button class="button" id="enter" type="button">Go in</button>
+      </div></section>
+      <section id="build" class="build">
+        <h2>Build the next place</h2>
+        <p class="lead">A place is a folder of plain files. Pick somewhere you know, up to a kilometre from its centre.</p>
+        <ol>
+          <li><h3>Import it</h3><p>One command pulls the streets, buildings and trees from OpenStreetMap.</p>
+            <pre><code>npm run import -- --id my-street \
+  --name "My street" --region "City, Country" \
+  --at 51.5080,-0.1281 --timezone Europe/London</code></pre></li>
+          <li><h3>Make it right</h3><p>Walk through it, then fix heights, names and colours. Fixes made on OpenStreetMap help every other map too.</p></li>
+          <li><h3>Send it in</h3><p>Your place is checked automatically. Once it’s accepted, it appears on the globe with your name on it.</p></li>
+        </ol>
+        <p class="aside">To get the code and start building, <a href="/contact">write to us</a>.</p>
+      </section>
+      <section class="build bring">
+        <h2>Already made a city? Bring it.</h2>
+        <p class="lead">People everywhere are rebuilding their cities in 3D, one at a time and each on its own. Every piece of Earth has one right position, so they can all fit together here.</p>
+        <p class="lead">Send us yours and we’ll work with you to place it on the globe, with your name on it.</p>
+        <a class="button" href="mailto:contact@aw3.tech?subject=OpenWorld%3A%20my%20city">Send us your city</a>
+      </section>
+      <section class="build next">
+        <h2>What works, and what’s next</h2>
+        <div class="columns">
+          <div>
+            <h3>You can do this today</h3>
+            <ul>
+              <li>Walk, bike or fly around downtown San Francisco</li>
+              <li>See the real time, sunlight and weather, or change the time of day</li>
+              <li>Click any building to find out what it is</li>
+              <li>Import almost any neighbourhood on Earth</li>
+            </ul>
+          </div>
+          <div>
+            <h3>We’re working towards</h3>
+            <ul>
+              <li>Hills, bridges and richer streets</li>
+              <li>Uploading your own city and joining it to its neighbours</li>
+              <li>Meeting other people in the world</li>
+              <li>The rest of San Francisco, then other cities</li>
+              <li>A kit for building on OpenWorld</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+      <section class="why">
+        <h2>A map shows you a place. A world lets you be there.</h2>
+        <p>The best models of our planet belong to a few companies. We think there should be one that belongs to everyone.</p>
+        <a class="button" href="/mission">Read our mission</a>
+      </section>
+      <!-- footer -->
+    </main>
+
+    <div id="visit" class="visit-only">
+      <section class="panel" aria-label="This place">
+        <h1 id="place-name"></h1>
+        <p id="conditions"></p>
+        <fieldset class="travel">
+          <legend class="unseen">How to get around</legend>
+          <label><input type="radio" name="travel" value="walk" checked /><span>Walk</span></label>
+          <label><input type="radio" name="travel" value="bike" /><span>Bike</span></label>
+          <label><input type="radio" name="travel" value="fly" /><span>Fly</span></label>
+        </fieldset>
+        <label for="clock">Time of day</label>
+        <input id="clock" type="range" min="0" max="1439" step="1" />
+        <button id="reset-clock" class="link" type="button" hidden>Return to now</button>
+      </section>
+      <section id="card" class="panel card" aria-live="polite" hidden>
+        <button id="close-card" class="close" type="button" aria-label="Close">×</button>
+        <h2 id="card-name"></h2>
+        <p id="card-text"></p>
+        <a id="card-link" target="_blank" rel="noreferrer">Improve it on OpenStreetMap</a>
+        <a id="card-street" target="_blank" rel="noreferrer">See it on Google Street View</a>
+      </section>
+      <p id="hint" class="hint" role="status"></p>
+      <div id="stick" class="stick" aria-hidden="true"><span></span></div>
+      <p class="credit">Maps © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. Traffic and people are simulated.</p>
+    </div>
+
+    <p id="problem" class="problem" role="alert" hidden></p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

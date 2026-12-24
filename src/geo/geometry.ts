@@ -1,0 +1,158 @@
+import type { Point, Ring } from './types.ts';
+
+const EARTH_RADIUS = 6371008.8;
+export const EARTH_AREA_KM2 = 510_065_623;
+const RAD = Math.PI / 180;
+
+/** Flat local projection. Good to centimetres at the size of one place. */
+export function toLocal(center: [number, number], lat: number, lon: number): Point {
+  return [
+    (lon - center[1]) * RAD * EARTH_RADIUS * Math.cos(center[0] * RAD),
+    (lat - center[0]) * RAD * EARTH_RADIUS,
+  ];
+}
+
+/** The reverse of toLocal. */
+export function toLatLon(center: [number, number], [east, north]: Point): [lat: number, lon: number] {
+  return [
+    center[0] + north / RAD / EARTH_RADIUS,
+    center[1] + east / RAD / EARTH_RADIUS / Math.cos(center[0] * RAD),
+  ];
+}
+
+export function signedArea(ring: Ring): number {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    sum += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return sum / 2;
+}
+
+export function contains(ring: Ring, x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+export function circle(radius: number, steps = 96): Ring {
+  return Array.from({ length: steps }, (_, i): Point => {
+    const a = (i / steps) * Math.PI * 2;
+    return [Math.cos(a) * radius, Math.sin(a) * radius];
+  });
+}
+
+const same = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.05;
+
+/** Joins ways end to end, keeping their direction. */
+export function joinWays(ways: Point[][], allowReverse = false): Point[][] {
+  const pool = ways.filter((w) => w.length > 1).map((w) => [...w]);
+  const out: Point[][] = [];
+  while (pool.length) {
+    let line = pool.pop()!;
+    for (let grew = true; grew && !same(line[0], line.at(-1)!); ) {
+      grew = false;
+      for (let i = 0; i < pool.length; i++) {
+        let w = pool[i];
+        if (allowReverse && (same(w.at(-1)!, line.at(-1)!) || same(w[0], line[0]))) w = [...w].reverse();
+        if (same(line.at(-1)!, w[0])) line = [...line, ...w.slice(1)];
+        else if (same(w.at(-1)!, line[0])) line = [...w, ...line.slice(1)];
+        else continue;
+        pool.splice(i, 1);
+        grew = true;
+        break;
+      }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** The pieces of a line that fall inside a circle around the origin. */
+export function clipLine(line: Point[], radius: number): Point[][] {
+  const out: Point[][] = [];
+  let run: Point[] = [];
+  const flush = () => {
+    if (run.length > 1) out.push(run);
+    run = [];
+  };
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1];
+    const dx = line[i][0] - ax;
+    const dy = line[i][1] - ay;
+    const a = dx * dx + dy * dy;
+    if (a === 0) continue;
+    const b = 2 * (ax * dx + ay * dy);
+    const d = b * b - 4 * a * (ax * ax + ay * ay - radius * radius);
+    if (d <= 0) {
+      flush();
+      continue;
+    }
+    const t0 = Math.max(0, (-b - Math.sqrt(d)) / (2 * a));
+    const t1 = Math.min(1, (-b + Math.sqrt(d)) / (2 * a));
+    if (t0 >= t1) {
+      flush();
+      continue;
+    }
+    if (t0 > 0) flush();
+    if (!run.length) run.push([ax + dx * t0, ay + dy * t0]);
+    run.push([ax + dx * t1, ay + dy * t1]);
+    if (t1 < 1) flush();
+  }
+  flush();
+  return out;
+}
+
+/**
+ * Turns coastlines into land. OpenStreetMap draws coastlines with land on the
+ * left, so land is traced by following each coast to where it leaves the circle,
+ * then going counterclockwise round the edge to where the next coast enters.
+ */
+export function landFromCoast(coast: Point[][], radius: number): Ring[] {
+  const land: Ring[] = [];
+  const chains: Point[][] = [];
+  for (const line of joinWays(coast)) {
+    const pieces = clipLine(line, radius);
+    const closed = same(line[0], line.at(-1)!);
+    if (closed && pieces.length === 1 && same(pieces[0][0], pieces[0].at(-1)!)) {
+      land.push(pieces[0].slice(0, -1));
+    } else if (closed && pieces.length > 1 && same(pieces[0][0], pieces.at(-1)!.at(-1)!)) {
+      const last = pieces.pop()!;
+      chains.push([...last, ...pieces.shift()!.slice(1)], ...pieces);
+    } else {
+      chains.push(...pieces);
+    }
+  }
+  if (!chains.length) return land.length ? land : [circle(radius)];
+
+  const TAU = Math.PI * 2;
+  const angle = (p: Point) => Math.atan2(p[1], p[0]);
+  const gap = (from: number, to: number) => (((to - from) % TAU) + TAU) % TAU;
+  const unused = new Set(chains);
+  while (unused.size) {
+    const first = unused.values().next().value!;
+    const ring: Ring = [];
+    let chain = first;
+    for (;;) {
+      unused.delete(chain);
+      ring.push(...chain);
+      const from = angle(chain.at(-1)!);
+      let next = first;
+      let best = gap(from, angle(first[0]));
+      for (const c of unused) {
+        const g = gap(from, angle(c[0]));
+        if (g < best) [best, next] = [g, c];
+      }
+      for (let a = 0.06; a < best; a += 0.06) {
+        ring.push([Math.cos(from + a) * radius, Math.sin(from + a) * radius]);
+      }
+      if (next === first) break;
+      chain = next;
+    }
+    land.push(ring);
+  }
+  return land;
+}

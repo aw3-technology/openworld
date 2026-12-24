@@ -1,0 +1,9 @@
+node_modules
+dist
+public/world
+.vercel
+.env*
+.DS_Store
+.worktrees
+research_notes
+reports
