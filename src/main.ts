@@ -44,7 +44,7 @@ function localMinutes(place: Place, time: Date): number {
 const clockText = (place: Place, time: Date) =>
   new Intl.DateTimeFormat(undefined, { timeZone: place.timezone, hour: 'numeric', minute: '2-digit' }).format(time);
 
-const buildAway = async (place: Place, features: Features, terrain: Terrain): Promise<City> => {
+const buildAway = async (place: Place, features: Features, terrain: Terrain, details: Details | null): Promise<City> => {
   const half = <T>(half: 'houses' | 'streets') => new Promise<T>((done, fail) => {
     const worker = new Worker(new URL('./scene/build.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e) => {
@@ -55,7 +55,7 @@ const buildAway = async (place: Place, features: Features, terrain: Terrain): Pr
       worker.terminate();
       fail(new Error(`The city couldn’t be built: ${e.message}`));
     };
-    worker.postMessage({ half, place, features, terrain });
+    worker.postMessage({ half, place, features, terrain, props: details?.props });
   });
   const [houses, streets] = await Promise.all([half<Pick<City, 'buildings'>>('houses'), half<Omit<City, 'buildings'>>('streets')]);
   return { ...houses, ...streets };
@@ -108,7 +108,7 @@ function prepare(place: Place): Promise<Ready> {
       const [features, terrain, details, trees, records, cover, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), loadCover(place.id), place.city ? loadFar(place.city) : null]);
       addRecords(features.buildings, records);
       if (details) addStores(features.buildings, details.shops);
-      return { features, terrain, details, trees, far, cover: new LandCover(cover), city: await buildAway(place, features, terrain) };
+      return { features, terrain, details, trees, far, cover: new LandCover(cover), city: await buildAway(place, features, terrain, details) };
     })();
     readied.set(place.id, ready);
     ready.catch(() => readied.delete(place.id));
