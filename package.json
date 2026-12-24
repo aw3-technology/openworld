@@ -16,6 +16,7 @@
     "world": "node scripts/build-world.ts",
     "import": "node scripts/import-place.ts",
     "city": "node scripts/import-city.ts",
+    "cover": "node scripts/import-cover.ts",
     "around": "node scripts/import-around.ts",
     "trees": "node scripts/import-sf-trees.ts",
     "details": "node scripts/import-details.ts"
@@ -33,6 +34,7 @@
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "@types/topojson-client": "^3.1.5",
+    "geotiff": "^3.0.5",
     "sharp": "^0.35.6",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",

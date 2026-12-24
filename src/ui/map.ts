@@ -1,4 +1,5 @@
-import type { Details, Features, Place, Point } from '../geo/types.ts';
+import { toLocal } from '../geo/geometry.ts';
+import type { Beyond, Details, Features, Place, Point } from '../geo/types.ts';
 
 /** Shapes sorted into squares, each made into a path the first time it's in view. */
 class Sheets {
@@ -38,6 +39,8 @@ class Sheets {
 export class Chart {
   private layers: { sheets: Sheets; fill?: string; stroke?: string; width?: number }[] = [];
   private place: Place;
+  /** The rest of the city, once its picture has loaded. */
+  private around: { picture: ImageBitmap; west: number; north: number; pixel: number; names: { name: string; at: Point }[]; bridges: Point[][] } | null = null;
 
   constructor(place: Place, f: Features, details: Details | null) {
     this.place = place;
@@ -59,6 +62,21 @@ export class Chart {
     layer((details?.routes ?? []).filter((r) => r.kind === 'cable').map((r) => r.points), false, { stroke: '#b3372f', width: 2.5 });
   }
 
+  /** Adds the whole city around this district. */
+  async surround(url: string, map: Beyond, districts: Place[]) {
+    if (this.around) return;
+    const [e0, n0] = toLocal(map.center, ...this.place.center);
+    const r = await fetch(url);
+    if (!r.ok) return;
+    this.around = {
+      picture: await createImageBitmap(await r.blob()),
+      west: map.west - e0,
+      north: map.south + (map.high - 1) * map.step - n0,
+      pixel: map.pixel,
+      names: districts.map((p) => ({ name: p.name, at: toLocal(this.place.center, ...p.center) })),
+      bridges: map.bridges.map((b) => b.points.map(([e, n]): Point => [e - e0, n - n0])),
+    };
+  }
   /** Draws the map with `middle` at the centre of the canvas. `scale` is pixels per metre. */
   draw(c: CanvasRenderingContext2D, middle: Point, scale: number, turn = 0) {
     const { width, height } = c.canvas;
@@ -68,9 +86,17 @@ export class Chart {
     this.frame(c, middle, scale, turn);
     c.lineCap = c.lineJoin = 'round';
     c.fillStyle = '#9cc6ea';
+    const { around } = this;
+    if (around) {
+      c.fillRect(-60_000, -60_000, 120_000, 120_000);
+      const { picture: p, pixel } = around;
+      c.drawImage(p, around.west, -around.north, p.width * pixel, p.height * pixel);
+    }
     c.beginPath();
     c.arc(0, 0, this.place.radius, 0, Math.PI * 2);
     c.fill();
+    c.save();
+    if (around) c.clip();
     const reach = Math.hypot(width, height) / 2 / scale;
     for (const l of this.layers) {
       for (const path of l.sheets.near(middle, reach)) {
@@ -83,6 +109,33 @@ export class Chart {
           c.stroke(path);
         }
       }
+    }
+    c.restore();
+    if (!around) return;
+    c.strokeStyle = '#ffe08a';
+    c.lineWidth = Math.max(20, 2 / scale);
+    for (const b of around.bridges) {
+      c.beginPath();
+      for (const [e, n] of b) c.lineTo(e, -n);
+      c.stroke();
+    }
+    if (scale / (devicePixelRatio || 1) > 0.32) return;
+    // Seen from far enough, each district says its name.
+    const size = (13 * Math.min(2, devicePixelRatio || 1)) / scale;
+    c.font = `700 ${size}px Gilroy, system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineWidth = size * 0.28;
+    c.strokeStyle = 'rgb(255 255 255 / 0.9)';
+    c.fillStyle = '#1b2230';
+    for (const { name, at } of around.names) {
+      const lines = name.split(/ and /);
+      lines.forEach((l, i) => {
+        const text = i ? `and ${l}` : l;
+        const y = -at[1] + (i - (lines.length - 1) / 2) * size * 1.15;
+        c.strokeText(text, at[0], y);
+        c.fillText(text, at[0], y);
+      });
     }
   }
   frame(c: CanvasRenderingContext2D, middle: Point, scale: number, turn = 0) {

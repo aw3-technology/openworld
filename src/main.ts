@@ -484,6 +484,20 @@ async function start() {
       moving = false;
     }
   }
+  /** Goes anywhere in the city, through whichever district surrounds the spot best. */
+  async function jump(lat: number, lon: number, look?: number, up?: number) {
+    const to = places.filter((p) => p.city === place.city).sort((a, b) => room(b, lat, lon) - room(a, lat, lon))[0];
+    if (!to || !walker || moving) return;
+    const you = walker;
+    if (you.ride) you.alight();
+    if (you.inside) you.goOut();
+    if (to === place || room(place, lat, lon) > 260) return you.goTo(...toLocal(place.center, lat, lon), look, up);
+    if (room(to, lat, lon) < 20) return void ($('hint').textContent = 'Nobody has built that part yet.');
+    document.body.toggleAttribute('data-waiting', true);
+    await travel(to, toLocal(to.center, lat, lon));
+    document.body.toggleAttribute('data-waiting', false);
+    if (place === to) you.goTo(...toLocal(to.center, lat, lon), look, up);
+  }
   let titleTimer = 0;
   function announce(name: string) {
     const title = $('district');
@@ -497,7 +511,7 @@ async function start() {
   }
 
   /** Connects the page to a district. Everything it listens to ends when you leave for the next one. */
-  function settleIn(world: PlaceScene, walker: Walker, { features, details }: Ready) {
+  function settleIn(world: PlaceScene, walker: Walker, { features, details, far }: Ready) {
   const loud = $<HTMLInputElement>('sound');
   loud.checked = store.get('sound', true);
   const sound = new Sound(world, walker, features, loud.checked);
@@ -635,7 +649,7 @@ async function start() {
     if (e.code === 'Escape') showCard(null);
   });
 
-  game = play({ world, walker, place, features, details, phone, hint, go, sync });
+  game = play({ world, walker, place, features, details, phone, hint, go, sync, far, districts: places.filter((p) => p.city && p.city === place.city), jump });
   if (walker.active) sync();
 
   let landingScroll = 0;

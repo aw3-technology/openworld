@@ -123,6 +123,13 @@ export interface Details {
 }
 
 /** A whole city seen from a distance. Heights and buildings sit beside it in beyond.bin. */
+export interface Sight {
+  name: string;
+  at: Point;
+  face: Point;
+  /** Height above the sea, for standing on a bridge. */
+  up?: number;
+}
 export interface Beyond {
   /** Latitude and longitude that everything here is measured from. */
   center: [number, number];
@@ -136,8 +143,21 @@ export interface Beyond {
   around: { step: number; west: number; south: number; wide: number; high: number };
   /** Bridges between districts, seen from all of them. */
   bridges: Bridge[];
+  /** Famous spots: where to stand, and which way to face. All in metres from the centre. */
+  sights: Sight[];
+  /** Metres to a pixel of the pictures. */
+  pixel: number;
   /** Buildings by neighbourhood, biggest first, so distant ones can leave out the rest. */
   tiles: { middle: Point; from: number; count: number }[];
+}
+
+/** What the land is covered with, from cover.json. A place works without it. */
+export interface Cover {
+  source: string;
+  /** Points along each side of the square, ten metres apart, from the south-west corner. */
+  size: number;
+  /** See packCover. */
+  cells: string;
 }
 
 /** Trees with a known species, from trees.json. A place works without it. */

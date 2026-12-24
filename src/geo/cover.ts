@@ -1,0 +1,38 @@
+import type { Cover } from './types.ts';
+
+/** Metres between points of the grid. */
+export const COVER_STEP = 10;
+export const BUILT = 1;
+export const GRASS = 2;
+export const SCRUB = 3;
+export const WOOD = 4;
+export const BARE = 5;
+export const MARSH = 6;
+
+/** Two squares to a byte, then as text so it fits in a JSON file. */
+export function packCover(cells: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < cells.length; i += 2) s += String.fromCharCode(cells[i] | ((cells[i + 1] ?? 0) << 4));
+  return btoa(s);
+}
+export function unpackCover({ cells, size }: Cover): Uint8Array {
+  const s = atob(cells);
+  const out = new Uint8Array(size * size);
+  for (let i = 0; i < out.length; i++) out[i] = (s.charCodeAt(i >> 1) >> (i & 1 ? 4 : 0)) & 15;
+  return out;
+}
+
+/** What the land is covered with, by square. Everything is "built" where nobody knows. */
+export class LandCover {
+  readonly cells: Uint8Array;
+  readonly size: number;
+  constructor(cover: Cover | null) {
+    this.size = cover?.size ?? 1;
+    this.cells = cover ? unpackCover(cover) : new Uint8Array([BUILT]);
+  }
+  at(east: number, north: number): number {
+    const half = (this.size - 1) / 2;
+    const [i, j] = [Math.round(east / COVER_STEP + half), Math.round(north / COVER_STEP + half)];
+    return i < 0 || j < 0 || i >= this.size || j >= this.size ? BUILT : this.cells[j * this.size + i];
+  }
+}

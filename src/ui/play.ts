@@ -1,5 +1,7 @@
 import type * as THREE from 'three';
+import { toLatLon, toLocal } from '../geo/geometry.ts';
 import type { Details, Features, Place, Point } from '../geo/types.ts';
+import { cityId, type Far } from '../modules/beyond.ts';
 import { GARAGE, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import { Guide } from '../modules/guide.ts';
 import type { ParkedCar } from '../modules/parked.ts';
@@ -32,6 +34,11 @@ interface World {
   phone: boolean;
   hint(text: string, ms?: number): void;
   go(travel: Travel): void;
+  /** The rest of the city, when this place is part of one. */
+  far: Far | null;
+  districts: Place[];
+  /** Goes anywhere in the city, however far. */
+  jump(lat: number, lon: number, look?: number, up?: number): void;
   /** Keeps the travel buttons in step with what you're on. */
   sync(): void;
 }
@@ -40,7 +47,7 @@ interface World {
 /** The picture beside each job. */
 const BADGES: Record<string, string> = { taxi: 'taxi', courier: 'bike', fire: 'flame', medic: 'heart', council: 'chat', tour: 'camera', race: 'bike', repair: 'fix', rescue: 'sail', reporter: 'fly', 'tour-chinatown': 'map', 'tour-hill': 'map' };
 
-export function play({ world, walker, place, features, details, phone, hint, go, sync }: World) {
+export function play({ world, walker, place, features, details, phone, hint, go, sync, far, districts, jump }: World) {
   const streets = new Streets(features.roads);
   const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), night: world.nightfall });
   const blaze = new Blaze(world.floor.bind(world));
@@ -352,6 +359,18 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   const small = $<HTMLCanvasElement>('minimap');
   const mini = new Minimap(chart, small);
   const names = gazetteer(features, details);
+  if (far) {
+    const [e0, n0] = toLocal(far.map.center, ...place.center);
+    const here = new Set(names.map((f) => f.name));
+    for (const s of far.map.sights) if (!here.has(s.name)) names.push({ name: s.name, kind: 'Sight', at: [s.at[0] - e0, s.at[1] - n0] });
+    for (const d of districts) if (d !== place) names.push({ name: d.name, kind: 'District', at: toLocal(place.center, ...d.center) });
+    // One tap takes you to anywhere the city is known for.
+    $('famous').replaceChildren(...far.map.sights.map((s) => button(s.name, () => {
+      atlas.close();
+      jump(...toLatLon(far.map.center, s.at), Math.atan2(s.face[0] - s.at[0], s.face[1] - s.at[1]), s.up);
+    })));
+  }
+  $('famous').hidden = !far;
   const atlas = $<HTMLDialogElement>('atlas');
   const paper = $<HTMLCanvasElement>('paper');
   let middle: Point = [0, 0];
@@ -381,6 +400,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   function openMap() {
     if (atlas.open) return atlas.close();
     middle = here();
+    if (far) void chart.surround(`/world/cities/${cityId(place.city!)}/map.webp`, far.map, districts).then(drawMap);
     atlas.showModal();
     paper.width = paper.clientWidth * Math.min(2, devicePixelRatio);
     paper.height = paper.clientHeight * Math.min(2, devicePixelRatio);
@@ -395,7 +415,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
     if (!held.size) moved = 0;
     held.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
-  const rescale = (by: number) => (zoom = Math.min(4, Math.max(0.1, zoom * by)));
+  const rescale = (by: number) => (zoom = Math.min(4, Math.max(far ? 0.035 : 0.1, zoom * by)));
   paper.addEventListener('pointermove', (e) => {
     const was = held.get(e.pointerId);
     if (!was) return;
@@ -439,8 +459,9 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   $('picked-go').addEventListener('click', () => {
     if (!chosen) return;
     if (walker.ride) go('walk');
-    walker.goTo(...chosen.at);
     atlas.close();
+    if (far && Math.hypot(...chosen.at) > place.radius - 150) return jump(...toLatLon(place.center, chosen.at));
+    walker.goTo(...chosen.at);
     reroute();
   });
   $('picked-route').addEventListener('click', () => {

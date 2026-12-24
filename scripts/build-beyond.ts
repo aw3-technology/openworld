@@ -15,6 +15,8 @@ interface CityFile {
   start: string;
   /** Measured in metres from the centre of `around`. */
   bridges?: Bridge[];
+  /** Where to stand for each famous spot, and what to face, by latitude and longitude. */
+  sights?: { name: string; at: Point; face: Point; up?: number }[];
   around: { center: [number, number] };
 }
 const TILE = 700;
@@ -39,6 +41,7 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
 
   const read = <T>(p: Place, name: string): T => JSON.parse(readFileSync(new URL(`places/${p.id}/${name}.json`, from), 'utf8'));
   const layers: OverlayOptions[] = [];
+  const sheets: OverlayOptions[] = [];
   const terrains: Terrain[] = [];
   const seen = new Set<string>();
   const tiles = new Map<string, { size: number; data: number[] }[]>();
@@ -49,21 +52,26 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
     // One picture for each district, laid over the last.
     const side = Math.ceil((p.radius * 2) / PIXEL);
     const path = (ring: Point[], close: boolean) => `M${ring.map(([e, n]) => `${((e + p.radius) / PIXEL).toFixed(1)} ${((p.radius - n) / PIXEL).toFixed(1)}`).join('L')}${close ? 'Z' : ''}`;
-    const roads = (kinds: string[], color: string, least: number) => {
+    const roads = (kinds: string[], color: string, least: number, thin = 1) => {
       const byWidth = new Map<number, string>();
       for (const r of f.roads) if (kinds.includes(r.kind)) {
-        const width = Math.max(least, Math.round(r.width / 2) * 2) / PIXEL;
+        const width = (Math.max(least, Math.round(r.width / 2) * 2) * thin) / PIXEL;
         byWidth.set(width, (byWidth.get(width) ?? '') + path(r.points, false));
       }
       return [...byWidth].map(([width, d]) => `<path d="${d}" stroke="${color}" stroke-width="${width}" fill="none" stroke-linecap="round"/>`).join('');
     };
     const roofs = f.buildings.map((b) => path(b.rings[0], true)).join('');
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><clipPath id="c"><circle cx="${side / 2}" cy="${side / 2}" r="${side / 2}"/></clipPath><g clip-path="url(#c)">
-      <path d="${f.land.map((r) => path(r, true)).join('')}" fill="#928d84"/>
-      ${['plaza', 'green', 'water'].map((kind) => `<path d="${f.areas.filter((x) => x.kind === kind).map((x) => path(x.ring, true)).join('')}" fill="${{ plaza: '#a59e91', green: '#56693c', water: '#41708f' }[kind]}"/>`).join('')}
+    const spot = { left: Math.round((de - p.radius - west) / PIXEL), top: Math.round((south + (high - 1) * STEP - (dn + p.radius)) / PIXEL) };
+    const frame = (inside: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><clipPath id="c"><circle cx="${side / 2}" cy="${side / 2}" r="${side / 2}"/></clipPath><g clip-path="url(#c)">${inside}</g></svg>`), { unlimited: true }).png().toBuffer();
+    const areas = (colors: Record<string, string>) => Object.entries(colors).map(([kind, fill]) => `<path d="${f.areas.filter((x) => x.kind === kind).map((x) => path(x.ring, true)).join('')}" fill="${fill}"/>`).join('');
+    const land = f.land.map((r) => path(r, true)).join('');
+    layers.push({ ...spot, input: await frame(`
+      <path d="${land}" fill="#928d84"/>
+      ${areas({ plaza: '#a59e91', green: '#56693c', water: '#41708f' })}
       ${roads(['path'], '#a19b8d', 3)}${roads(['street'], '#55534f', 9)}${roads(['major'], '#4a4946', 12)}
-      <path d="${roofs}" fill="#8f8c86"/></g></svg>`;
-    layers.push({ input: await sharp(Buffer.from(svg), { unlimited: true }).png().toBuffer(), left: Math.round((de - p.radius - west) / PIXEL), top: Math.round((south + (high - 1) * STEP - (dn + p.radius)) / PIXEL) });
+      <path d="${roofs}" fill="#8f8c86"/>`) });
+    // The same streets in the colours of a map.
+    sheets.push({ ...spot, input: await frame(`<rect width="100%" height="100%" fill="#9cc6ea"/><path d="${land}" fill="#eef0ee"/>${areas({ plaza: '#e2dfd6', green: '#b9d8a4', water: '#8fbfe6' })}<path d="${roofs}" fill="#d9dcde"/>${roads(['street'], '#ffffff', 9)}${roads(['major'], '#ffe08a', 14)}`) });
 
     f.buildings.forEach((b, i) => {
       if (seen.has(b.id)) return;
@@ -125,6 +133,10 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
     west, south, step: STEP, wide, high,
     around: { step: around.step, west: around.west, south: around.south, wide: around.wide, high: around.high },
     bridges: city.bridges ?? [],
+    pixel: PIXEL,
+    // Only the ones someone has built the ground for.
+    sights: (city.sights ?? []).map((s) => ({ ...s, at: toLocal(center, ...s.at).map(Math.round) as Point, face: toLocal(center, ...s.face).map(Math.round) as Point }))
+      .filter((s) => mine.some((p, i) => Math.hypot(s.at[0] - shift[i][0], s.at[1] - shift[i][1]) < p.radius - 40)),
     tiles: list.map(({ middle, all }) => ({ middle, from: (at += all.length) - all.length, count: all.length })),
   };
   const out = new URL(`cities/${id}/`, to);
@@ -133,6 +145,7 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
   writeFileSync(new URL('beyond.json', out), JSON.stringify(meta));
   writeFileSync(new URL('beyond.bin', out), gzipSync(Buffer.from(body.buffer), { level: 9 }));
   await sharp({ create: { width: w, height: h, channels: 4, background: '#00000000' }, limitInputPixels: false }).composite(layers).webp({ quality: 82, alphaQuality: 90 }).toFile(new URL('ground.webp', out).pathname);
+  await sharp({ create: { width: w, height: h, channels: 4, background: '#9cc6ea' }, limitInputPixels: false }).composite(sheets).webp({ quality: 88 }).toFile(new URL('map.webp', out).pathname);
   console.log(`${city.name} from afar: ${at} buildings, a ${w} by ${h} picture.`);
 }
 

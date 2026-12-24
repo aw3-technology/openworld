@@ -10,9 +10,11 @@ export interface Far {
   picture: ImageBitmap;
 }
 const cache = new globalThis.Map<string, Promise<Far | null>>();
+/** The folder a city's files live in. */
+export const cityId = (city: string) => city.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 /** Loads the city as seen from afar. Places work without it. */
 export function loadFar(city: string): Promise<Far | null> {
-  const id = city.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const id = cityId(city);
   let far = cache.get(id);
   if (!far) {
     const from = `/world/cities/${id}`;

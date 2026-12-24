@@ -5,6 +5,27 @@ import { merge, paint } from './shapes.ts';
 
 const DECK_GAP = 8;
 
+/** The roadways over bridges, for standing and driving on. */
+export class Decks {
+  private spans: { a: Bridge['points'][number]; b: Bridge['points'][number]; half: number }[];
+  constructor(bridges: Bridge[]) {
+    this.spans = bridges.flatMap((b) => b.points.slice(1).map((p, i) => ({ a: b.points[i], b: p, half: b.width / 2 - 0.8 })));
+  }
+  /** Height of the road surface here, or null when there's no bridge. */
+  at(e: number, n: number): number | null {
+    for (const { a, b, half } of this.spans) {
+      const [x, y] = [b[0] - a[0], b[1] - a[1]];
+      const long = x * x + y * y;
+      const t = ((e - a[0]) * x + (n - a[1]) * y) / long;
+      // A little overlap closes the gaps where spans bend.
+      const over = half / 4 / Math.sqrt(long);
+      if (t < -over || t > 1 + over || Math.abs((e - a[0]) * y - (n - a[1]) * x) / Math.sqrt(long) > half) continue;
+      return a[2] + (b[2] - a[2]) * Math.min(1, Math.max(0, t)) + 0.05;
+    }
+    return null;
+  }
+}
+
 /** A box running from one point to another. */
 function beam(a: THREE.Vector3, b: THREE.Vector3, high: number, wide: number, color: string) {
   const d = b.clone().sub(a);

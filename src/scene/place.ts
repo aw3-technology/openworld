@@ -16,7 +16,7 @@ import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
 import { CAR_KINDS, carGeometry } from '../modules/vehicles.ts';
-import { bridgeLanes, bridgeMeshes } from './bridge.ts';
+import { bridgeLanes, bridgeMeshes, Decks } from './bridge.ts';
 import { at, PAVEMENT_Y, WATER_Y, type City, type Shape } from './build.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
@@ -115,6 +115,7 @@ export class PlaceScene {
   /** Chosen by the visitor. Null follows the real thing. */
   chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
   private landmarks!: Landmarks;
+  private decks = new Decks([]);
   private trim: Trim | null = null;
   /** Moving cars within earshot. */
   traffic = 0;
@@ -166,6 +167,7 @@ export class PlaceScene {
       points: b.points.map(([e, n, up]): [number, number, number] => [e - e0, n - n0, up]),
       supports: b.supports?.map((s) => ({ ...s, at: [s.at[0] - e0, s.at[1] - n0] as [number, number] })),
     }))];
+    this.decks = new Decks(bridges);
     for (const b of bridges) this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
     yield;
     const signals = details?.props.signal ?? [];
@@ -275,6 +277,18 @@ export class PlaceScene {
   add(...layers: Layer[]) {
     this.layers.push(...layers);
     this.scene.add(...layers.map((l) => l.object));
+  }
+  /** The surface that holds up something at this height: a bridge if it's on one, or else the ground. */
+  under(east: number, north: number, height: number): number {
+    const ground = this.ground(east, north);
+    const deck = this.decks.at(east, north);
+    return deck !== null && deck > ground && height > deck - 2.5 ? deck : ground;
+  }
+  /** Whether someone at this height could step here. Nobody walks off the side of a bridge. */
+  footing(east: number, north: number, height: number): boolean {
+    const deck = this.decks.at(east, north);
+    if (deck !== null && height > deck - 2.5) return !this.solids.solidAt(east, north, deck + 1);
+    return height < this.ground(east, north) + 3 && this.clear(east, north);
   }
   solidAt(east: number, north: number, height: number): Building | null {
     return this.solids.solidAt(east, north, height);

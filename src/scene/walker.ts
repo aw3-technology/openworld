@@ -360,10 +360,11 @@ export class Walker {
     return [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].some(([a, b]) => !this.room(this.east + f[0] * a + r[0] * b, this.north + f[1] * a + r[1] * b));
   }
 
-  /** Puts you somewhere else, on the nearest spot you can stand. */
-  goTo(east: number, north: number, look = this.look) {
+  /** Puts you somewhere else, on the nearest spot you can stand. `up` is for landing on a bridge. */
+  goTo(east: number, north: number, look = this.look, up = -Infinity) {
     this.goOut();
     this.trip = null;
+    this.stood = up;
     [this.east, this.north] = [east, north];
     this.look = this.facing = look;
     this.speed = 0;
@@ -372,9 +373,15 @@ export class Walker {
 
   /** Somewhere this way of travelling can go. */
   private room(e: number, n: number): boolean {
-    return this.travel === 'sail' ? this.world.afloat(e, n) : this.world.clear(e, n);
+    return this.travel === 'sail' ? this.world.afloat(e, n) : this.stood === -Infinity ? this.world.clear(e, n) : this.world.footing(e, n, this.stood);
   }
   private land() {
+    // Coming down over a bridge, or getting out on one, you stay on it.
+    if (this.travel !== 'sail' && this.stood > -Infinity && this.world.under(this.east, this.north, this.stood) > this.world.ground(this.east, this.north) + 0.5 && this.room(this.east, this.north)) {
+      this.up = 0;
+      return;
+    }
+    this.stood = -Infinity;
     const wide = this.travel === 'sail' ? (this.model?.size[0] ?? 4) + 3 : 0;
     const fits = (e: number, n: number) => this.room(e, n) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
     for (let r = 0; r < this.world.place.radius * 2; r += Math.max(1.5, r * 0.05)) {
@@ -441,12 +448,19 @@ export class Walker {
   private get floor() {
     if (this.inside) return this.inside.height;
     if (this.travel === 'sail' || (this.model?.flight && this.world.afloat(this.east, this.north))) return this.world.waterAt(this.east, this.north);
-    return this.world.ground(this.east, this.north);
+    return this.travel === 'fly' ? this.world.ground(this.east, this.north) : this.world.under(this.east, this.north, this.stood);
+  }
+  /** How high up you last stood, which tells the road over a bridge from the water below it. */
+  private stood = -Infinity;
+
+  /** On a bridge rather than on the ground. */
+  get aloft(): boolean {
+    return this.travel !== 'fly' && !this.inside && this.world.under(this.east, this.north, this.stood) > this.world.ground(this.east, this.north) + 0.5;
   }
 
   private free(e: number, n: number, up: number): boolean {
     if (this.inside) return this.inside.canGo([this.east, this.north], [e, n]);
-    if (this.travel !== 'fly') return this.world.clear(e, n);
+    if (this.travel !== 'fly') return this.room(e, n);
     return Math.hypot(e, n) < this.world.place.radius - 1 && !this.world.solidAt(e, n, this.floor + up + 0.3) && !this.world.solidAt(e, n, this.floor + up + 1.6);
   }
 
@@ -490,13 +504,16 @@ export class Walker {
       const turn = Math.atan2(Math.sin(way - this.facing), Math.cos(way - this.facing));
       this.facing += turn * Math.min(1, dt * 12);
     }
+    if (this.travel === 'sail' || this.inside) this.stood = -Infinity;
+    else this.stood = this.floor + this.up;
     this.inside?.update(this.east, this.north, dt);
     if (this.inside) this.step = 0.01;
-    else this.step += (this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.1) - this.step) * Math.min(1, dt * 14);
+    else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.1) - this.step) * Math.min(1, dt * 14);
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
     const rider = this.body.children[0];
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
-    const slope = Math.atan((this.world.ground(this.east + de, this.north + dn) - this.world.ground(this.east - de, this.north - dn)) / 1.2);
+    const rise = (k: number) => (this.travel === 'fly' ? this.world.ground(this.east + de * k, this.north + dn * k) : this.world.under(this.east + de * k, this.north + dn * k, this.stood));
+    const slope = Math.atan((rise(1) - rise(-1)) / 1.2);
     this.body.position.set(this.east, this.floor + this.up + (this.travel === 'fly' || this.travel === 'sail' ? 0 : this.step), -this.north);
     if (!this.model) this.roll = 0;
     let [rock, nose] = [this.roll, this.model ? slope : lean];
