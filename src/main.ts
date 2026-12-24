@@ -409,11 +409,12 @@ async function start() {
     // While you're walking about, the work fits in between frames.
     const rest = breather(city ? 9 : 40);
     const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far);
-    if (city) {
-      const [e, n] = at?.() ?? [0, 0];
+    {
+      // Shaders are made ready before the first look, which would otherwise stop everything for half a second.
+      const [e, n] = at?.() ?? (city ? [0, 0] : to.spawn);
       const time = shownTime();
       world.chosen = chosen;
-      await world.warm(rest, renderer, !!glow && fancy, time, localMinutes(to, time) / 60, weather, new THREE.Vector3(e, world.ground(e, n) + 1.6, -n));
+      await world.warm(rest, renderer, (city ? !!glow : !phone) && fancy, time, localMinutes(to, time) / 60, weather, new THREE.Vector3(e, world.ground(e, n) + 1.6, -n));
     }
     // Its triangles are on the graphics card now, and coming back builds them afresh.
     readied.delete(to.id);
@@ -541,7 +542,7 @@ async function start() {
     if (!b) return;
     $('card-name').textContent = b.name ?? b.landmark?.name ?? 'Unnamed building';
     $('card-text').textContent = b.estimated
-      ? 'Nobody has recorded how tall this is, so its height here is a guess.'
+      ? `Nobody has recorded how tall this is, so its height here is a guess. ${recordOf(b)}`
       : `${Math.round(b.height)} metres tall. ${recordOf(b)}`;
     $('card-story').textContent = storyOf(b.name);
     $<HTMLAnchorElement>('card-link').href = `https://www.openstreetmap.org/${b.id.split('#')[0]}`;

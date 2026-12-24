@@ -102,14 +102,16 @@ export class Trim implements Layer {
   /** What's fixed to each building. */
   private fixed = new Map<number, Spot[]>();
 
-  constructor(f: Features, site: Site, taken: Point[], few: boolean) {
+  /** Fixes it all in place, stopping for breath as it goes. */
+  *fill(f: Features, site: Site, taken: Point[], few: boolean): Generator<void> {
     const escapes = new Map<number, Spot[]>();
     const [plain, gabled, tiled, garages, steps]: Spot[][] = [[], [], [], [], []];
     const busy = new Set(taken.flatMap(([e, n]) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => `${Math.round(e / 3) + x},${Math.round(n / 3) + y}`))));
-    f.buildings.forEach((b, i) => {
-      if (b.base > 0 || b.height < 5 || b.height > 32 || b.spire) return;
+    for (const [i, b] of f.buildings.entries()) {
+      if (i % 2500 === 2499) yield;
+      if (b.base > 0 || b.height < 5 || b.height > 32 || b.spire) continue;
       const { key, era, home, low, facade, shops, bays } = look(b, i);
-      if (facade !== 'windows') return;
+      if (facade !== 'windows') continue;
       const ring = signedArea(b.rings[0]) > 0 ? b.rings[0] : [...b.rings[0]].reverse();
       const base = b.ground ?? site.ground(...b.rings[0][0]);
       const bottom = Math.min(base, ...ring.map((p) => site.ground(...p))) - 0.3;
@@ -155,7 +157,8 @@ export class Trim implements Layer {
           list.push(spot(len * (len > 16 ? 0.3 : 0.5), bottom, [1, (top - bottom) / floors / FLOOR, 1]));
         }
       });
-    });
+    }
+    yield;
     const m = moverMaterial(site.night, '#ffffff', { value: 0 });
     const door = moverMaterial(site.night);
     const add = (spots: Spot[], geometry: THREE.BufferGeometry, material: THREE.Material, range: number, max: number) => {

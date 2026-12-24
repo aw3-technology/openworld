@@ -206,7 +206,8 @@ export class PlaceScene {
       this.shops = details.shops;
       this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
       yield;
-      this.trim = new Trim(f, site, details.shops.map((s) => s.at), few);
+      this.trim = new Trim();
+      yield* this.trim.fill(f, site, details.shops.map((s) => s.at), few);
       yield;
       this.add(this.folk, this.transit, this.parked, new Props(details.props, site), this.trim);
       yield;

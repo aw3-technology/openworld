@@ -60,15 +60,30 @@ function wrap(blobs: Blob[], cell: number, melt: number, flat: number, swing: nu
   const at = (i: number, c: number) => low[c] - pad + i * cell;
   const id = (i: number, j: number, k: number) => (k * n[1] + j) * n[0] + i;
   const value = new Float32Array(n[0] * n[1] * n[2]);
-  for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) value[id(i, j, k)] = field(at(i, 0), at(j, 1), at(k, 2));
+  // The field can only change so fast, so one look at the middle of a block says whether the surface could come near it.
+  const BLOCK = 5;
+  const steep = Math.max(...blobs.map((o) => 1 + Math.abs(o.ra - o.rb) / (Math.hypot(o.b[0] - o.a[0], o.b[1] - o.a[1], o.b[2] - o.a[2]) || Infinity)));
+  const clear = steep * cell * (((BLOCK - 1) / 2) * Math.sqrt(3) + 1.01);
+  for (let k0 = 0; k0 < n[2]; k0 += BLOCK) {
+    for (let j0 = 0; j0 < n[1]; j0 += BLOCK) {
+      for (let i0 = 0; i0 < n[0]; i0 += BLOCK) {
+        const mid = field(at(i0 + (BLOCK - 1) / 2, 0), at(j0 + (BLOCK - 1) / 2, 1), at(k0 + (BLOCK - 1) / 2, 2));
+        const far = Math.abs(mid) > clear;
+        for (let k = k0; k < Math.min(n[2], k0 + BLOCK); k++) for (let j = j0; j < Math.min(n[1], j0 + BLOCK); j++) for (let i = i0; i < Math.min(n[0], i0 + BLOCK); i++) value[id(i, j, k)] = far ? mid : field(at(i, 0), at(j, 1), at(k, 2));
+      }
+    }
+  }
 
   const vertex = new Int32Array(value.length).fill(-1);
   const points: V[] = [];
+  const v = new Array<number>(8);
   const EDGES = [[0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3], [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7]];
   for (let k = 0; k < n[2] - 1; k++) {
     for (let j = 0; j < n[1] - 1; j++) {
       for (let i = 0; i < n[0] - 1; i++) {
-        const v = [0, 1, 2, 3, 4, 5, 6, 7].map((q) => value[id(i + (q & 1), j + ((q >> 1) & 1), k + (q >> 2))]);
+        let below = 0;
+        for (let q = 0; q < 8; q++) if ((v[q] = value[id(i + (q & 1), j + ((q >> 1) & 1), k + (q >> 2))]) < 0) below++;
+        if (!below || below === 8) continue;
         const sum: V = [0, 0, 0];
         let count = 0;
         for (const [p, q] of EDGES) {
