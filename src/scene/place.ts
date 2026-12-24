@@ -373,7 +373,7 @@ export class PlaceScene {
     const ring = solid.building.rings[0];
     const parts = this.solids.list.filter((s) => s === solid || (s.box[0] < solid.box[2] && s.box[2] > solid.box[0] && s.box[1] < solid.box[3] && s.box[3] > solid.box[1] && ((!!s.building.name && s.building.name === solid.building.name) || contains(ring, ...middle(s.building.rings[0])) || contains(s.building.rings[0], ...middle(ring)))) || (!!s.building.name && s.building.name === solid.building.name && Math.hypot(s.box[0] - solid.box[0], s.box[1] - solid.box[1]) < 90));
     const plan = HALLS.find((h) => h.ids.includes(solid.building.id));
-    const inside = plan ? new Hall(plan, solid.building, from, this.under(plan)) : new Interior(solid, parts, from, this.floor(...from), shop);
+    const inside = plan ? new Hall(plan, solid.building, from, this.beneath(plan)) : new Interior(solid, parts, from, this.floor(...from), shop);
     const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
     this.hide(gone, this.hidden);
     this.trim?.open(gone);
@@ -382,7 +382,7 @@ export class PlaceScene {
     return inside;
   }
   /** The highest ground a building stands on, so the street never shows through its floor. */
-  private under(plan: HallPlan): number {
+  private beneath(plan: HallPlan): number {
     const walk = new HallWalk(plan);
     const [w, h] = plan.half;
     let top = -Infinity;
