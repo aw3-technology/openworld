@@ -43,15 +43,27 @@ export function contains(ring: Ring, x: number, y: number): boolean {
 
 /** Answers whether points are inside any of some rings. Quick to ask many times over. */
 export class Inside {
-  private rings: Ring[];
   /** Rings with an edge in each square. Anywhere else, one answer does for the whole square. */
   private edges = new Map<number, Ring[]>();
   private whole = new Map<number, boolean>();
+  /** For each ring, the edges that pass through each row, as x, y, x, y. Only those can tell inside from outside. */
+  private rows: Map<number, number[]>[];
   private size: number;
 
   constructor(rings: Ring[], size = 24) {
-    this.rings = rings;
     this.size = size;
+    this.rows = rings.map((ring) => {
+      const rows = new Map<number, number[]>();
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [a, b] = [ring[i], ring[j]];
+        for (let row = Math.floor(Math.min(a[1], b[1]) / size); row <= Math.floor(Math.max(a[1], b[1]) / size); row++) {
+          const list = rows.get(row);
+          if (list) list.push(a[0], a[1], b[0], b[1]);
+          else rows.set(row, [a[0], a[1], b[0], b[1]]);
+        }
+      }
+      return rows;
+    });
     for (const ring of rings) {
       ring.forEach((a, i) => {
         const b = ring[(i + 1) % ring.length];
@@ -72,11 +84,24 @@ export class Inside {
   private key(x: number, y: number) {
     return (x + 4096) * 8192 + y + 4096;
   }
+  private inside(x: number, y: number): boolean {
+    const row = Math.floor(y / this.size);
+    for (const rows of this.rows) {
+      const e = rows.get(row);
+      if (!e) continue;
+      let inside = false;
+      for (let i = 0; i < e.length; i += 4) {
+        if (e[i + 1] > y !== e[i + 3] > y && x < ((e[i + 2] - e[i]) * (y - e[i + 1])) / (e[i + 3] - e[i + 1]) + e[i]) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return false;
+  }
   has(x: number, y: number): boolean {
     const key = this.key(Math.floor(x / this.size), Math.floor(y / this.size));
-    if (this.edges.has(key)) return this.rings.some((r) => contains(r, x, y));
+    if (this.edges.has(key)) return this.inside(x, y);
     let all = this.whole.get(key);
-    if (all === undefined) this.whole.set(key, (all = this.rings.some((r) => contains(r, x, y))));
+    if (all === undefined) this.whole.set(key, (all = this.inside(x, y)));
     return all;
   }
 }

@@ -13,7 +13,7 @@ import { colorOf, FACADES, FLOOR, look } from './look.ts';
 import { Solids } from './solids.ts';
 
 /** A geometry's arrays, small enough to hand between threads. */
-export type Shape = Record<string, { array: Float32Array | Int8Array | Uint8Array; size: number; normalized: boolean }>;
+export type Shape = Record<string, { array: Float32Array | Int8Array | Uint8Array | Uint32Array; size: number; normalized: boolean }>;
 export interface City {
   ground: Shape[];
   edges: Shape;
@@ -261,9 +261,42 @@ function ribbon(points: Point[], width: number, y: number): THREE.BufferGeometry
   return g;
 }
 
+/** Numbers for corners that have been seen before. A plain Map does the same, but takes several times as long. */
+class Known {
+  private size = 1 << 12;
+  private used = 0;
+  /** Three numbers each: the two halves of the key, then the answer plus one. */
+  private slots = new Int32Array(this.size * 3);
+  /** The corner's number, or -1 if it's new, in which case it becomes `fresh`. */
+  find(a: number, b: number, fresh: number): number {
+    if (this.used * 2 > this.size) this.grow();
+    const i = this.slot(a | 0, b | 0);
+    if (this.slots[i + 2]) return this.slots[i + 2] - 1;
+    this.slots[i] = a;
+    this.slots[i + 1] = b;
+    this.slots[i + 2] = fresh + 1;
+    this.used++;
+    return -1;
+  }
+  private slot(a: number, b: number): number {
+    let h = Math.imul(a ^ Math.imul(b, 0x9e3779b1), 0x85ebca6b);
+    h = (h ^ (h >>> 15)) & (this.size - 1);
+    while (this.slots[h * 3 + 2] && (this.slots[h * 3] !== a || this.slots[h * 3 + 1] !== b)) h = (h + 1) & (this.size - 1);
+    return h * 3;
+  }
+  private grow() {
+    const old = this.slots;
+    this.size *= 2;
+    this.slots = new Int32Array(this.size * 3);
+    for (let i = 0; i < old.length; i += 3) if (old[i + 2]) this.slots.set(old.subarray(i, i + 3), this.slot(old[i], old[i + 1]));
+  }
+}
+
 /** Collects ground triangles by chunk, laying each one over the hills. */
 class Drape {
-  private chunks = new Map<number, { pos: number[]; nor: number[]; col: number[]; kind: number[] }>();
+  private chunks = new Map<number, { pos: number[]; nor: number[]; col: number[]; kind: number[]; index: number[]; known: Known; west: number; south: number }>();
+  /** Each colour and pattern in use, by number. */
+  private paints = new Map<string, number>();
   private terrain: Terrain;
   /** Rise per metre going east and north, at every point of the grid. */
   private slopes: Float32Array;
@@ -283,6 +316,9 @@ class Drape {
     if (!g) return;
     const { step, size } = this.terrain;
     const c = new THREE.Color(color);
+    const name = `${color} ${kind}`;
+    const coat = this.paints.get(name) ?? this.paints.size;
+    this.paints.set(name, coat);
     const p = g.getAttribute('position').array;
     const index = g.index?.array;
     const half = (size - 1) / 2;
@@ -290,14 +326,26 @@ class Drape {
     // How the piece rises going east and north. Most are level.
     let [rise, over, e0, n0] = [0, 0, 0, 0];
     const emit = (a: Point, b: Point, d: Point) => {
-      const key = Math.floor(a[0] / CHUNK) * 1000 + Math.floor(a[1] / CHUNK);
+      const [ce, cn] = [Math.floor(a[0] / CHUNK), Math.floor(a[1] / CHUNK)];
+      const key = ce * 1000 + cn;
       let to = this.chunks.get(key);
-      if (!to) this.chunks.set(key, (to = { pos: [], nor: [], col: [], kind: [] }));
+      if (!to) this.chunks.set(key, (to = { pos: [], nor: [], col: [], kind: [], index: [], known: new Known(), west: ce * CHUNK - 60, south: cn * CHUNK - 60 }));
       for (const [e, n] of [a, b, d]) {
+        const up = y + (e - e0) * rise + (n - n0) * over;
+        // Triangles that meet share their corners. A corner is known by its paint, its height and where it is to the centimetre.
+        const [x, z] = [Math.round((e - to.west) * 100), Math.round((n - to.south) * 100)];
+        const share = x >= 0 && z >= 0 && x < 65536 && z < 65536 && up > -1 && up < 1;
+        const next = to.kind.length;
+        const seen = share ? to.known.find(x * 65536 + z, Math.round((up + 1) * 1000) * 256 + coat, next) : -1;
+        if (seen >= 0) {
+          to.index.push(seen);
+          continue;
+        }
+        to.index.push(next);
         const k = 2 * (Math.round(n / step + half) * size + Math.round(e / step + half));
         const [de, dn] = [this.slopes[k] ?? 0, this.slopes[k + 1] ?? 0];
         const len = Math.sqrt(de * de + dn * dn + 1);
-        to.pos.push(e, y + (e - e0) * rise + (n - n0) * over + groundAt(this.terrain, e, n), -n);
+        to.pos.push(e, up + groundAt(this.terrain, e, n), -n);
         to.nor.push(-de / len, 1 / len, dn / len);
         to.col.push(c.r, c.g, c.b);
         to.kind.push(kind);
@@ -336,7 +384,7 @@ class Drape {
       for (const [name, data, n] of [['position', c.pos, 3], ['normal', c.nor, 3], ['color', c.col, 3], ['kind', c.kind, 1]] as const) {
         g.setAttribute(name, new THREE.Float32BufferAttribute(data, n));
       }
-      return pack(g);
+      return { ...pack(g), index: { array: Uint32Array.from(c.index), size: 1, normalized: false } };
     });
   }
 }
@@ -465,13 +513,18 @@ export function streetFinder(f: Features): (p: Point, slack: number, except?: st
       }
     }
   }
-  return (p, slack, except) =>
-    near.get(square(spot(p[0]), spot(p[1])))?.some(({ a, b, half, name }) => {
-      if (except && name === except) return false;
-      const d = [b[0] - a[0], b[1] - a[1]];
-      const t = THREE.MathUtils.clamp(((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2 || 1), 0, 1);
-      return Math.hypot(a[0] + d[0] * t - p[0], a[1] + d[1] * t - p[1]) < half + slack;
-    }) ?? false;
+  return (p, slack, except) => {
+    const list = near.get(square(spot(p[0]), spot(p[1])));
+    if (!list) return false;
+    for (const { a, b, half, name } of list) {
+      if (except && name === except) continue;
+      const [dx, dy, px, py] = [b[0] - a[0], b[1] - a[1], p[0] - a[0], p[1] - a[1]];
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      const [x, y, far] = [dx * t - px, dy * t - py, half + slack];
+      if (far > 0 && x * x + y * y < far * far) return true;
+    }
+    return false;
+  };
 }
 type OnStreet = ReturnType<typeof streetFinder>;
 
@@ -481,8 +534,8 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
   // Tracks run through the open, so nothing is raised over them.
   const rails = streetFinder({ ...f, roads: f.roads.filter((r) => r.kind === 'rail').map((r) => ({ ...r, kind: 'service', width: 2.6 })) });
   // Where two streets run close together, only the first gets the strip between them.
-  const taken = new Map<string, number>();
-  const cell = (p: Point) => `${Math.floor(p[0] / 1.5)},${Math.floor(p[1] / 1.5)}`;
+  const taken = new Map<number, number>();
+  const cell = (p: Point) => square(p[0] / 1.5, p[1] / 1.5);
   let id = 0;
   const dry = (p: Point) => land.has(...p);
   for (const r of f.roads) {
@@ -504,7 +557,10 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
           const middle = cell(on(at, kerb + 1.6));
           const clear = k < steps && !onStreet(on(at, kerb + 0.15), 0.05) && !onStreet(on(at, kerb + 1.6), 0) && dry(on(at, kerb + 1))
             && [0.2, 1.6, 3].every((off) => !rails(on(at, kerb + off), 0)) && (taken.get(middle) ?? id) === id;
-          if (clear) for (const off of [0.4, 1.6, 2.8]) taken.set(cell(on(at, kerb + off)), taken.get(cell(on(at, kerb + off))) ?? id);
+          if (clear) for (const off of [0.4, 1.6, 2.8]) {
+            const spot = cell(on(at, kerb + off));
+            if (!taken.has(spot)) taken.set(spot, id);
+          }
           if (clear && from < 0) from = k;
           if (!clear && from >= 0) {
             // Overlap the next stretch a little so bends don't gape.
