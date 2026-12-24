@@ -72,7 +72,7 @@ const LAYOUT: Record<RoomKind, { items: [string, number][]; across: number; alon
   gallery: { items: [['art', 4], ['plant', 1]], across: 4.5, along: 4.5, floor: 'stone', people: ['guest', 'diner'], share: 0.25 },
 };
 
-function floorTexture(kind: string): THREE.CanvasTexture {
+export function floorTexture(kind: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
@@ -100,7 +100,7 @@ function floorTexture(kind: string): THREE.CanvasTexture {
 }
 const floors = new Map<string, THREE.Material>();
 /** Rooms have lamps, so they never go as dark as the street. */
-function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42): T {
+export function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42): T {
   const before = m.onBeforeCompile;
   const key = m.customProgramCacheKey?.() ?? '';
   m.customProgramCacheKey = () => `${key}-lit${own}`;
@@ -112,7 +112,7 @@ function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42): T {
 }
 const floorOf = (kind: string) => floors.get(kind) ?? floors.set(kind, lit(new THREE.MeshStandardMaterial({ map: floorTexture(kind), roughness: kind === 'carpet' ? 0.98 : 0.38, side: THREE.DoubleSide }))).get(kind)!;
 let kit: { wall: THREE.Material; things: THREE.Material; glass: THREE.Material; ceiling: THREE.Material; lamp: THREE.Material } | null = null;
-const materials = () => (kit ??= {
+export const materials = () => (kit ??= {
   wall: lit(new THREE.MeshStandardMaterial({ color: '#efece5', roughness: 0.9, side: THREE.DoubleSide })),
   things: lit(moverMaterial({ value: 0.35 }), 0.36),
   glass: new THREE.MeshStandardMaterial({ color: '#cfe0e6', roughness: 0.05, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide }),
@@ -277,6 +277,9 @@ export class Interior {
     if (this.building.use === 'office') return 'office';
     if (this.building.use === 'home' || this.building.use === 'flats') return 'home';
     return facade === 'glass' || facade === 'bands' || height > 45 ? 'office' : 'home';
+  }
+  floorName(k: number) {
+    return k ? String(k + 1) : 'Lobby';
   }
   get storey() {
     return THREE.MathUtils.clamp(Math.round((this.height - this.base) / this.storeyHeight), 0, this.storeys - 1);
@@ -647,4 +650,4 @@ export class Interior {
   }
 }
 const bodies = new Map<string, THREE.BufferGeometry>();
-const body = (role: string) => bodies.get(role) ?? bodies.set(role, figureGeometry(ROLES[role].figure, 0.026)).get(role)!;
+export const body = (role: string) => bodies.get(role) ?? bodies.set(role, figureGeometry(ROLES[role].figure, 0.026)).get(role)!;

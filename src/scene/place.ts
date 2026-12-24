@@ -23,6 +23,8 @@ import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { merge, moverMaterial, paint } from './shapes.ts';
 import { Folk } from '../modules/folk.ts';
+import { FERRY } from '../modules/ferry.ts';
+import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
 import { Interior } from './interior.ts';
 import { Heavens } from './heavens.ts';
 import { Solids, type Solid } from './solids.ts';
@@ -60,6 +62,13 @@ const MAX_WALKERS = 150;
 /** People nearer than this are drawn in full detail. */
 const CLOSE = 32;
 
+/** Buildings laid out by hand. Add one here and people can walk into it. */
+const HALLS: HallPlan[] = [FERRY];
+/** How far the nearest way in is. */
+const nearDoor = (plan: HallPlan, east: number, north: number) => {
+  const walk = new HallWalk(plan);
+  return Math.min(...plan.doors.map((d) => { const [e, n] = walk.world(d.at); return Math.hypot(e - east, n - north); }));
+};
 const middle = (r: [number, number][]): [number, number] => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 function unpack(shape: Shape): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -297,6 +306,9 @@ export class PlaceScene {
         const building = this.solids.solidAt(e, n, up);
         const solid = building && this.solids.list.find((s) => s.building === building);
         if (!solid || solid.top - solid.bottom < 2.8) continue;
+        // Buildings laid out by hand have real doors, so you need to be at one.
+        const plan = HALLS.find((h) => h.ids.includes(solid.building.id));
+        if (plan) return nearDoor(plan, east, north) < 9 ? { solid, shop: null } : null;
         const shop = this.shops.map((s) => ({ s, d: Math.hypot(s.at[0] - east, s.at[1] - north) })).filter((x) => x.d < Math.max(3.4, x.s.width / 2 + 1.5)).sort((a, b) => a.d - b.d)[0]?.s ?? null;
         return { solid, shop };
       }
@@ -321,10 +333,11 @@ export class PlaceScene {
   }
   private hidden: { mesh: THREE.Mesh; from: number; was: Float32Array }[] = [];
   /** Takes the outside of a building away and puts its inside there. */
-  enter({ solid, shop }: { solid: Solid; shop: Shop | null }, from: [number, number]): Interior {
+  enter({ solid, shop }: { solid: Solid; shop: Shop | null }, from: [number, number]): Indoors {
     const ring = solid.building.rings[0];
     const parts = this.solids.list.filter((s) => s === solid || (s.box[0] < solid.box[2] && s.box[2] > solid.box[0] && s.box[1] < solid.box[3] && s.box[3] > solid.box[1] && ((!!s.building.name && s.building.name === solid.building.name) || contains(ring, ...middle(s.building.rings[0])) || contains(s.building.rings[0], ...middle(ring)))) || (!!s.building.name && s.building.name === solid.building.name && Math.hypot(s.box[0] - solid.box[0], s.box[1] - solid.box[1]) < 90));
-    const inside = new Interior(solid, parts, from, this.floor(...from), shop);
+    const plan = HALLS.find((h) => h.ids.includes(solid.building.id));
+    const inside = plan ? new Hall(plan, solid.building, from, this.under(plan)) : new Interior(solid, parts, from, this.floor(...from), shop);
     const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
     this.hide(gone, this.hidden);
     this.trim?.open(gone);
@@ -332,7 +345,15 @@ export class PlaceScene {
     this.scene.add(inside.object);
     return inside;
   }
-  leave(inside: Interior) {
+  /** The highest ground a building stands on, so the street never shows through its floor. */
+  private under(plan: HallPlan): number {
+    const walk = new HallWalk(plan);
+    const [w, h] = plan.half;
+    let top = -Infinity;
+    for (let x = -w; x <= w; x += w / 24) for (let z = -h; z <= h; z += h / 8) top = Math.max(top, this.floor(...walk.world([x, z])));
+    return top;
+  }
+  leave(inside: Indoors) {
     inside.dispose();
     for (const { mesh, from, was } of this.hidden) {
       const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
