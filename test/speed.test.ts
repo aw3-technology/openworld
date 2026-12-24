@@ -3,6 +3,7 @@ import { brotliCompressSync, constants } from 'node:zlib';
 import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
+import { compact } from '../src/scene/build.ts';
 import { CAR_KINDS, carGeometry, farCar } from '../src/modules/vehicles.ts';
 
 /** There can be hundreds of these on screen, so a few extra triangles each add up fast. */
@@ -30,3 +31,13 @@ test('no district is too much to download', () => {
     expect(size / 1e6, `${id}, in megabytes`).toBeLessThan(3);
   }
 }, 120_000);
+
+test('sharing corners changes nothing you can see', () => {
+  // Two halves of a wall, then a corner that only looks the same.
+  const position = Float32Array.from([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0]);
+  const kind = Uint8Array.from([1, 1, 1, 1, 1, 1, 2]);
+  const s = compact({ position: { array: position.slice(), size: 3, normalized: false }, kind: { array: kind.slice(), size: 1, normalized: false } });
+  expect(s.position.array.length / 3).toBe(5);
+  const back = [...s.index.array].flatMap((i) => [...s.position.array.slice(i * 3, i * 3 + 3), s.kind.array[i]]);
+  expect(back).toEqual([...kind].flatMap((k, i) => [...position.slice(i * 3, i * 3 + 3), k]));
+});

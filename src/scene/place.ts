@@ -1,7 +1,7 @@
 import * as THREE from 'three';
+import { contains, Inside, square, toLocal } from '../geo/geometry.ts';
 import { BARE, COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { Masts } from '../modules/masts.ts';
-import { contains, Inside, toLocal } from '../geo/geometry.ts';
 import { slopeAt } from '../geo/terrain.ts';
 import type { Bridge, Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { farFigure, type Figure, FIGURES, figureGeometry } from '../modules/figures.ts';
@@ -82,7 +82,11 @@ const nearDoor = (plan: HallPlan, east: number, north: number) => {
 const middle = (r: [number, number][]): [number, number] => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 function unpack(shape: Shape): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
-  for (const [name, a] of Object.entries(shape)) g.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized));
+  for (const [name, a] of Object.entries(shape)) {
+    const list = new THREE.BufferAttribute(a.array, a.size, a.normalized);
+    if (name === 'index') g.setIndex(list);
+    else g.setAttribute(name, list);
+  }
   return g;
 }
 
@@ -135,8 +139,8 @@ export class PlaceScene {
   /** Traffic keeps out of this circle, so it never drives through you. */
   yieldTo: { east: number; north: number; reach: number } | null = null;
   private layers: Layer[] = [];
-  private pavements = new Map<string, number[]>();
-  private corners = new Map<string, number[]>();
+  private pavements = new Map<number, number[]>();
+  private corners = new Map<number, number[]>();
   private slopes!: Slopes;
   private people!: THREE.InstancedMesh[];
   /** Lines of traffic, lines of people, and how each one says who's on it. */
@@ -293,7 +297,7 @@ export class PlaceScene {
   pavement(east: number, north: number): boolean {
     const q = this.city.pavements;
     return (
-      this.pavements.get(`${Math.floor(east / 12)},${Math.floor(north / 12)}`)?.some((i) => {
+      this.pavements.get(square(east / 12, north / 12))?.some((i) => {
         const [ax, ay, bx, by, nx, ny] = [q[i], q[i + 1], q[i + 2], q[i + 3], q[i + 4], q[i + 5]];
         const back = (east - ax) * nx + (north - ay) * ny;
         if (back < 0 || back > 3.2) return false;
@@ -305,7 +309,7 @@ export class PlaceScene {
   /** Whether a spot is on the pavement inside a rounded corner. */
   private rounded(east: number, north: number): boolean {
     const q = this.city.corners;
-    return this.corners.get(`${Math.floor(east / 12)},${Math.floor(north / 12)}`)?.some((i) => {
+    return this.corners.get(square(east / 12, north / 12))?.some((i) => {
       const [de, dn] = [east - q[i + 4], north - q[i + 5]];
       if (de * de + dn * dn > q[i + 6] ** 2) return false;
       // Between the two ends of the arc, seen from its middle.
@@ -322,15 +326,15 @@ export class PlaceScene {
     const [c, r] = [this.city.corners, this.city.ramps];
     this.slopes = new Slopes(Array.from({ length: r.length / 4 }, (_, i) => ({ at: [r[i * 4], r[i * 4 + 1]], n: [r[i * 4 + 2], r[i * 4 + 3]] })));
     for (let i = 0; i < c.length; i += 7) {
-      for (const key of new Set([-3, 0, 3].flatMap((x) => [-3, 0, 3].map((y) => `${Math.floor((c[i + 4] + x) / 12)},${Math.floor((c[i + 5] + y) / 12)}`)))) this.corners.set(key, [...(this.corners.get(key) ?? []), i]);
+      for (const key of new Set([-3, 0, 3].flatMap((x) => [-3, 0, 3].map((y) => square((c[i + 4] + x) / 12, (c[i + 5] + y) / 12))))) this.corners.set(key, [...(this.corners.get(key) ?? []), i]);
     }
     const q = this.city.pavements;
     for (let i = 0; i < q.length; i += 6) {
       const [ax, ay, bx, by, nx, ny] = q.subarray(i, i + 6);
       const steps = Math.ceil(Math.hypot(bx - ax, by - ay) / 6) || 1;
-      const seen = new Set<string>();
+      const seen = new Set<number>();
       for (let k = 0; k <= steps; k++) {
-        for (const off of [0, 1.6, 3.2]) seen.add(`${Math.floor((ax + ((bx - ax) * k) / steps + nx * off) / 12)},${Math.floor((ay + ((by - ay) * k) / steps + ny * off) / 12)}`);
+        for (const off of [0, 1.6, 3.2]) seen.add(square((ax + ((bx - ax) * k) / steps + nx * off) / 12, (ay + ((by - ay) * k) / steps + ny * off) / 12));
       }
       for (const key of seen) {
         const list = this.pavements.get(key);

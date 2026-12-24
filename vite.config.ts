@@ -34,6 +34,10 @@ export default defineConfig({
   server: { watch: { ignored: ['**/.worktrees/**', '**/downloads/**'] } },
   build: {
     chunkSizeWarningLimit: 800,
-    rollupOptions: { input: ['index.html', ...PAGES.map((p) => `${p}.html`)] },
+    rollupOptions: {
+      input: ['index.html', ...PAGES.map((p) => `${p}.html`)],
+      // three.js rarely changes, so it's kept apart. Coming back after an update, people already have it.
+      output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/](three|n8ao)[\\/]/ }] } },
+    },
   },
 });
