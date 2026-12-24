@@ -89,7 +89,7 @@ function fronds(count: number, at: number, long: number, wide: number, arch: num
 }
 
 /** Every form stands ten metres tall, and each tree scales it. `fine` is 1 up close. */
-function shape(form: TreeForm, fine: number): THREE.BufferGeometry {
+export function shape(form: TreeForm, fine: number): THREE.BufferGeometry {
   const n = (cards: number) => Math.max(10, Math.round(cards * fine));
   const big = fine < 1 ? 1.9 : 1;
   const sides = fine < 1 ? 5 : 9;
@@ -121,6 +121,11 @@ export function leafColour(kind: number, month: number): { color: string; bare: 
   return { color: s.leaf, bare: false };
 }
 
+let leafMaterial: THREE.MeshStandardMaterial | null = null;
+const foliage = () => sway(new THREE.MeshStandardMaterial({ map: leaves(), alphaTest: 0.32, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.7 }), 0.075);
+/** The leaves every tree shares. */
+export const leafy = () => (leafMaterial ??= foliage());
+
 /** Every tree in a place, each in the shape and colour of its kind. */
 export class Trees implements Layer {
   object = new THREE.Group();
@@ -149,7 +154,7 @@ export class Trees implements Layer {
     others.forEach(([e, n], i) => {
       if (!taken.has(`${Math.round(e / 5)},${Math.round(n / 5)}`)) grow(e, n, usual[Math.floor(hash(i * 1.7) * usual.length)], 0, i + 5e4);
     });
-    const material = sway(new THREE.MeshStandardMaterial({ map: leaves(), alphaTest: 0.32, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.7 }), 0.075);
+    const material = leafy();
     const [near, far] = few ? [38, 420] : [85, 1250];
     for (const [form, spots] of lists) {
       this.pools.push(

@@ -193,6 +193,15 @@ summary { cursor: pointer; font-weight: 600; margin-top: 0.9rem; }
 .maker ol { list-style: none; padding: 0; margin-top: 0.9rem; }
 .maker li { background: #dcebf9; border-radius: 0.8rem; padding: 0.2rem 0.9rem 0.8rem; margin-top: 0.6rem; }
 .maker input:not([type='checkbox']), #search { width: 100%; font: inherit; color: var(--ink); background: #fff; border: 2px solid #b4d0ec; border-radius: 0.6rem; padding: 0.35rem 0.6rem; }
+.maker textarea, .maker > label select { width: 100%; }
+.maker input[type='range'] { padding: 0; border: 0; background: none; }
+.wrong { color: #a3281a; font-weight: 600; }
+.wrong:empty { display: none; }
+dialog#phone form { display: grid; gap: 0.7rem; margin-top: 0.7rem; }
+dialog#phone form label { margin-top: 0; }
+dialog#phone form .button { justify-self: start; }
+.chat { max-height: 15rem; overflow-y: auto; }
+dialog#phone > #phone-screen > .link { display: block; text-align: left; margin-top: 1rem; }
 .maker li select { background: #fff; border: 2px solid #b4d0ec; border-radius: 0.6rem; padding: 0.35rem 0.4rem; margin: 0; }
 .maker label { font-size: 0.92rem; }
 .maker .check { display: flex; align-items: center; gap: 0.5rem; }
@@ -231,7 +240,8 @@ dialog p { margin-top: 0.4rem; color: var(--soft); }
 @media (max-width: 45rem) {
   #visit > .panel:first-child { width: min(17rem, calc(100vw - 2 * var(--gutter))); padding: 0.8rem 1rem; }
   .mission, .maker { left: var(--gutter); right: var(--gutter); top: auto; bottom: 11.5rem; transform: none; width: auto; max-height: 45svh; }
-  .board { bottom: 6rem; width: max-content; }
+  .board { bottom: 11.3rem; width: max-content; }
+  .hint { bottom: 14.8rem; }
   #share-spot { bottom: auto; top: 4.4rem; right: auto; left: 1rem; padding: 0.4rem 0.9rem; }
   #atlas:has(#results li) #share-spot { display: none; }
 }
@@ -284,3 +294,10 @@ dialog#phone select, dialog#phone input[type='search'], dialog#phone input[type=
 .manual pre { background: #14223a; color: #e9f2fb; border-radius: 0.3rem 1.1rem 1.1rem 1.1rem; padding: 1.1rem 1.25rem; overflow-x: auto; font-size: 0.9rem; line-height: 1.55; margin: 1.2rem 0; }
 .manual :not(pre) > code { background: #dcebf9; border-radius: 0.35rem; padding: 0.08em 0.35em; font-size: 0.9em; }
 @media (max-width: 52rem) { .manual { grid-template-columns: minmax(0, 1fr); } .manual > nav { position: static; max-height: none; grid-template-columns: 1fr 1fr; } .manual > nav h2 { grid-column: 1 / -1; } .manual table { display: block; overflow-x: auto; } }
+
+/* Building keeps the view clear */
+body[data-building] .minimap { display: none; }
+@media (max-width: 52rem) {
+  body[data-building] #visit > .panel:not(#builder) { display: none; }
+  #builder { top: 4.6rem; bottom: auto; left: var(--gutter); right: var(--gutter); width: auto; max-height: 34svh; overflow-y: auto; }
+}

@@ -12,6 +12,7 @@ import { Blaze } from '../modules/blaze.ts';
 import { $, button, el, store } from './dom.ts';
 import { Chart, drawMarks, gazetteer, Minimap, search, sights, type Found } from './map.ts';
 import { phone as makePhone } from './phone.ts';
+import { together } from './together.ts';
 
 const GROUPS: [Model['group'], string][] = [['board', 'Boards'], ['bike', 'Bikes'], ['motorcycle', 'Motorcycles'], ['car', 'Cars'], ['service', 'On duty'], ['boat', 'Boats'], ['air', 'Aircraft']];
 const WAY: Record<Way, string> = { walk: 'on foot', bike: 'by bike', drive: 'driving', sail: 'by boat', fly: 'flying', ride: 'by transit' };
@@ -199,11 +200,48 @@ export function play({ world, walker, place, features, details, phone, hint, go,
     $('mine').replaceChildren(
       ...(mine.length ? mine : []).map((m, i) =>
         el('li', {}, el('h3', { textContent: m.title }), el('p', { textContent: `${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}` }),
-          el('div', { className: 'row' }, button('Play', () => begin(m), 'button'), button('Edit', () => (dialog.close(), edit(m, i)), 'link'), button('Copy link', () => (dialog.close(), void share(m)), 'link'),
+          el('div', { className: 'row' }, button('Play', () => begin(m), 'button'), button('Edit', () => (dialog.close(), edit(m, i)), 'link'), button('Copy link', () => (dialog.close(), void share(m)), 'link'), button('Share with everyone', () => (dialog.close(), publish(m)), 'link'),
             button('Delete', () => { mine.splice(i, 1); keep(); openMissions(); }, 'link')))));
     $('none').hidden = mine.length > 0;
     $('progress').textContent = `You’ve found ${found.size} of ${spots.length} sights in ${place.name}. Get close to one, without flying, to find it.`;
     if (!dialog.open) dialog.showModal();
+    void everyone();
+  }
+  /** Missions other people have shared. */
+  async function everyone() {
+    const list = $('everyone');
+    const note = $('everyone-none');
+    try {
+      const { missions } = await group.shared.missions();
+      const good = missions.flatMap((r) => {
+        const m = readMission(r.mission);
+        return m ? [{ ...r, m }] : [];
+      });
+      note.hidden = good.length > 0;
+      note.textContent = 'Nobody’s shared one here yet. Yours could be the first.';
+      list.replaceChildren(...good.map(({ id, m, by, plays, mine: own }) => el('li', {}, el('h3', { textContent: m.title }),
+        el('p', { textContent: `By ${by}${plays ? `, played ${plays} ${plays === 1 ? 'time' : 'times'}` : ''}` }),
+        el('div', { className: 'row' }, button('Play', () => {
+          begin(m);
+          group.shared.played(id).catch(() => {});
+        }, 'button'), own
+          ? button('Stop sharing', () => group.shared.unpublish(id).then(everyone, (e: Error) => hint(e.message)), 'link')
+          : button('Report', () => group.shared.report('mission', id).then(() => (dialog.close(), hint('Thanks. We’ll look at it.')), (e: Error) => (dialog.close(), hint(e.message))), 'link')))));
+    } catch {
+      list.replaceChildren();
+      note.hidden = false;
+      note.textContent = 'Shared missions didn’t load. Close this and open it again to retry.';
+    }
+  }
+  function publish(m: Mission) {
+    group.named('It goes on your mission, so people know who made it.', async () => {
+      try {
+        await group.shared.publish(m);
+        hint('Shared. Anyone can find it under Missions.');
+      } catch (e) {
+        hint((e as Error).message);
+      }
+    });
   }
   $('open-missions').addEventListener('click', openMissions);
 
@@ -474,6 +512,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
       }, 2600);
     },
   });
+  const group = together({ world, walker, place, mobile, hint });
   const levels = $<HTMLDialogElement>('lift');
   function chooseFloor() {
     const { inside } = walker;
@@ -538,11 +577,13 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   return {
     /** What the main button could do here, besides boarding transit. */
     offer(): { text: string; act: () => void } | null {
+      if (group.building) return { text: 'Put it here', act: group.put };
       if (walker.hailed) return { text: 'Skip the ride', act: () => walker.skip() };
       if (walker.model) return Math.abs(walker.speed) < 3 || walker.model.flight ? { text: walker.model.rider ? 'Get off' : 'Get out', act: getOut } : null;
       return walker.travel === 'walk' ? options() : null;
     },
     update(dt: number) {
+      group.update();
       if (run?.update({ at: here(), way: walker.ride ? 'ride' : walker.travel, speed: walker.speed }, dt)) showStep();
       const step = run?.step;
       if (run && step?.do === 'go' && step.fire) {

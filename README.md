@@ -32,7 +32,7 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md). Full docu
 - **Guessed surfaces.** Open maps rarely say what a wall is made of, so facades, windows, bay windows and rooftop machinery are generated.
 - **Guessed interiors.** Every building can be entered. Its footprint, height and ground-floor shop are real. The rooms, stairs and lift are generated.
 - **Real time.** The sun is computed from the clock and the place's coordinates, and so are the moon and stars. Weather comes from Open-Meteo.
-- **Shared without a server.** Traffic and people are a pure function of world time, so everyone sees the same car on the same corner at the same moment. They are simulated, not live data.
+- **Shared without a server.** Traffic and simulated people are a pure function of world time, so everyone sees the same car on the same corner at the same moment. They are simulated, not live data. Real visitors, chat and what people build go through a small API to Postgres. `npm run dev` runs its own copy in `.data`, so there's nothing to set up.
 
 | Path | Contents |
 | --- | --- |
@@ -40,6 +40,8 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md). Full docu
 | `src/sim` | Sun, weather, traffic and people |
 | `src/scene` | The globe, clouds, places, interiors and you |
 | `src/modules` | Things a city is made of: vehicles, people, animals, trees, shops, transit |
+| `src/net` | The client for everything shared between people |
+| `server`, `api`, `db` | The server for visitors, chat, missions and building, and its tables |
 | `src/play` | Missions, jobs and routes. No drawing in here |
 | `src/ui` | The map, phone and mission editor |
 | `scripts` | The importer and the world builder |
@@ -47,14 +49,12 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md). Full docu
 
 ## Not built yet
 
-- Seeing other visitors
 - Most bridges. The Bay Bridge is placed by hand in `extras.json`: its towers and route are real, its road heights are estimates.
 - Moving between neighbouring places without returning to the globe
 
 ## Where it's going
 
 1. Uploading cities people have already made, checking them and fitting them together by their real coordinates.
-1. Seeing and talking to other visitors.
 1. More of San Francisco, with neighbouring places joined together.
 1. An SDK: the place format, importer and checks as a package others can build on, once the format has settled.
 

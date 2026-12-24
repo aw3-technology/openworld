@@ -67,6 +67,7 @@
               <li>Try on clothes in the city’s real clothes shops</li>
               <li>Talk to people, swap numbers and call a taxi on your phone</li>
               <li>Take on missions, or make your own and send the link to a friend</li>
+              <li>Meet other visitors, chat, and build things everyone can see</li>
               <li>See the real time, weather, moon and stars, or choose your own</li>
               <li>Import almost any neighbourhood on Earth</li>
             </ul>
@@ -141,6 +142,20 @@
         <label>What to say at the end<input id="maker-done" maxlength="240" placeholder="You made it." /></label>
         <div class="row"><button id="maker-play" class="button" type="button">Save and play</button><button id="maker-save" class="link" type="button">Save</button></div>
       </section>
+      <section id="builder" class="panel maker" aria-label="Build" hidden>
+        <button id="builder-close" class="close" type="button" aria-label="Close">×</button>
+        <h2>Build</h2>
+        <p id="builder-block"></p>
+        <button id="builder-claim" class="link" type="button">Claim this block</button>
+        <label>What to add<select id="builder-kind"></select></label>
+        <div class="field"><span>Colour</span><div id="builder-colors" class="swatches" role="group" aria-label="Colour"></div></div>
+        <label>Size<input id="builder-size" type="range" min="0.4" max="4" step="0.1" value="1" /></label>
+        <label>Turn<input id="builder-turn" type="range" min="0" max="345" step="15" value="0" /></label>
+        <label>Height off the ground<input id="builder-up" type="range" min="0" max="12" step="0.25" value="0" /></label>
+        <p id="builder-wrong" class="wrong" role="alert"></p>
+        <div id="builder-near"></div>
+        <label>Or add your own 3D model, a .glb up to 3 MB<input id="builder-file" type="file" accept=".glb,model/gltf-binary" /></label>
+      </section>
       <section id="talk" class="panel talk" aria-live="polite" hidden></section>
       <dialog id="phone" aria-label="Phone"><button id="phone-close" class="close" type="button" aria-label="Close">×</button><div id="phone-screen"></div></dialog>
       <dialog id="lift" aria-labelledby="lift-title"><form method="dialog"><button class="close" aria-label="Close">×</button></form><h2 id="lift-title">Which floor?</h2><div id="lift-floors" class="floors"></div></dialog>
@@ -150,6 +165,9 @@
         <h2 id="missions-title">Missions</h2>
         <p id="progress"></p>
         <ul id="jobs" class="jobs"></ul>
+        <h2>From everyone</h2>
+        <p id="everyone-none">Loading.</p>
+        <ul id="everyone" class="jobs"></ul>
         <h2>Yours</h2>
         <p id="none">Make your own mission, then send the link to anyone you like.</p>
         <ul id="mine" class="jobs"></ul>

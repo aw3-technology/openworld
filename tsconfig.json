@@ -11,8 +11,9 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "scripts", "test", "vite.config.ts"]
+  "include": ["src", "server", "api", "scripts", "test", "vite.config.ts"]
 }

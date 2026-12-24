@@ -207,6 +207,15 @@ export function phone(host: PhoneHost) {
   });
   return {
     chat, wardrobe, open, extra,
+    /** Opens one of the added apps straight away. */
+    app(name: string) {
+      open();
+      extra.find(([n]) => n === name)?.[1](show, back);
+    },
+    sheet(draw: (show: (title: string, ...children: Node[]) => void, back: () => Node) => void) {
+      open();
+      draw(show, back);
+    },
     get talking() {
       return with_ !== null;
     },

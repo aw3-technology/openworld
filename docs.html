@@ -17,7 +17,7 @@
       <div class="manual">
         <nav aria-label="On this page">
           <h2>Explore</h2>
-          <a href="#controls">Controls</a><a href="#inside">Going inside</a><a href="#phone">Your phone</a><a href="#sky">Sky and sea</a><a href="#missions">Missions</a>
+          <a href="#controls">Controls</a><a href="#inside">Going inside</a><a href="#phone">Your phone</a><a href="#sky">Sky and sea</a><a href="#missions">Missions</a><a href="#together">Meeting people</a><a href="#build-here">Building in the world</a>
           <h2>Build</h2>
           <a href="#place">Import a place</a><a href="#files">Place files</a><a href="#coordinates">Coordinates</a><a href="#mission-format">Mission format</a>
           <h2>Extend</h2>
@@ -37,6 +37,7 @@
               <tr><td>Space and C</td><td>Up and down, in aircraft</td></tr>
               <tr><td>1 to 5</td><td>Walk, bike, drive, sail, fly</td></tr>
               <tr><td>M, J and P</td><td>Map, missions, phone</td></tr>
+              <tr><td>Enter and B</td><td>Talk to people nearby, build</td></tr>
               <tr><td>Escape</td><td>Close what’s open</td></tr>
             </tbody>
           </table>
@@ -55,7 +56,16 @@
 
           <h2 id="missions">Missions</h2>
           <p>Press J for jobs such as taxi driver, firefighter, paramedic, city supervisor and harbour rescue. They’re made fresh from the real streets around you each time.</p>
-          <p>To make your own, choose “Make a mission”. Go to a spot and add it as a stop, or add a choice for the player to make. A stop can need a certain way of travelling, a time limit, or a few seconds’ wait. “Copy link” gives you a link that holds the whole mission. Whoever opens it can play.</p>
+          <p>To make your own, choose “Make a mission”. Go to a spot and add it as a stop, or add a choice for the player to make. A stop can need a certain way of travelling, a time limit, or a few seconds’ wait. “Copy link” gives you a link that holds the whole mission. Whoever opens it can play. “Share with everyone” adds it to the list everybody sees.</p>
+
+          <h2 id="together">Meeting people</h2>
+          <p>Open your phone, choose Nearby, pick a name and go online. You’ll see people within 600 metres and hear people within 250. Press Enter to open the chat. You can report a message or hide someone at any time.</p>
+
+          <h2 id="build-here">Building in the world</h2>
+          <p>Press B, or choose Build on your phone. Pick something, line it up in front of you, and press E to put it there. Everyone sees it straight away. You can undo each step, and change or take away your own things later.</p>
+          <p>Claim a block if you want it to yourself. Blocks are 60 metres square, and you can look after three.</p>
+          <p>You can also add your own 3D model as a <code>.glb</code> file, up to 3 MB with everything packed inside. We check models before other people see them.</p>
+          <p>If something doesn’t match real life, choose “Fix this” on your phone and leave a note.</p>
 
           <h2 id="place">Import a place</h2>
           <p>You need the code and Node 24 or later. To get the code, <a href="/contact">write to us</a>.</p>
@@ -138,6 +148,7 @@ npm run dev</code></pre>
             </tbody>
           </table>
           <p>One rule keeps the world shared: anything that moves is worked out from the world’s clock alone. Two people looking at the same corner at the same moment see the same car, and no server is involved.</p>
+          <p>The exceptions are people, chat, shared missions and things people build. Those go through <code>server/app.ts</code> to a Postgres database. On your own machine it runs by itself inside the dev server, with nothing to set up.</p>
 
           <h2 id="layers">Add a layer</h2>
           <p>A layer is one self-contained part of a place. It has an object to draw and, if it changes, an update.</p>
