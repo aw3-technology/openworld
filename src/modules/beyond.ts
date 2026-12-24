@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { toLocal } from '../geo/geometry.ts';
 import type { Beyond as Map, Place } from '../geo/types.ts';
+import { LIT_ROOMS } from '../scene/facade.ts';
 import type { Layer, Moment } from './layer.ts';
 
 /** What arrives over the network, ready to draw. One copy serves every district. */
@@ -8,6 +9,8 @@ export interface Far {
   map: Map;
   numbers: Int16Array;
   picture: ImageBitmap;
+  /** Where the street lamps are. */
+  lamps: ImageBitmap;
 }
 const cache = new globalThis.Map<string, Promise<Far | null>>();
 /** The folder a city's files live in. */
@@ -23,11 +26,13 @@ export function loadFar(city: string): Promise<Far | null> {
       if (!r.ok) throw new Error(`${name} answered ${r.status}`);
       return r;
     };
+    const image = (name: string) => get(name).then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none' }));
     far = Promise.all([
       get('beyond.json').then((r) => r.json() as Promise<Map>),
       get('beyond.bin').then((r) => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()),
-      get('ground.webp').then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: 'flipY', premultiplyAlpha: 'none' })),
-    ]).then(([map, bytes, picture]) => ({ map, numbers: new Int16Array(bytes), picture })).catch((e) => {
+      image('ground.webp'),
+      image('lamps.webp'),
+    ]).then(([map, bytes, picture, lamps]) => ({ map, numbers: new Int16Array(bytes), picture, lamps })).catch((e) => {
       console.warn('The rest of the city couldn’t be loaded.', e);
       cache.delete(id);
       return null;
@@ -48,8 +53,9 @@ const SQUEEZE = `
     return cameraPosition + d * (near / max(far, 0.001));
   }`;
 const AIR = `
-  varying float vAway; varying vec3 vReal; uniform vec3 uHaze; uniform float uSee, uNightly, uHole;
+  varying float vAway; varying vec3 vReal; uniform vec3 uHaze; uniform float uSee, uNightly, uHole, uAwake; uniform sampler2D uLamps;
   float speck(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  ${LIT_ROOMS}
   vec3 air(vec3 c) { return mix(c, uHaze, 1.0 - exp(-vAway * 1.7 / uSee)); }`;
 
 /** The rest of the city and the hills around it, wherever you're standing. */
@@ -60,6 +66,8 @@ export class Beyond implements Layer {
     uHaze: { value: new THREE.Color() },
     uSee: { value: 30000 },
     uNightly: { value: 0 },
+    uAwake: { value: 1 },
+    uLamps: { value: null as THREE.Texture | null },
     /** The part that's built properly, left out of here. */
     uHole: { value: 0 },
   };
@@ -67,7 +75,7 @@ export class Beyond implements Layer {
   private few: boolean;
   private haze: () => THREE.Color;
 
-  constructor(place: Place, { map, numbers, picture }: Far, haze: () => THREE.Color, few: boolean) {
+  constructor(place: Place, { map, numbers, picture, lamps }: Far, haze: () => THREE.Color, few: boolean) {
     this.few = few;
     this.haze = haze;
     const [e0, n0] = toLocal(map.center, ...place.center);
@@ -78,12 +86,17 @@ export class Beyond implements Layer {
 
     const inner = map.wide * map.high;
     const outer = map.around.wide * map.around.high;
-    const texture = new THREE.Texture(picture);
-    texture.flipY = false;
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 8;
-    texture.generateMipmaps = true;
-    texture.needsUpdate = true;
+    const show = (image: ImageBitmap) => {
+      const t = new THREE.Texture(image);
+      t.flipY = false;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      t.generateMipmaps = true;
+      t.needsUpdate = true;
+      return t;
+    };
+    const texture = show(picture);
+    this.u.uLamps.value = show(lamps);
     this.object.add(this.ground(map, numbers.subarray(0, inner), 0.1, this.streets(texture)));
     this.object.add(this.ground(map.around, numbers.subarray(inner, inner + outer), 1, this.hills()));
 
@@ -154,10 +167,7 @@ export class Beyond implements Layer {
   }
   private streets(map: THREE.Texture) {
     return this.dress(new THREE.MeshLambertMaterial({ map, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }), 'streets', ['', ''], 'if (length(vReal.xz) < uHole) discard;',
-      `float town = 1.0 - smoothstep(0.02, 0.1, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
-       vec2 lamp = vReal.xz / 34.0; float on = step(0.72, speck(floor(lamp))) * smoothstep(0.5, 0.1, length(fract(lamp) - 0.5));
-       float soft = smoothstep(0.02, 0.3, fwidth(lamp.x));
-       outgoingLight += vec3(1.0, 0.66, 0.34) * town * uNightly * mix(on * 0.5, 0.045, soft);`);
+      `outgoingLight += vec3(1.0, 0.66, 0.34) * texture2D(uLamps, vMapUv).r * uNightly * 0.85;`);
   }
   private hills() {
     return this.dress(new THREE.MeshLambertMaterial({ color: '#ffffff' }), 'hills', ['varying float vSlope;', 'vSlope = normal.y;'],
@@ -177,7 +187,7 @@ export class Beyond implements Layer {
   }
   private blocks() {
     return this.dress(new THREE.MeshLambertMaterial({ color: '#ffffff' }), 'blocks', [
-      'attribute vec4 spot; attribute vec4 rest; varying vec3 vSide; varying vec3 vPaint; varying float vSeed; varying vec2 vWall;',
+      'attribute vec4 spot; attribute vec4 rest; varying vec3 vSide; varying vec3 vPaint; varying float vSeed; varying vec3 vWall;',
       `float a = rest.x / 10000.0; vec2 size = spot.zw / 10.0; vec2 at = spot.xy / 2.0;
        float low = rest.y / 10.0, top = rest.z / 10.0;
        vec2 q = position.xz * size;
@@ -187,21 +197,28 @@ export class Beyond implements Layer {
        float p = rest.w < 0.0 ? rest.w + 65536.0 : rest.w;
        vPaint = pow(vec3(floor(p / 2048.0) / 31.0, floor(mod(p, 2048.0) / 32.0) / 63.0, mod(p, 32.0) / 31.0), vec3(2.2));
        vSeed = fract(at.x * 0.137 + at.y * 0.311);
-       vWall = vec2(abs(normal.x) > 0.5 ? q.y : q.x, transformed.y - low);`],
-      `float far = smoothstep(500.0, 2200.0, vAway);
-       vec2 pane = vWall / vec2(3.1, 3.6); vec2 w = fract(pane);
+       vWall = vec3(abs(normal.x) > 0.5 ? q.y : q.x, transformed.y - low, top - low);`],
+      `vec2 pane = vWall.xy / vec2(3.1, 3.6); vec2 w = fract(pane); vec2 px = fwidth(pane);
+       float far = smoothstep(0.3, 0.95, max(px.x, px.y));
        float hole = step(0.28, w.x) * step(w.x, 0.76) * step(0.25, w.y) * step(w.y, 0.78);
        float wall = step(vSide.y, 0.5);
        vec3 roof = mix(vec3(0.27), vec3(0.46, 0.45, 0.43), vSeed);
        diffuseColor.rgb = mix(roof, vPaint * mix(mix(1.0, 0.22, hole), 0.8, far), wall);`,
-      `float lit = step(0.66, speck(floor(pane) + floor(vSeed * 971.0))) * wall;
-       outgoingLight += vec3(1.0, 0.76, 0.46) * uNightly * lit * mix(hole, 0.32, far) * 0.75;`);
+      `float seed = floor(vSeed * 971.0); float home = step(vWall.z, 26.0);
+       // Offices light whole floors, homes one window at a time, as they do close up.
+       float chance = home > 0.5 ? 0.42 : mix(0.10, 0.78, step(0.74, wHash(vec3(floor(pane.y / 2.0), seed, 11.0))));
+       if (home < 0.5) chance = mix(chance, 0.28, smoothstep(0.35, 0.9, px.y));
+       vec2 room = vec2(pane.x / (home > 0.5 ? 1.0 : 3.0), pane.y);
+       float lit = litRooms(room + 0.0001, fwidth(room), seed, chance * uAwake) * wall;
+       vec3 warm = mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.80, 0.54), home > 0.5 ? vSeed * 0.7 : 0.8);
+       outgoingLight += warm * uNightly * lit * mix(hole, 0.40, far) * 0.95;`);
   }
 
-  update({ weather, night, focus, camera }: Moment) {
+  update({ weather, night, focus, camera, awake }: Moment) {
     this.u.uHaze.value.copy(this.haze());
     this.u.uSee.value = Math.min(45_000, Math.max(200, weather?.visibility ?? 30_000));
     this.u.uNightly.value = night;
+    this.u.uAwake.value = awake;
     const spread = this.few ? 0.45 : 1;
     // From higher up more of it is in view.
     const reach = 1 + Math.min(1, Math.max(0, camera.position.y - 40) / 400);

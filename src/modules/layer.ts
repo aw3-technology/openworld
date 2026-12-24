@@ -10,6 +10,8 @@ export interface Moment {
   weather: Weather | null;
   /** 0 by day, 1 by night. */
   night: number;
+  /** The share of rooms still lit, from 0 to 1. */
+  awake: number;
   /** Where the visitor is, in scene coordinates. */
   focus: THREE.Vector3;
   camera: THREE.PerspectiveCamera;

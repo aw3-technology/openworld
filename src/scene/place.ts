@@ -981,7 +981,7 @@ export class PlaceScene {
     this.sea.position.set(this.camera.position.x, WATER_Y, this.camera.position.z);
 
     const seconds = time.getTime() / 1000;
-    return { time, seconds, hour: localHour, weather, night: this.night.value, focus, camera: this.camera };
+    return { time, seconds, hour: localHour, weather, night: this.night.value, awake: this.awake.value, focus, camera: this.camera };
   }
 
   private pose = new THREE.Object3D();
