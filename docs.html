@@ -21,7 +21,7 @@
           <h2>Build</h2>
           <a href="#place">Import a place</a><a href="#files">Place files</a><a href="#coordinates">Coordinates</a><a href="#mission-format">Mission format</a>
           <h2>Extend</h2>
-          <a href="#code">How the code fits</a><a href="#layers">Add a layer</a><a href="#vehicles">Add a vehicle</a><a href="#people">Add a person</a><a href="#jobs">Add a job</a><a href="#real">What’s real</a>
+          <a href="#code">How the code fits</a><a href="#layers">Add a layer</a><a href="#landmarks">Add a landmark</a><a href="#vehicles">Add a vehicle</a><a href="#people">Add a person</a><a href="#jobs">Add a job</a><a href="#real">What’s real</a>
         </nav>
         <article class="prose">
           <p class="lead">OpenWorld is a replica of Earth that people build together. This is how to get around in it, and how to add to it.</p>
@@ -172,6 +172,9 @@ export class Kiosks implements Layer {
   }
 }</code></pre>
           <p><code>Scatter</code> draws only the copies near the visitor, so thousands cost no more than dozens. Add your layer in <code>src/scene/place.ts</code> with <code>this.add(…)</code>.</p>
+
+          <h2 id="landmarks">Add a landmark</h2>
+          <p>Buildings the map can’t describe are made by hand in <code>src/modules/landmarks.ts</code>. A landmark is a function that returns its shape, plus the map buildings it replaces. People can still walk up to those and go inside.</p>
 
           <h2 id="vehicles">Add a vehicle</h2>
           <p>Every vehicle is one entry in <code>src/modules/garage.ts</code>: a shape and how it handles. It then appears in the menu, and you can drive it straight away.</p>

@@ -4,6 +4,7 @@ import { slopeAt } from '../geo/terrain.ts';
 import type { Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
+import { Landmarks } from '../modules/landmarks.ts';
 import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
@@ -105,6 +106,7 @@ export class PlaceScene {
   heavens = new Heavens();
   /** Chosen by the visitor. Null follows the real thing. */
   chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
+  private landmarks: Landmarks;
   /** Moving cars within earshot. */
   traffic = 0;
   /** How bright lightning is right now, 0 to 1. */
@@ -156,6 +158,10 @@ export class PlaceScene {
       this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
       this.add(this.folk, this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site));
     }
+    this.landmarks = new Landmarks(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
+    this.add(this.landmarks);
+    const { instead } = this.landmarks;
+    this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
 
     this.sun.castShadow = true;
@@ -236,6 +242,22 @@ export class PlaceScene {
     }
     return null;
   }
+  /** Stops drawing some buildings. Where they stood is still solid. */
+  private hide(gone: Set<number>, keep?: { mesh: THREE.Mesh; from: number; was: Float32Array }[]) {
+    for (const mesh of this.buildingMeshes) {
+      let start = 0;
+      for (const o of mesh.userData.owners as { end: number; index: number }[]) {
+        if (gone.has(o.index)) {
+          const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const list = (p.array as Float32Array).subarray(start * 9, o.end * 9);
+          keep?.push({ mesh, from: start * 9, was: list.slice() as Float32Array });
+          list.fill(0);
+          p.needsUpdate = true;
+        }
+        start = o.end;
+      }
+    }
+  }
   private hidden: { mesh: THREE.Mesh; from: number; was: Float32Array }[] = [];
   /** Takes the outside of a building away and puts its inside there. */
   enter({ solid, shop }: { solid: Solid; shop: Shop | null }, from: [number, number]): Interior {
@@ -243,19 +265,8 @@ export class PlaceScene {
     const parts = this.solids.list.filter((s) => s === solid || (s.box[0] < solid.box[2] && s.box[2] > solid.box[0] && s.box[1] < solid.box[3] && s.box[3] > solid.box[1] && ((!!s.building.name && s.building.name === solid.building.name) || contains(ring, ...middle(s.building.rings[0])) || contains(s.building.rings[0], ...middle(ring)))) || (!!s.building.name && s.building.name === solid.building.name && Math.hypot(s.box[0] - solid.box[0], s.box[1] - solid.box[1]) < 90));
     const inside = new Interior(solid, parts, from, this.floor(...from), shop);
     const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
-    for (const mesh of this.buildingMeshes) {
-      let start = 0;
-      for (const o of mesh.userData.owners as { end: number; index: number }[]) {
-        if (gone.has(o.index)) {
-          const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-          const list = (p.array as Float32Array).subarray(start * 9, o.end * 9);
-          this.hidden.push({ mesh, from: start * 9, was: list.slice() as Float32Array });
-          list.fill(0);
-          p.needsUpdate = true;
-        }
-        start = o.end;
-      }
-    }
+    this.hide(gone, this.hidden);
+    this.landmarks.open(parts.map((p) => p.building.id.split('#')[0]));
     this.scene.add(inside.object);
     return inside;
   }
@@ -267,6 +278,7 @@ export class PlaceScene {
       p.needsUpdate = true;
     }
     this.hidden = [];
+    this.landmarks.open([]);
   }
 
   /** Height of the water above sea level, waves and all. */
