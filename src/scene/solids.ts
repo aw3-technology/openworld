@@ -1,4 +1,4 @@
-import { contains, Inside } from '../geo/geometry.ts';
+import { contains, Inside, square } from '../geo/geometry.ts';
 import { groundAt } from '../geo/terrain.ts';
 import type { Building, Features, Place, Terrain } from '../geo/types.ts';
 
@@ -13,7 +13,7 @@ export interface Solid {
 /** What's in the way, and what's underfoot. Shared by walking and by building the city. */
 export class Solids {
   list: Solid[];
-  private grid = new Map<string, Solid[]>();
+  private grid = new Map<number, Solid[]>();
   private place: Place;
   /** Dry land, piers included. */
   land: Inside;
@@ -34,7 +34,7 @@ export class Solids {
     for (const s of this.list) {
       for (let x = Math.floor(s.box[0] / 30); x <= Math.floor(s.box[2] / 30); x++) {
         for (let y = Math.floor(s.box[1] / 30); y <= Math.floor(s.box[3] / 30); y++) {
-          const key = `${x},${y}`;
+          const key = square(x, y);
           if (!this.grid.has(key)) this.grid.set(key, []);
           this.grid.get(key)!.push(s);
         }
@@ -49,7 +49,7 @@ export class Solids {
 
   /** The building at a point, if any. Height is above sea level. */
   solidAt(east: number, north: number, height: number): Building | null {
-    for (const { building: b, box, bottom, top } of this.grid.get(`${Math.floor(east / 30)},${Math.floor(north / 30)}`) ?? []) {
+    for (const { building: b, box, bottom, top } of this.grid.get(square(east / 30, north / 30)) ?? []) {
       if (east < box[0] || east > box[2] || north < box[1] || north > box[3]) continue;
       if (height < bottom || height > top) continue;
       if (contains(b.rings[0], east, north) && !b.rings.slice(1).some((h) => contains(h, east, north))) return b;
