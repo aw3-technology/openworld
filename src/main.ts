@@ -209,6 +209,22 @@ async function start() {
   const debug: { eye?: [number, number, number]; at: [number, number, number] } = { at: [0, 0, 0] };
   const visiting = () => location.pathname.startsWith('/place/');
   document.body.toggleAttribute('data-waiting', visiting());
+  // The ways in work from the first moment. Before the city is ready they show that it's on its way.
+  let arriveNow: (() => void) | null = null;
+  let leaveNow: (() => void) | null = null;
+  const settle = () => {
+    if (!arriveNow) document.body.toggleAttribute('data-waiting', visiting());
+    else if (visiting()) arriveNow();
+    else leaveNow?.();
+  };
+  const enter = (e: Event) => {
+    if (e instanceof MouseEvent && (e.metaKey || e.ctrlKey || e.shiftKey)) return;
+    e.preventDefault();
+    history.pushState(null, '', `/place/${place.id}`);
+    settle();
+  };
+  for (const way of [pin, ...document.querySelectorAll('.go')]) way.addEventListener('click', enter);
+  addEventListener('popstate', settle);
   const opened = performance.now();
   let eased = -1;
   let last = performance.now();
@@ -470,20 +486,12 @@ async function start() {
       scrollTo({ top: landingScroll, behavior: 'instant' });
     }
   }
-  const enter = () => {
-    history.pushState(null, '', `/place/${place.id}`);
-    setMode(true);
-  };
-  $('enter').addEventListener('click', enter);
-  pin.addEventListener('click', () => {
-    const top = document.querySelector<HTMLElement>('.arrive')!;
-    scrollTo({ top: top.offsetTop + top.offsetHeight - innerHeight, behavior: calm ? 'instant' : 'smooth' });
-  });
+  arriveNow = () => setMode(true);
+  leaveNow = () => setMode(false);
   $('leave').addEventListener('click', () => {
     history.pushState(null, '', '/');
     setMode(false);
   });
-  addEventListener('popstate', () => setMode(visiting()));
   if (visiting()) setMode(true);
   delete document.body.dataset.waiting;
 

@@ -37,7 +37,9 @@ body[data-mode='visit'] #view { touch-action: none; cursor: grab; }
 .bar nav { display: flex; gap: clamp(1rem, 2.4vw, 2.2rem); }
 .bar nav a { font-weight: 600; text-decoration: none; }
 .bar nav a:hover { text-decoration: underline; }
-@media (max-width: 40rem) { .bar nav a:not(:last-child) { display: none; } }
+a.go { text-decoration: none; display: inline-block; }
+.bar .go { padding: 0.55rem 1.2rem; white-space: nowrap; }
+@media (max-width: 52rem) { .bar nav { display: none; } .bar .go { font-size: 0.95rem; padding: 0.5rem 1rem; } .bar .wordmark { width: 6rem; } }
 body[data-past] .bar { transform: translateY(-110%); visibility: hidden; }
 body[data-dark] .bar .brand, body[data-dark] .bar nav a { color: #fff; }
 
@@ -61,7 +63,8 @@ body[data-dark] .bar .brand, body[data-dark] .bar nav a { color: #fff; }
 .hero .line:nth-child(2) > span { animation-delay: 0.27s; }
 .hero .line:nth-child(3) > span { animation-delay: 0.39s; }
 .hero p { animation: settle 1.2s 1s backwards; }
-@media (prefers-reduced-motion: reduce) { .hero .line > span, .hero p { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hero .line > span, .hero p, .hero .go { animation: none; } }
+.hero .go { align-self: flex-start; margin-top: 1.6rem; padding: 0.95rem 2rem; font-size: 1.2em; animation: settle 1.2s 1.1s backwards; }
 .hero p { max-width: 34ch; margin-top: 1.4rem; font-size: 1.15em; font-weight: 500; }
 .story { min-height: 130svh; align-items: center; }
 .gap { min-height: 90svh; }
