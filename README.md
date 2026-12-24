@@ -65,6 +65,7 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md). Full docu
 - World data in `world/`: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors
 - Coastlines: Natural Earth, public domain
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution), see `world/LICENSE.md`
+- Land cover: [ESA WorldCover 2021](https://esa-worldcover.org/en), CC BY 4.0. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium
 - San Francisco building heights, years and uses: [Building Footprints](https://data.sf.gov/d/ynuv-fyni) and [Assessor Secured Property Tax Rolls](https://data.sf.gov/d/wv5m-vpq2), PDDL. Landmarks: [Article 10 Landmarks](https://data.sf.gov/d/rzic-39gi), City and County of San Francisco
 - San Francisco street trees: [Street Tree Inventory](https://data.sf.gov/d/tkzw-k3nq), San Francisco Public Works, PDDL
 - Surfaces and some props: [Poly Haven](https://polyhaven.com), CC0

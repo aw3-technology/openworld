@@ -5,10 +5,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import sharp, { type OverlayOptions } from 'sharp';
+import { BARE, COVER_STEP, GRASS, LandCover, MAP_COVER, MARSH, SCRUB, WOOD } from '../src/geo/cover.ts';
 import { signedArea, toLocal } from '../src/geo/geometry.ts';
 import { groundAt } from '../src/geo/terrain.ts';
 import { addRecords } from '../src/geo/records.ts';
-import type { Beyond, Bridge, Features, Place, Point, Terrain } from '../src/geo/types.ts';
+import type { Beyond, Bridge, Cover, Features, Place, Point, Terrain } from '../src/geo/types.ts';
 import { colorOf } from '../src/scene/look.ts';
 
 interface CityFile {
@@ -68,13 +69,28 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
     const frame = (inside: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><clipPath id="c"><circle cx="${side / 2}" cy="${side / 2}" r="${side / 2}"/></clipPath><g clip-path="url(#c)">${inside}</g></svg>`), { unlimited: true }).png().toBuffer();
     const areas = (colors: Record<string, string>) => Object.entries(colors).map(([kind, fill]) => `<path d="${f.areas.filter((x) => x.kind === kind).map((x) => path(x.ring, true)).join('')}" fill="${fill}"/>`).join('');
     const land = f.land.map((r) => path(r, true)).join('');
+    // Woods, grass and sand go between the bare land and the streets.
+    const cover = existsSync(new URL(`places/${p.id}/cover.json`, from)) ? new LandCover(read<Cover>(p, 'cover')) : null;
+    const wilds = async (colors: Record<number, [number, number, number] | undefined>) => {
+      if (!cover) return '';
+      const { size, cells } = cover;
+      const data = Buffer.alloc(size * size * 4);
+      cells.forEach((v, i) => {
+        const tint = colors[v];
+        if (tint) data.set([...tint, 255], ((size - 1 - Math.floor(i / size)) * size + (i % size)) * 4);
+      });
+      const across = (size * COVER_STEP) / PIXEL;
+      const png = await sharp(data, { raw: { width: size, height: size, channels: 4 } }).png().toBuffer();
+      return `<clipPath id="l"><path d="${land}"/></clipPath><image clip-path="url(#l)" x="${side / 2 - across / 2}" y="${side / 2 - across / 2}" width="${across}" height="${across}" href="data:image/png;base64,${png.toString('base64')}"/>`;
+    };
+    const [woods, sketch] = await Promise.all([wilds({ [GRASS]: [98, 112, 62], [SCRUB]: [82, 90, 54], [WOOD]: [52, 66, 38], [BARE]: [176, 158, 122], [MARSH]: [92, 106, 74] }), wilds(MAP_COVER)]);
     layers.push({ ...spot, input: await frame(`
       <path d="${land}" fill="#928d84"/>
-      ${areas({ plaza: '#a59e91', green: '#56693c', water: '#41708f' })}
+      ${woods}${areas({ plaza: '#a59e91', green: '#56693c', water: '#41708f' })}
       ${roads(['path'], '#a19b8d', 3)}${roads(['street'], '#55534f', 9)}${roads(['major'], '#4a4946', 12)}
       <path d="${roofs}" fill="#8f8c86"/>`) });
     // The same streets in the colours of a map.
-    sheets.push({ ...spot, input: await frame(`<rect width="100%" height="100%" fill="#9cc6ea"/><path d="${land}" fill="#eef0ee"/>${areas({ plaza: '#e2dfd6', green: '#b9d8a4', water: '#8fbfe6' })}<path d="${roofs}" fill="#d9dcde"/>${roads(['street'], '#ffffff', 9)}${roads(['major'], '#ffe08a', 14)}`) });
+    sheets.push({ ...spot, input: await frame(`<rect width="100%" height="100%" fill="#9cc6ea"/><path d="${land}" fill="#eef0ee"/>${sketch}${areas({ plaza: '#e2dfd6', green: '#b9d8a4', water: '#8fbfe6' })}<path d="${roofs}" fill="#d9dcde"/>${roads(['street'], '#ffffff', 9)}${roads(['major'], '#ffe08a', 14)}`) });
 
     f.buildings.forEach((b, i) => {
       if (seen.has(b.id)) return;

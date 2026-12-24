@@ -52,6 +52,8 @@ const PLAIN = 0;
 const ASPHALT = 1;
 const PAVING = 2;
 const GRASS = 3;
+/** Paving in town, and whatever grows there out of it. */
+const LAND = 5;
 const ROAD: Record<RoadKind, { color: string; y: number }> = {
   path: { color: '#a8a297', y: 0.1 },
   service: { color: '#6a6864', y: 0.15 },
@@ -560,7 +562,7 @@ function ground(f: Features, terrain: Terrain, solids: Solids, paved: [Point, Po
   const add = drape.add.bind(drape);
   const edges: THREE.BufferGeometry[] = [];
   for (const ring of f.land) {
-    add(flat([ring], 0), '#96918a', PAVING);
+    add(flat([ring], 0), '#96918a', LAND);
     edges.push(edge(ring, solids));
   }
   const area = { plaza: ['#aba497', 0.05, PAVING], green: ['#5d7440', 0.07, GRASS], water: ['#4a86bb', 0.09, PLAIN] } as const;

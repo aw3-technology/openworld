@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { toLatLon, toLocal } from '../geo/geometry.ts';
 import type { Details, Features, Place, Point } from '../geo/types.ts';
+import type { LandCover } from '../geo/cover.ts';
 import { cityId, type Far } from '../modules/beyond.ts';
 import { GARAGE, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import { Guide } from '../modules/guide.ts';
@@ -31,6 +32,7 @@ interface World {
   place: Place;
   features: Features;
   details: Details | null;
+  cover: LandCover;
   phone: boolean;
   hint(text: string, ms?: number): void;
   go(travel: Travel): void;
@@ -47,7 +49,7 @@ interface World {
 /** The picture beside each job. */
 const BADGES: Record<string, string> = { taxi: 'taxi', courier: 'bike', fire: 'flame', medic: 'heart', council: 'chat', tour: 'camera', race: 'bike', repair: 'fix', rescue: 'sail', reporter: 'fly', 'tour-chinatown': 'map', 'tour-hill': 'map' };
 
-export function play({ world, walker, place, features, details, phone, hint, go, sync, far, districts, jump }: World) {
+export function play({ world, walker, place, features, details, cover, phone, hint, go, sync, far, districts, jump }: World) {
   const streets = new Streets(features.roads);
   const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), built: (e, n) => world.solidAt(e, n, world.ground(e, n) + 1.5) !== null, night: world.nightfall });
   const blaze = new Blaze(world.floor.bind(world));
@@ -355,7 +357,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
 
   // The map
 
-  const chart = new Chart(place, features, details);
+  const chart = new Chart(place, features, details, cover);
   const small = $<HTMLCanvasElement>('minimap');
   const mini = new Minimap(chart, small);
   const names = gazetteer(features, details);

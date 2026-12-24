@@ -90,6 +90,12 @@ export interface Bridge {
   supports?: { at: Point; top: number; anchor?: boolean; /** The map already has this tower, so only the cables are added. */ drawn?: boolean }[];
   /** Of the steel. Grey unless it says otherwise. */
   color?: string;
+  /** Width of the footpath down each side. Without one, all the traffic runs one way. */
+  walk?: number;
+  /** Lights strung along its cables after dark. */
+  strung?: boolean;
+  /** "deco" towers step in as they rise, with a truss under the road. */
+  style?: 'deco';
 }
 
 export interface Features {

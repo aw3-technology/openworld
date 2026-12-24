@@ -1,3 +1,4 @@
+import { COVER_STEP, type LandCover, MAP_COVER } from '../geo/cover.ts';
 import { toLocal } from '../geo/geometry.ts';
 import type { Beyond, Details, Features, Place, Point } from '../geo/types.ts';
 
@@ -42,8 +43,23 @@ export class Chart {
   /** The rest of the city, once its picture has loaded. */
   private around: { picture: ImageBitmap; west: number; north: number; pixel: number; names: { name: string; at: Point }[]; bridges: Point[][] } | null = null;
 
-  constructor(place: Place, f: Features, details: Details | null) {
+  private cover: HTMLCanvasElement | null = null;
+
+  constructor(place: Place, f: Features, details: Details | null, cover: LandCover) {
     this.place = place;
+    if (cover.size > 1) {
+      // Woods, grass and sand, as a small picture stretched under the streets.
+      const c = (this.cover = document.createElement('canvas'));
+      c.width = c.height = cover.size;
+      const pixels = c.getContext('2d')!.createImageData(cover.size, cover.size);
+      cover.cells.forEach((v, i) => {
+        const tint = MAP_COVER[v];
+        if (!tint) return;
+        const at = ((cover.size - 1 - Math.floor(i / cover.size)) * cover.size + (i % cover.size)) * 4;
+        pixels.data.set([...tint, 255], at);
+      });
+      c.getContext('2d')!.putImageData(pixels, 0, 0);
+    }
     const layer = (lines: ArrayLike<number>[][], closed: boolean, look: { fill?: string; stroke?: string; width?: number }) => this.layers.push({ sheets: new Sheets(lines, closed, (look.width ?? 0) / 2), ...look });
     layer(f.land, true, { fill: '#eef0ee' });
     for (const [kind, fill] of [['plaza', '#e2dfd6'], ['green', '#b9d8a4'], ['water', '#8fbfe6']] as const) layer(f.areas.filter((a) => a.kind === kind).map((a) => a.ring), true, { fill });
@@ -73,7 +89,7 @@ export class Chart {
       west: map.west - e0,
       north: map.south + (map.high - 1) * map.step - n0,
       pixel: map.pixel,
-      names: districts.map((p) => ({ name: p.name, at: toLocal(this.place.center, ...p.center) })),
+      names: [this.place, ...districts.filter((p) => p.id !== this.place.id)].map((p) => ({ name: p.name, at: toLocal(this.place.center, ...p.center) })),
       bridges: map.bridges.map((b) => b.points.map(([e, n]): Point => [e - e0, n - n0])),
     };
   }
@@ -98,7 +114,11 @@ export class Chart {
     c.save();
     if (around) c.clip();
     const reach = Math.hypot(width, height) / 2 / scale;
-    for (const l of this.layers) {
+    for (const [i, l] of this.layers.entries()) {
+      if (i === 1 && this.cover) {
+        const side = this.cover.width * COVER_STEP;
+        c.drawImage(this.cover, -side / 2, -side / 2, side, side);
+      }
       for (const path of l.sheets.near(middle, reach)) {
         if (l.fill) {
           c.fillStyle = l.fill;
@@ -128,8 +148,13 @@ export class Chart {
     c.lineWidth = size * 0.28;
     c.strokeStyle = 'rgb(255 255 255 / 0.9)';
     c.fillStyle = '#1b2230';
+    const said: [number, number, number, number][] = [];
     for (const { name, at } of around.names) {
       const lines = name.split(/ and /);
+      const [wide, tall] = [Math.max(...lines.map((l) => c.measureText(l).width)) / 2 + size, (lines.length * size) / 1.7];
+      // Never one name on top of another. Zooming in makes room for the rest.
+      if (said.some(([e, n, w, h]) => Math.abs(e - at[0]) < w + wide && Math.abs(n - at[1]) < h + tall)) continue;
+      said.push([...at, wide, tall]);
       lines.forEach((l, i) => {
         const text = i ? `and ${l}` : l;
         const y = -at[1] + (i - (lines.length - 1) / 2) * size * 1.15;

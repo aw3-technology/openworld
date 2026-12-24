@@ -1,5 +1,5 @@
 import type { Records } from './geo/records.ts';
-import type { Details, Features, Place, StreetTrees, Terrain } from './geo/types.ts';
+import type { Cover, Details, Features, Place, StreetTrees, Terrain } from './geo/types.ts';
 
 async function json<T>(path: string): Promise<T> {
   const res = await fetch(path);
@@ -15,4 +15,6 @@ export const loadDetails = (id: string) => json<Details>(`/world/places/${encode
 /** Trees with a known species, where a city publishes them. */
 export const loadTrees = (id: string) => json<StreetTrees>(`/world/places/${encodeURIComponent(id)}/trees.json`).catch(() => null);
 /** What a city knows about its own buildings, where it says. */
+/** What the land is covered with, from satellite pictures. */
+export const loadCover = (id: string) => json<Cover>(`/world/places/${encodeURIComponent(id)}/cover.json`).catch(() => null);
 export const loadRecords = (id: string) => json<Records>(`/world/places/${encodeURIComponent(id)}/records.json`).catch(() => null);

@@ -23,7 +23,8 @@ import { storyOf } from './ui/history.ts';
 import { Sound } from './sound.ts';
 import { store } from './ui/dom.ts';
 import { CHOSEN, fetchWeather, type Weather } from './sim/weather.ts';
-import { loadDetails, loadFeatures, loadPlaces, loadRecords, loadTerrain, loadTrees } from './world.ts';
+import { LandCover } from './geo/cover.ts';
+import { loadCover, loadDetails, loadFeatures, loadPlaces, loadRecords, loadTerrain, loadTrees } from './world.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -96,6 +97,7 @@ interface Ready {
   trees: StreetTrees | null;
   city: City;
   far: Far | null;
+  cover: LandCover;
 }
 /** Districts fetched and built, ready to step into. The last few are kept. */
 const readied = new Map<string, Promise<Ready>>();
@@ -103,10 +105,10 @@ function prepare(place: Place): Promise<Ready> {
   let ready = readied.get(place.id);
   if (!ready) {
     ready = (async () => {
-      const [features, terrain, details, trees, records, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), place.city ? loadFar(place.city) : null]);
+      const [features, terrain, details, trees, records, cover, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), loadCover(place.id), place.city ? loadFar(place.city) : null]);
       addRecords(features.buildings, records);
       if (details) addStores(features.buildings, details.shops);
-      return { features, terrain, details, trees, far, city: await buildAway(place, features, terrain) };
+      return { features, terrain, details, trees, far, cover: new LandCover(cover), city: await buildAway(place, features, terrain) };
     })();
     readied.set(place.id, ready);
     ready.catch(() => readied.delete(place.id));
@@ -408,7 +410,7 @@ async function start() {
     const [ready] = await Promise.all([prepare(to), surfacesReady]);
     // While you're walking about, the work fits in between frames.
     const rest = breather(city ? 9 : 40);
-    const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far);
+    const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far, ready.cover);
     if (city) {
       const [e, n] = at?.() ?? [0, 0];
       const time = shownTime();
@@ -514,7 +516,7 @@ async function start() {
   }
 
   /** Connects the page to a district. Everything it listens to ends when you leave for the next one. */
-  function settleIn(world: PlaceScene, walker: Walker, { features, details, far }: Ready) {
+  function settleIn(world: PlaceScene, walker: Walker, { features, details, far, cover }: Ready) {
   const eyes = $<HTMLInputElement>('eyes');
   eyes.checked = walker.ownEyes = store.get('eyes', false);
   eyes.addEventListener('change', () => {
@@ -660,7 +662,7 @@ async function start() {
     if (e.code === 'Escape') showCard(null);
   });
 
-  game = play({ world, walker, place, features, details, phone, hint, go, sync, far, districts: places.filter((p) => p.city && p.city === place.city), jump });
+  game = play({ world, walker, place, features, details, cover, phone, hint, go, sync, far, districts: places.filter((p) => p.city && p.city === place.city), jump });
   if (walker.active) sync();
 
   let landingScroll = 0;

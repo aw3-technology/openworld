@@ -9,6 +9,9 @@ export const WOOD = 4;
 export const BARE = 5;
 export const MARSH = 6;
 
+/** Land cover in the colours of a map. */
+export const MAP_COVER: Record<number, [number, number, number] | undefined> = { [GRASS]: [207, 226, 188], [SCRUB]: [203, 217, 178], [WOOD]: [182, 212, 160], [BARE]: [239, 229, 203], [MARSH]: [190, 217, 205] };
+
 /** Two squares to a byte, then as text so it fits in a JSON file. */
 export function packCover(cells: Uint8Array): string {
   let s = '';

@@ -97,6 +97,23 @@ async function download(): Promise<Element[]> {
   return [...seen.values()];
 }
 
+/** Joins islands to the shore with a cut of no width, so one ring can describe a lake with an island in it. */
+function keyhole([outer, ...holes]: Ring[]): Ring {
+  let ring = outer;
+  for (const hole of holes) {
+    if (hole.length < 3) continue;
+    let [best, from, to] = [Infinity, 0, 0];
+    ring.forEach((p, i) => hole.forEach((q, j) => {
+      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (d < best) [best, from, to] = [d, i, j];
+    }));
+    const turned = Math.sign(signedArea(hole)) === Math.sign(signedArea(ring)) ? [...hole].reverse() : hole;
+    const start = turned.indexOf(hole[to]);
+    ring = [...ring.slice(0, from + 1), ...turned.slice(start), ...turned.slice(0, start + 1), ...ring.slice(from)];
+  }
+  return ring;
+}
+
 const elements: Element[] = a.from ? JSON.parse(readFileSync(a.from, 'utf8')).elements : await download();
 if (a.save) writeFileSync(a.save, JSON.stringify({ elements }));
 
@@ -210,7 +227,9 @@ for (const e of elements) {
   } else if (t.natural === 'coastline') {
     coast.push(line(e.geometry ?? []));
   } else if (t.building || t['building:part']) {
-    if (t.building === 'no' || t.location === 'underground' || Number(t.layer) < 0) continue;
+    if (t.building === 'no' || (t['building:part'] === 'no' && !t.building) || t.location === 'underground' || Number(t.layer) < 0) continue;
+    // Bridge towers and masts are thin steel rather than buildings, and have hand-made models.
+    if (t['bridge:support'] || t.man_made === 'communications_tower' || (t['building:part'] && t['building:material'] === 'steel' && polygons(e).every(([r]) => r && Math.abs(signedArea(r)) < 14))) continue;
     const known = metres(t.height) ?? (Number(t['building:levels']) * 3.5 || undefined);
     const base = metres(t.min_height) ?? (Number(t['building:min_level']) * 3.5 || 0);
     const color = t['building:colour'];
@@ -257,7 +276,7 @@ for (const e of elements) {
     piers.push(...polys.map((p) => p[0]).filter(within));
   } else {
     const kind: AreaKind = t.natural === 'water' ? 'water' : t.place === 'square' ? 'plaza' : 'green';
-    for (const [ring] of polygons(e)) if (within(ring)) areas.push({ kind, ring });
+    for (const rings of polygons(e)) if (within(rings[0])) areas.push({ kind, ring: keyhole(rings) });
   }
 }
 
@@ -322,6 +341,7 @@ const place: Place = {
   sources: [
     '© OpenStreetMap contributors',
     'Elevation from Mapterhorn (mapterhorn.com/attribution)',
+    'Land cover from ESA WorldCover 2021, CC BY 4.0: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium',
     // The Copernicus licence asks for this wording wherever its heights may be used.
     'Contains elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.',
   ],

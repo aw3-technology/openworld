@@ -384,7 +384,7 @@ dialog p { margin-top: 0.4rem; color: var(--soft); }
 .picked h2 { font-size: 1.3rem; padding: 0; }
 .famous { position: absolute; left: 1.3rem; right: 1.3rem; top: 5.2rem; display: flex; gap: 0.45rem; overflow-x: auto; scrollbar-width: none; padding-block: 0.3rem 0.8rem; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 3rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 3rem), transparent); }
 .famous[hidden], #atlas:has(#results li) .famous { display: none; }
-.famous button { flex: none; font: inherit; font-size: 0.92rem; font-weight: 600; color: var(--ink); padding: 0.45rem 0.95rem; border-radius: 999px; background: var(--frost); border: 1px solid var(--edge); box-shadow: var(--lift-small), var(--shine); cursor: pointer; }
+.famous button { flex: none; font: inherit; text-decoration: none; font-size: 0.92rem; font-weight: 600; color: var(--ink); padding: 0.45rem 0.95rem; border-radius: 999px; background: var(--frost); border: 1px solid var(--edge); box-shadow: var(--lift-small), var(--shine); cursor: pointer; }
 .famous button:hover, .famous button:focus-visible { background: var(--fill); }
 #share-spot { position: absolute; right: 1.3rem; bottom: 1.3rem; background: var(--frost); }
 

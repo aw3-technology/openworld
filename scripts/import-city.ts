@@ -31,6 +31,7 @@ for (const d of city.districts) {
   try {
     const spawn = toLocal(d.at, ...d.spawn).map(Math.round).join();
     run('import-place.ts', ['--id', d.id, '--name', d.name, '--region', city.region, '--city', city.name, '--at', d.at.join(), '--radius', `${d.radius}`, '--timezone', city.timezone, `--spawn=${spawn}`, '--heading', `${d.heading}`, '--by', city.by], 'map');
+    if (spawnSync(process.execPath, [script('import-cover.ts'), '--id', d.id], { stdio: 'inherit' }).status) throw new Error('import-cover.ts');
     run('import-details.ts', ['--id', d.id], 'details');
     if (a.city === 'san-francisco') run('import-sf-trees.ts', ['--id', d.id], 'trees');
     if (a.city === 'san-francisco') {

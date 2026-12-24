@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { contains, square } from '../geo/geometry.ts';
 import { SPECIES, speciesOf, type TreeForm } from '../geo/species.ts';
 import type { Area, Point, Road, StreetTrees } from '../geo/types.ts';
@@ -126,12 +127,39 @@ const foliage = () => sway(new THREE.MeshStandardMaterial({ map: leaves(), alpha
 /** The leaves every tree shares. */
 export const leafy = () => (leafMaterial ??= foliage());
 
+/** Where trees stand in the woods, clear of roads, paths and buildings. */
+export function wild(cover: LandCover, roads: Road[], clear: (e: number, n: number) => boolean): Point[] {
+  const used = new Set<number>();
+  for (const r of roads) {
+    const reach = r.width / 2 + 1.6;
+    for (let i = 1; i < r.points.length; i++) {
+      const [a, b] = [r.points[i - 1], r.points[i]];
+      const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.5) || 1;
+      for (let k = 0; k <= steps; k++) {
+        const [e, n] = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
+        for (let x = -reach; x <= reach; x += 2.5) for (let y = -reach; y <= reach; y += 2.5) used.add(square((e + x) / 2.5, (n + y) / 2.5));
+      }
+    }
+  }
+  const out: Point[] = [];
+  const half = ((cover.size - 1) / 2) * COVER_STEP;
+  const gap = 7.5;
+  for (let y = -half; y < half; y += gap) for (let x = -half; x < half; x += gap) {
+    const seed = x * 1.7 + y * 3.3;
+    const [e, n] = [x + hash(seed) * gap, y + hash(seed + 0.5) * gap];
+    const kind = cover.at(e, n);
+    if (kind !== WOOD && !(kind === SCRUB && hash(seed + 0.9) < 0.12)) continue;
+    if (!used.has(square(e / 2.5, n / 2.5)) && clear(e, n)) out.push([Math.round(e * 10) / 10, Math.round(n * 10) / 10]);
+  }
+  return out;
+}
+
 /** Every tree in a place, each in the shape and colour of its kind. */
 export class Trees implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
 
-  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean) {
+  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = []) {
     const taken = new Set<string>();
     const kinds = planted?.species.map(speciesOf) ?? [];
     const lists = new Map<TreeForm, Spot[]>();
@@ -153,6 +181,13 @@ export class Trees implements Layer {
     const usual = ['Platanus', 'Hesperocyparis', 'Eucalyptus', 'Ficus', 'Pinus', 'Magnolia', 'Ulmus'].map(speciesOf);
     others.forEach(([e, n], i) => {
       if (!taken.has(`${Math.round(e / 5)},${Math.round(n / 5)}`)) grow(e, n, usual[Math.floor(hash(i * 1.7) * usual.length)], 0, i + 5e4);
+    });
+    // Woods nobody has counted the trees of. Monterey cypress and pine, blue gum and coast live oak are what grows wild here.
+    const forest = ['Eucalyptus', 'Hesperocyparis', 'Hesperocyparis', 'Pinus', 'Eucalyptus', 'Quercus agrifolia'].map(speciesOf);
+    woods.forEach(([e, n], i) => {
+      // Neighbours tend to be the same kind.
+      const stand = hash(Math.floor(e / 70) * 3.1 + Math.floor(n / 70) * 7.7);
+      if (!taken.has(`${Math.round(e / 5)},${Math.round(n / 5)}`)) grow(e, n, forest[Math.floor((hash(i * 1.3) < 0.7 ? stand : hash(i * 2.9)) * forest.length)], 0, i + 9e4);
     });
     const material = leafy();
     const [near, far] = few ? [38, 420] : [85, 1250];
@@ -222,8 +257,11 @@ export class Meadow implements Layer {
   private site: Site;
   private reach: number;
 
-  constructor(areas: Area[], roads: Road[], site: Site, few: boolean) {
+  private cover: LandCover;
+
+  constructor(areas: Area[], roads: Road[], site: Site, few: boolean, cover: LandCover) {
     this.site = site;
+    this.cover = cover;
     this.reach = few ? 13 : 26;
     this.greens = areas.filter((a) => a.kind === 'green').map(({ ring }) => {
       const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
@@ -271,7 +309,7 @@ export class Meadow implements Layer {
     let yes = this.known.get(key);
     if (yes === undefined) {
       const [e, n] = [i * size, j * size];
-      yes = this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) && !this.site.pavement(e, n) && !this.onPath(e, n);
+      yes = (this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) || [GRASS, SCRUB, WOOD, MARSH].includes(this.cover.at(e, n))) && !this.site.built(e, n) && !this.site.pavement(e, n) && !this.onPath(e, n);
       if (this.known.size > 60_000) this.known.clear();
       this.known.set(key, yes);
     }

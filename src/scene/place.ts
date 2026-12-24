@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { BARE, COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
+import { Masts } from '../modules/masts.ts';
 import { contains, Inside, toLocal } from '../geo/geometry.ts';
 import { slopeAt } from '../geo/terrain.ts';
 import type { Bridge, Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
@@ -16,7 +18,7 @@ import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
 import { CAR_KINDS, carGeometry } from '../modules/vehicles.ts';
-import { bridgeLanes, bridgeMeshes, Decks } from './bridge.ts';
+import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, PAVEMENT_Y, WATER_Y, type City, type Shape } from './build.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
@@ -27,7 +29,7 @@ import { Interior } from './interior.ts';
 import { Heavens } from './heavens.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
-import { Meadow, Trees } from '../modules/flora.ts';
+import { Meadow, Trees, wild } from '../modules/flora.ts';
 import { cross, crossings, drive, flows } from '../sim/flow.ts';
 import { bustle, hash, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
 import { aroundPole, direction, litPart, moonAt, siderealTime, type Vec } from '../sim/heavens.ts';
@@ -67,6 +69,24 @@ function unpack(shape: Shape): THREE.BufferGeometry {
   return g;
 }
 
+/** Grass, scrub, woodland and bare ground as the four channels of a small picture. */
+function coverPicture({ cells, size }: LandCover): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  cells.forEach((v, i) => {
+    const channel = v === GRASS || v === MARSH ? 0 : v === SCRUB ? 1 : v === WOOD ? 2 : v === BARE ? 3 : -1;
+    if (channel >= 0) data[i * 4 + channel] = 255;
+  });
+  const t = new THREE.DataTexture(data, size, size);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+/** California's hills are green after the winter rain and gold by summer. 0 is green. */
+function dryness(latitude: number): number {
+  const month = (new Date().getMonth() + (latitude < 0 ? 6 : 0)) % 12;
+  return [0.05, 0, 0, 0.12, 0.4, 0.75, 0.95, 1, 1, 0.9, 0.55, 0.25][month];
+}
+
 export class PlaceScene {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(58, 1, 0.4, 15_000);
@@ -77,6 +97,7 @@ export class PlaceScene {
   private features: Features;
   private solids: Solids;
   private city: City;
+  private cover: LandCover;
   private terrain: Terrain;
   private buildingMeshes!: THREE.Mesh[];
   private sun = new THREE.DirectionalLight('#ffffff', 3);
@@ -130,13 +151,14 @@ export class PlaceScene {
   private ambient: THREE.WebGLRenderTarget | null = null;
 
   /** Builds a place, stopping for breath wherever `rest` says to, so the screen never freezes. */
-  static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far]: [Place, Features, Terrain, City, Details | null, StreetTrees | null, Far | null]): Promise<PlaceScene> {
-    const world = new PlaceScene(place, f, terrain, city, far);
+  static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far, cover]: [Place, Features, Terrain, City, Details | null, StreetTrees | null, Far | null, LandCover]): Promise<PlaceScene> {
+    const world = new PlaceScene(place, f, terrain, city, far, cover);
     for (const _ of world.fill(f, city, details, trees, far)) await rest();
     return world;
   }
 
-  private constructor(place: Place, f: Features, terrain: Terrain, city: City, far: Far | null) {
+  private constructor(place: Place, f: Features, terrain: Terrain, city: City, far: Far | null, cover: LandCover) {
+    this.cover = cover;
     this.place = place;
     this.far = far;
     this.terrain = terrain;
@@ -173,7 +195,7 @@ export class PlaceScene {
     const signals = details?.props.signal ?? [];
     const zebra = crossings(f.roads, signals);
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
-    this.walkLanes = [...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     yield;
     this.cars = [];
     for (const kind of CAR_KINDS) {
@@ -190,9 +212,9 @@ export class PlaceScene {
     const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
-    this.add(new Trees(trees, f.trees, site, month, few));
+    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, this.canStand.bind(this))));
     yield;
-    this.add(new Meadow(f.areas, f.roads, site, few));
+    this.add(new Meadow(f.areas, f.roads, site, few, this.cover));
     yield;
     this.add(new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
     yield;
@@ -219,7 +241,7 @@ export class PlaceScene {
     }
     this.landmarks = new Landmarks(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
     yield;
-    this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far));
+    this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far), new Masts(place, site));
     if (far) this.add(new Beyond(place, far, () => this.dome.horizon.value, few));
     yield;
     const { instead } = this.landmarks;
@@ -572,33 +594,52 @@ export class PlaceScene {
 
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uWet: this.wet });
+      Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uWet: this.wet, uCover: { value: coverPicture(this.cover) }, uSpan: { value: this.cover.size * COVER_STEP }, uDry: { value: dryness(this.place.center[0]) } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float kind; varying float vKind; varying vec3 vGround; varying vec3 vUp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vGround = position; vUp = normal;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying float vKind; varying vec3 vGround; varying vec3 vUp; uniform sampler2D uNoise; uniform float uWet;\n${SURFACE_GLSL}`)
+        .replace('#include <common>', `#include <common>\nvarying float vKind; varying vec3 vGround; varying vec3 vUp; uniform sampler2D uNoise, uCover; uniform float uWet, uSpan, uDry;\n${SURFACE_GLSL}`)
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          vec2 at = vGround.xz; float dryable = 1.0 - step(2.5, vKind) * step(vKind, 3.5);
+          vec2 at = vGround.xz; float dryable = 1.0 - step(2.5, vKind) * step(vKind, 3.5) - step(4.5, vKind);
           float coarse = texture2D(uNoise, at / 47.0).r - 0.5;
           float fine = texture2D(uNoise, at / 5.3).r - 0.5;
           float wide = texture2D(uNoise, at / 210.0).r - 0.5;
-          float stuff = vKind > 2.5 ? 2.0 : vKind > 1.5 ? 1.0 : 0.0;
+          // What grows here: grass, scrub, woodland and bare ground, with ragged edges.
+          vec4 grows = vec4(0.0); float wildness = 0.0;
+          if (vKind > 2.5 && (vKind < 3.5 || vKind > 4.5)) {
+            vec2 off = vec2(fine + coarse, texture2D(uNoise, at / 9.1 + 0.37).r - 0.5 + coarse) * 11.0;
+            grows = texture2D(uCover, vec2(at.x + off.x, -at.y + off.y) / uSpan + 0.5);
+            wildness = min(1.0, dot(grows, vec4(1.0)));
+            if (vKind > 4.5) wildness = smoothstep(0.32, 0.6, wildness + fine * 0.25);
+          }
+          bool land = vKind > 4.5 && wildness < 0.5;
+          float stuff = land ? 1.0 : vKind > 4.5 ? 2.0 : vKind > 2.5 ? 2.0 : vKind > 1.5 ? 1.0 : 0.0;
           float size = stuff > 1.5 ? 2.4 : 3.0;
           // Two sizes of the same scan, mixed unevenly, so the repeat never shows.
           vec2 turned = mat2(0.8, 0.6, -0.6, 0.8) * at / (size * 2.7);
           float blend = smoothstep(-0.12, 0.12, fine + coarse * 0.6);
           vec3 grain = mix(matColour(stuff, at / size), matColour(stuff, turned), blend * 0.6);
           vec3 bump = mix(matSurface(stuff, at / size), matSurface(stuff, turned), blend * 0.6);
-          if (vKind > 3.5) {
+          if (vKind > 2.5 && (vKind < 3.5 || vKind > 4.5) && !land) {
+            vec3 lawn = vec3(0.108, 0.175, 0.052) * grain * (1.0 + coarse * 0.7 + wide * 0.5);
+            vec3 meadow = mix(vec3(0.125, 0.165, 0.055), vec3(0.42, 0.32, 0.14), uDry * clamp(0.75 + coarse * 1.4 + wide, 0.0, 1.0)) * grain * (1.0 + coarse * 0.8);
+            vec3 bush = mix(vec3(0.085, 0.105, 0.045), vec3(0.17, 0.15, 0.075), clamp(fine * 2.0 + 0.4 + coarse, 0.0, 1.0)) * grain;
+            vec3 litter = mix(vec3(0.085, 0.062, 0.036), vec3(0.075, 0.095, 0.035), clamp(fine * 2.6 + coarse * 2.0 + 0.35, 0.0, 1.0)) * mix(vec3(1.0), grain, 0.8);
+            float high = smoothstep(5.0, 16.0, vGround.y + coarse * 5.0);
+            vec3 sand = mix(vec3(0.56, 0.44, 0.28), vec3(0.24, 0.185, 0.12), high) * (1.0 + coarse * 0.35 + fine * 0.2 + wide * 0.3) * mix(vec3(1.0), grain, 0.35);
+            vec3 natural = (meadow * grows.r + bush * grows.g + litter * grows.b + sand * grows.a) / max(0.001, dot(grows, vec4(1.0)));
+            // Parks stay lawns unless something else is known to grow there.
+            diffuseColor.rgb = vKind < 3.5 ? mix(lawn, natural, clamp(grows.g + grows.b * 0.85 + grows.a, 0.0, 1.0)) : natural;
+            // Too steep for soil.
+            float cliff = smoothstep(0.86, 0.7, vUp.y + fine * 0.12);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.155, 0.11) * (1.0 + coarse * 0.9 + 0.35 * sin(vGround.y * 1.7 + coarse * 9.0)) * matColour(5.0, vec2(at.x + at.y, vGround.y) / 5.0), cliff);
+          } else if (vKind > 3.5 && vKind < 4.5) {
             // Kerbstones, a little lighter, with a joint every couple of metres.
             diffuseColor.rgb *= matColour(5.0, at / 1.7) * (1.0 + coarse * 0.3);
             bump = matSurface(5.0, at / 1.7);
-          } else if (vKind > 2.5) {
-            diffuseColor.rgb *= grain * (1.0 + coarse * 0.7 + wide * 0.5);
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.12, 0.72), clamp(coarse + wide + 0.3, 0.0, 1.0) * 0.6);
           } else if (vKind > 1.5) {
             vec2 t = at / 1.5; vec2 w = fwidth(t) + 0.0001;
             vec2 j = smoothstep(vec2(0.008) + w, vec2(0.0), min(fract(t), 1.0 - fract(t)));
@@ -621,7 +662,8 @@ export class PlaceScene {
         )
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = mix(clamp(bump.z * 0.85 + 0.15, 0.3, 1.0), 0.32, uWet * dryable);
-          roughnessFactor = mix(roughnessFactor, 0.04, puddle);`)
+          roughnessFactor = mix(roughnessFactor, 0.04, puddle);
+          if (vKind > 2.5 && (vKind < 3.5 || vKind > 4.5) && !land) roughnessFactor = 1.0;`)
         .replace('#include <normal_fragment_maps>', `vec3 lift = normalize(vUp + vec3(bump.x, 0.0, bump.y) * (1.0 - puddle) * 0.9);
           normal = normalize((viewMatrix * vec4(lift, 0.0)).xyz);`);
     };
