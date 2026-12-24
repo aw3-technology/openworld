@@ -98,6 +98,8 @@ export interface Bridge {
   strung?: boolean;
   /** "deco" towers step in as they rise, with a truss under the road. */
   style?: 'deco';
+  /** Steel arches holding up the road, each from one foot to the other. */
+  arches?: [Point, Point][];
 }
 
 export interface Features {

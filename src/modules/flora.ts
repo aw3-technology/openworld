@@ -160,7 +160,7 @@ export class Trees implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
 
-  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = []) {
+  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = [], open: (e: number, n: number) => boolean = () => true) {
     const taken = new Set<string>();
     const kinds = planted?.species.map(speciesOf) ?? [];
     const lists = new Map<TreeForm, Spot[]>();
@@ -169,6 +169,7 @@ export class Trees implements Layer {
       lists.get(form)!.push(spot);
     };
     const grow = (e: number, n: number, kind: number, trunk: number, seed: number) => {
+      if (!open(e, n)) return;
       const s = SPECIES[kind];
       const grown = trunk ? THREE.MathUtils.clamp(0.42 + trunk / 22, 0.42, 1.25) : 0.7 + hash(seed) * 0.4;
       const tint = new THREE.Color(leafColour(kind, month).color).multiplyScalar(0.86 + hash(seed + 0.4) * 0.26);
@@ -254,6 +255,7 @@ export class Meadow implements Layer {
   object = new THREE.Group();
   private meshes: THREE.InstancedMesh[];
   private greens: { ring: Point[]; box: [number, number, number, number] }[];
+  private water: Inside;
   private known = new Map<number, boolean>();
   private paths = new Map<number, { a: Point; b: Point; wide: number }[]>();
   private last = new THREE.Vector3(Infinity, 0, 0);
@@ -266,6 +268,7 @@ export class Meadow implements Layer {
     this.site = site;
     this.cover = cover;
     this.reach = few ? 13 : 26;
+    this.water = new Inside(areas.filter((a) => a.kind === 'water').map((a) => a.ring));
     this.greens = areas.filter((a) => a.kind === 'green').map(({ ring }) => {
       const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
       return { ring, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
@@ -312,7 +315,7 @@ export class Meadow implements Layer {
     let yes = this.known.get(key);
     if (yes === undefined) {
       const [e, n] = [i * size, j * size];
-      yes = (this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) || [GRASS, SCRUB, WOOD, MARSH].includes(this.cover.at(e, n))) && !this.site.built(e, n) && !this.site.pavement(e, n) && !this.onPath(e, n);
+      yes = (this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) || [GRASS, SCRUB, WOOD, MARSH].includes(this.cover.at(e, n))) && !this.site.built(e, n) && !this.site.pavement(e, n) && !this.onPath(e, n) && !this.water.has(e, n);
       if (this.known.size > 60_000) this.known.clear();
       this.known.set(key, yes);
     }

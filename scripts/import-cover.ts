@@ -2,6 +2,7 @@
  * Adds what the land is covered with (grass, scrub, trees, bare ground) to a place.
  *
  *   npm run cover -- --id golden-gate [--id mission …]     or  --all
+ *   --open is for hills with hardly a tree on them, which satellites take for woods
  *
  * From ESA WorldCover 2021, which reads it off satellite pictures in ten-metre squares.
  */
@@ -10,9 +11,9 @@ import { parseArgs } from 'node:util';
 import { fromUrl } from 'geotiff';
 import { toLatLon } from '../src/geo/geometry.ts';
 import { COVER_STEP, packCover } from '../src/geo/cover.ts';
-import type { Cover, Place } from '../src/geo/types.ts';
+import type { Cover, Features, Place, Point } from '../src/geo/types.ts';
 
-const { values: a } = parseArgs({ options: { id: { type: 'string', multiple: true }, all: { type: 'boolean' } } });
+const { values: a } = parseArgs({ options: { id: { type: 'string', multiple: true }, all: { type: 'boolean' }, open: { type: 'boolean' } } });
 const root = new URL('../world/places/', import.meta.url);
 const ids = a.all ? readdirSync(root).filter((d) => existsSync(new URL(`${d}/place.json`, root))) : a.id ?? [];
 if (!ids.length) throw new Error('Needs --id, or --all.');
@@ -44,6 +45,25 @@ for (const id of ids) {
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const [la, lo] = at(i, j);
     cells[j * size + i] = CLASS[band[(y(la) - window[1]) * wide + x(lo) - window[0]]] ?? 0;
+  }
+  if (a.open) {
+    // Dark scrub looks like woodland from space. Trees are kept where people planted them, round buildings and by the bay.
+    const { buildings, roads }: Features = JSON.parse(readFileSync(new URL(`${id}/features.json`, root), 'utf8'));
+    const near = (points: Point[], reach: number) => {
+      const s = new Set<number>();
+      const r = Math.ceil(reach / COVER_STEP);
+      for (const [e, n] of points) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (Math.hypot(i, j) <= r) s.add((Math.round(n / COVER_STEP) + half + j) * size + Math.round(e / COVER_STEP) + half + i);
+      return s;
+    };
+    const homes = buildings.map((b) => b.rings[0][0]);
+    const [planted, lived] = [near(homes.filter((_, i) => i % 2), 40), near([...homes, ...roads.filter((r) => r.kind === 'major').flatMap((r) => r.points)], 30)];
+    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+      const k = j * size + i;
+      const [la, lo] = at(i, j);
+      const town = la > 37.8465 && lo > -122.4985;
+      if (cells[k] === 4 && !town && !planted.has(k)) cells[k] = (Math.floor(i / 3) * 7 + Math.floor(j / 3) * 13) % 5 ? 3 : 2;
+      if (cells[k] === 1 && !town && !lived.has(k)) cells[k] = 2;
+    }
   }
   const cover: Cover = { source: 'ESA WorldCover 2021, CC BY 4.0', size, cells: packCover(cells) };
   writeFileSync(new URL(`${id}/cover.json`, root), JSON.stringify(cover));

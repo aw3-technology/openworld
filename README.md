@@ -63,7 +63,7 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md). Full docu
 ## Licences
 
 - Code: [AGPL-3.0-or-later](LICENSE)
-- World data in `world/`: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors
+- World data in `world/`, and the harbor's docks in `src/modules/south-beach.json`: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors
 - Coastlines: Natural Earth, public domain
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution), see `world/LICENSE.md`
 - Land cover: [ESA WorldCover 2021](https://esa-worldcover.org/en), CC BY 4.0. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium

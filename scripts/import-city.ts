@@ -13,7 +13,7 @@ import { toLocal } from '../src/geo/geometry.ts';
 
 const { values: a } = parseArgs({ options: { city: { type: 'string' }, keep: { type: 'string', default: './downloads' }, only: { type: 'string' } } });
 if (!a.city) throw new Error('Needs --city, a file name in world/cities.');
-interface District { id: string; name: string; at: [number, number]; radius: number; spawn: [number, number]; heading: number }
+interface District { id: string; name: string; at: [number, number]; radius: number; spawn: [number, number]; heading: number; /** Hills with hardly a tree on them. */ open?: boolean }
 const city: { name: string; region: string; timezone: string; by: string; districts: District[] } = JSON.parse(readFileSync(new URL(`../world/cities/${a.city}.json`, import.meta.url), 'utf8'));
 mkdirSync(a.keep, { recursive: true });
 const only = a.only?.split(',');
@@ -31,7 +31,7 @@ for (const d of city.districts) {
   try {
     const spawn = toLocal(d.at, ...d.spawn).map(Math.round).join();
     run('import-place.ts', ['--id', d.id, '--name', d.name, '--region', city.region, '--city', city.name, '--at', d.at.join(), '--radius', `${d.radius}`, '--timezone', city.timezone, `--spawn=${spawn}`, '--heading', `${d.heading}`, '--by', city.by], 'map');
-    if (spawnSync(process.execPath, [script('import-cover.ts'), '--id', d.id], { stdio: 'inherit' }).status) throw new Error('import-cover.ts');
+    if (spawnSync(process.execPath, [script('import-cover.ts'), '--id', d.id, ...(d.open ? ['--open'] : [])], { stdio: 'inherit' }).status) throw new Error('import-cover.ts');
     run('import-details.ts', ['--id', d.id], 'details');
     if (a.city === 'san-francisco') run('import-sf-trees.ts', ['--id', d.id], 'trees');
     if (a.city === 'san-francisco') {

@@ -1,0 +1,155 @@
+import * as THREE from 'three';
+import type { Building, Features, Point } from '../geo/types.ts';
+import { merge, squeeze } from '../scene/shapes.ts';
+import type { Geo } from './landmarks.ts';
+import { area } from './walls.ts';
+
+/** Shopfronts: finds the walls that face a street, and dresses them. */
+export interface Front {
+  building: Building;
+  /** Middle of the wall, and the way it faces. */
+  at: Point;
+  out: Point;
+  length: number;
+  /** A steady number for choosing colours. */
+  seed: number;
+  street: string;
+}
+
+const near = (p: Point, a: Point, b: Point): { gap: number; to: Point } => {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  const to: Point = [a[0] + dx * t, a[1] + dy * t];
+  return { gap: Math.hypot(p[0] - to[0], p[1] - to[1]), to };
+};
+
+/** Every wall at least `least` metres long that looks onto one of these streets, inside a patch of the map. */
+export function frontsOn(features: Features, streets: Record<string, number>, [w, s, e, n]: [number, number, number, number], least = 4): Front[] {
+  const inside = (p: Point) => p[0] > w && p[0] < e && p[1] > s && p[1] < n;
+  const lines = features.roads.filter((r) => r.name && r.name in streets).flatMap((r) => r.points.slice(1).map((q, i) => ({ a: r.points[i], b: q, name: r.name!, reach: streets[r.name!] })));
+  const found: Front[] = [];
+  for (const building of features.buildings) {
+    if (building.base > 0 || building.height < 4 || !building.rings[0].some(inside)) continue;
+    const ring = area(building.rings[0]) > 0 ? building.rings[0] : [...building.rings[0]].reverse();
+    ring.forEach((p, i) => {
+      const q = ring[(i + 1) % ring.length];
+      const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const at: Point = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      if (length < least || !inside(at)) return;
+      const out: Point = [(q[1] - p[1]) / length, (p[0] - q[0]) / length];
+      let best: { gap: number; to: Point; street: string } | null = null;
+      for (const l of lines) {
+        const hit = near(at, l.a, l.b);
+        if (hit.gap < l.reach && (!best || hit.gap < best.gap)) best = { ...hit, street: l.name };
+      }
+      // It has to look at the street, not along it.
+      if (!best || ((best.to[0] - at[0]) * out[0] + (best.to[1] - at[1]) * out[1]) / (best.gap || 1) < 0.85) return;
+      const id = Number(building.id.replace(/\D/g, '').slice(-6));
+      found.push({ building, at, out, length, seed: id + i * 13, street: best.street });
+    });
+  }
+  return found;
+}
+
+/** Turns what stands on a wall, x along it and z out from it, into its place in the world. */
+export const onWall = (g: Geo[], f: Front, up: number): Geo[] => g.map((x) => x.rotateY(Math.atan2(f.out[0], -f.out[1])).translate(f.at[0], up, -f.at[1]));
+
+export interface Board { text: string; color: string; back: string; /** Written downwards. */ tall?: boolean; font?: string }
+/** Painted and neon signs, all on one picture and drawn in one go. */
+export class Boards {
+  private quads: THREE.BufferGeometry[] = [];
+  private boards: Board[];
+  private slot = 1 / 8;
+  constructor(boards: Board[]) {
+    this.boards = boards;
+  }
+  /** Hangs board `k` flat on a wall, both faces if `twice`. */
+  hang(k: number, wide: number, high: number, place: (g: Geo) => Geo, twice = false) {
+    const b = this.boards[k % this.boards.length];
+    const i = k % this.boards.length;
+    const [u, v] = [(i % 8) * this.slot, 1 - (Math.floor(i / 8) + 1) * this.slot];
+    // Tall boards are written on their side of the picture, a third as wide as they are high.
+    const [w, h] = b.tall ? [0.3, 1] : [1, 0.3];
+    for (const s of twice ? [0, Math.PI] : [0]) {
+      const g = new THREE.PlaneGeometry(wide, high);
+      const uv = g.getAttribute('uv');
+      for (let j = 0; j < uv.count; j++) uv.setXY(j, u + (0.5 + (uv.getX(j) - 0.5) * w * 0.98) * this.slot, v + (0.5 + (uv.getY(j) - 0.5) * h * 0.98) * this.slot);
+      this.quads.push(place(g.translate(0, 0, 0.03).rotateY(s)));
+    }
+  }
+  mesh(night: { value: number }): THREE.Mesh | null {
+    if (!this.quads.length) return null;
+    const c = document.createElement('canvas');
+    c.width = c.height = 2048;
+    const g = c.getContext('2d')!;
+    const cell = 2048 * this.slot;
+    this.boards.forEach((b, i) => {
+      g.save();
+      g.translate((i % 8) * cell + cell / 2, Math.floor(i / 8) * cell + cell / 2);
+      const [w, h] = b.tall ? [cell * 0.3, cell] : [cell, cell * 0.3];
+      g.beginPath();
+      g.rect(-w / 2, -h / 2, w, h);
+      g.clip();
+      g.fillStyle = b.back;
+      g.fillRect(-w / 2, -h / 2, w, h);
+      g.strokeStyle = g.fillStyle = b.color;
+      g.lineWidth = 5;
+      g.strokeRect(-w / 2 + 6, -h / 2 + 6, w - 12, h - 12);
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const face = b.font ?? '"Songti SC", "Noto Serif CJK SC", "SimSun", Georgia, serif';
+      if (b.tall) {
+        const signs = [...b.text];
+        const step = (h - 26) / signs.length;
+        g.font = `700 ${Math.min(w * 0.76, step * 0.92)}px ${face}`;
+        signs.forEach((x, k) => g.fillText(x, 0, -h / 2 + 13 + step * (k + 0.5)));
+      } else {
+        let size = h * 0.66;
+        g.font = `700 ${size}px ${face}`;
+        size = Math.min(size, (size * (w - 28)) / g.measureText(b.text).width);
+        g.font = `700 ${size}px ${face}`;
+        g.fillText(b.text, 0, 3);
+      }
+      g.restore();
+    });
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const m = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', roughness: 0.5 });
+    m.onBeforeCompile = (s) => {
+      s.uniforms.uNight = night;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= uNight * 1.5;');
+    };
+    const mesh = new THREE.Mesh(joined(this.quads), m);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+}
+/** Joins flat pictures without the extras painted pieces carry. */
+function joined(quads: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const out: Record<string, number[]> = { position: [], normal: [], uv: [] };
+  for (const q of quads) {
+    const flat = q.toNonIndexed();
+    for (const k of Object.keys(out)) out[k].push(...(flat.getAttribute(k).array as Float32Array));
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [k, v] of Object.entries(out)) g.setAttribute(k, new THREE.Float32BufferAttribute(v, k === 'uv' ? 2 : 3));
+  return g;
+}
+
+/** Splits painted pieces into blocks about 90 metres across, so the far ones needn't be drawn. */
+export function inBlocks(pieces: { at: Point; geos: Geo[] }[], material: THREE.Material): THREE.Group {
+  const group = new THREE.Group();
+  const cells = new Map<string, Geo[]>();
+  for (const { at, geos } of pieces) {
+    const key = `${Math.floor(at[0] / 90)},${Math.floor(at[1] / 90)}`;
+    cells.set(key, [...(cells.get(key) ?? []), ...geos]);
+  }
+  for (const geos of cells.values()) {
+    if (!geos.length) continue;
+    const m = new THREE.Mesh(squeeze(merge(geos)), material);
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+  }
+  return group;
+}

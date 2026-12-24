@@ -3,7 +3,7 @@ import { contains, Inside, square, toLocal } from '../geo/geometry.ts';
 import { BARE, COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { Masts } from '../modules/masts.ts';
 import { slopeAt } from '../geo/terrain.ts';
-import type { Bridge, Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
+import type { Bridge, Building, Details, Features, Place, Point, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { farFigure, type Figure, FIGURES, figureGeometry } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
 import { Beyond, type Far } from '../modules/beyond.ts';
@@ -13,6 +13,9 @@ import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Moment, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
 import { Props } from '../modules/props.ts';
+import { Harbor, harborDecks } from '../modules/harbor.ts';
+import { Shore } from '../modules/shore.ts';
+import { openGround } from '../modules/sights.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
@@ -209,8 +212,9 @@ export class PlaceScene {
       ...b,
       points: b.points.map(([e, n, up]): [number, number, number] => [e - e0, n - n0, up]),
       supports: b.supports?.map((s) => ({ ...s, at: [s.at[0] - e0, s.at[1] - n0] as [number, number] })),
+      arches: b.arches?.map((a) => a.map(([e, n]): Point => [e - e0, n - n0]) as [Point, Point]),
     }))];
-    this.decks = new Decks(bridges);
+    this.decks = new Decks([...bridges, ...harborDecks(place, this.ground.bind(this))]);
     for (const b of bridges) this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
     yield;
     const signals = details?.props.signal ?? [];
@@ -233,7 +237,7 @@ export class PlaceScene {
     const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
-    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this))));
+    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this)), openGround(place)));
     yield;
     this.add(new Meadow(f.areas, f.roads, site, few, this.cover));
     yield;
@@ -261,6 +265,8 @@ export class PlaceScene {
       this.add(...streetLayers(f, details, site));
       yield;
     }
+    this.add(new Shore(place, f, site), new Harbor(place, site, few));
+    yield;
     this.landmarks = new Landmarks(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
     yield;
     this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far), new Masts(place, site));
@@ -346,7 +352,7 @@ export class PlaceScene {
   under(east: number, north: number, height: number): number {
     const ground = this.ground(east, north);
     const deck = this.decks.at(east, north);
-    return deck !== null && deck > ground && height > deck - 2.5 ? deck : ground;
+    return deck !== null && (deck > ground || !this.solids.land.has(east, north)) && height > deck - 2.5 ? deck : ground;
   }
   /** Whether someone at this height could step here. Nobody walks off the side of a bridge. */
   footing(east: number, north: number, height: number): boolean {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Features, Place, Point } from '../geo/types.ts';
 import { facadeMaterial, type FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
-import { merge, piece } from '../scene/shapes.ts';
+import { merge, piece, squeeze } from '../scene/shapes.ts';
 import { FERRY_ALONG, FERRY_ORIGIN, pierced } from './ferry.ts';
 import { ALONG, HILLSTONE, hillstone, hillstonePatios, ORIGIN, SAILS } from './hillstone.ts';
 import type { Layer, Moment, Site } from './layer.ts';
@@ -71,7 +71,7 @@ export function arcade(length: number, height: number, bays: number, openings: O
 /** Mouldings along the top of a wall, stepping outwards. */
 export const cornice = (length: number, y: number, z: number, color: string, big = 1) => [0, 1, 2].map((i) => box(length + i * 0.5 * big, 0.34 * big, 0.5 * big + i * 0.34 * big, 0, y + i * 0.34 * big, z, color));
 /** The same, all round a square or round tower. */
-const collar = (half: number, y: number, color: string, big = 1, sides = 4) =>
+export const collar = (half: number, y: number, color: string, big = 1, sides = 4) =>
   [0, 1, 2].map((i) => (sides === 4 ? box((half + i * 0.22 * big) * 2, 0.32 * big, (half + i * 0.22 * big) * 2, 0, y + i * 0.32 * big, 0, color) : drum(half + i * 0.22 * big, half + (i + 1) * 0.22 * big, 0.32 * big, 0, y + i * 0.32 * big, 0, color, sides)));
 /** A pitched roof along x. */
 export function gable(length: number, width: number, rise: number, y: number, color: string, shine = 0): Geo {
@@ -79,13 +79,13 @@ export function gable(length: number, width: number, rise: number, y: number, co
   return piece(new THREE.ExtrudeGeometry(s, { depth: length, bevelEnabled: false }).translate(0, y, -length / 2).rotateY(PI / 2), { color, shine });
 }
 /** A window with a pointed or round top, laid on a wall. */
-function lancet(w: number, h: number, x: number, y: number, z: number, glow = '#7a5a30', color = '#20262c'): Geo[] {
+export function lancet(w: number, h: number, x: number, y: number, z: number, glow = '#7a5a30', color = '#20262c'): Geo[] {
   const s = new THREE.Shape();
   s.moveTo(-w / 2, 0).lineTo(w / 2, 0).lineTo(w / 2, h - w * 0.8).quadraticCurveTo(w / 2, h - w * 0.2, 0, h).quadraticCurveTo(-w / 2, h - w * 0.2, -w / 2, h - w * 0.8);
   return [piece(new THREE.ShapeGeometry(s, 6).translate(x, y, z + 0.05), { color, shine: 0.6, glow }), box(0.12, h * 0.9, 0.12, x, y + h * 0.45, z + 0.08, '#8d8a82'), box(w + 0.4, 0.25, 0.4, x, y - 0.12, z + 0.1, '#a8a59c')];
 }
 /** A round window of coloured glass. */
-function rose(r: number, x: number, y: number, z: number): Geo[] {
+export function rose(r: number, x: number, y: number, z: number): Geo[] {
   const petals = Array.from({ length: 12 }, (_, i) => {
     const a = (i / 12) * PI * 2;
     const hue = ['#3f63c9', '#b8323c', '#e0a52a', '#2f8f83'][i % 4];
@@ -428,24 +428,6 @@ function coitTower({ put }: Tools): Made {
   return { object: put(g, [-734.2, 973.8], [1, 0]), instead: ['way/451331530', 'relation/19887389'], of: ['way/451331532'] };
 }
 
-function graceCathedral({ put }: Tools): Made {
-  const grey = '#bab6ab';
-  const along: Point = [0.988, 0.153];
-  const group = new THREE.Group();
-  group.add(put([gable(72, 20.5, 9, 28, '#8b9189'), gable(0.8, 21.5, 9.8, 28, grey).translate(36, 0, 0), ...Array.from({ length: 9 }, (_, i) => [1, -1].flatMap((s) => lancet(2.4, 13, -30 + i * 7.4, 9, 13.4).map((x) => (s < 0 ? x.rotateY(PI) : x)))).flat(), ...Array.from({ length: 10 }, (_, i) => [1, -1].map((s) => box(1.1, 26, 1.8, -34 + i * 7.4, 13, s * 13.6, grey))).flat()], [-1412, -190.6], along));
-  const tower = () => [
-    box(10.4, 53, 10.4, 0, 26.5, 0, grey),
-    ...around([...lancet(1.7, 15, -2, 30, 5.2), ...lancet(1.7, 15, 2, 30, 5.2), ...lancet(2.4, 11, 0, 13, 5.2), box(10.9, 0.5, 0.5, 0, 28, 5.3, grey), box(10.9, 0.5, 0.5, 0, 48.6, 5.3, grey)]),
-    ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].flatMap(([a, b]) => [box(2.1, 54, 2.1, a * 5, 27, b * 5, grey), piece(new THREE.ConeGeometry(1.3, 5.5, 4).rotateY(PI / 4).translate(a * 5, 56.7, b * 5), { color: grey })]),
-    ...collar(5.3, 52.4, grey, 0.8),
-  ];
-  group.add(put(tower(), [-1370.7, -179.4], along), put(tower(), [-1368, -197.4], along));
-  // The front, between the towers.
-  group.add(put([box(10, 31, 0.5, 0, 15.5, -0.2, grey), ...cornice(10, 30.6, 0.1, grey, 0.8), ...rose(3.9, 0, 21, 0.2), ...[-3.2, 0, 3.2].flatMap((x) => lancet(2.1, 6.4, x, 0.4, 0.3, '#8a5a28', '#5a3a22')), box(9, 0.6, 1, 0, 9.4, 0.2, grey)], [-1361.9, -187.3], [-0.153, 0.988]));
-  group.add(put([drum(2.3, 1.9, 12, 0, 34, 0, '#7d877f', 8), ...Array.from({ length: 8 }, (_, i) => piece(new THREE.ConeGeometry(0.35, 4, 4).translate(Math.cos((i / 8) * PI * 2) * 2.1, 41, Math.sin((i / 8) * PI * 2) * 2.1), { color: '#7d877f' })), piece(new THREE.ConeGeometry(1.8, 32, 8).translate(0, 55.5, 0), { color: '#7d877f' }), box(0.18, 3.4, 0.18, 0, 73, 0, '#d8b04a', 0.7), box(1.6, 0.18, 0.18, 0, 73.4, 0, '#d8b04a', 0.7)], [-1424.2, -196.6], along));
-  return { object: group, instead: ['way/939433955', 'way/939433956', 'way/939433957'], of: ['way/939433954'] };
-}
-
 function peterAndPaul({ put }: Tools): Made {
   const cream = '#eae6dc';
   const along: Point = [0.988, 0.158];
@@ -570,7 +552,7 @@ function hillstoneRestaurant({ put, site, stone }: Tools): Made {
 }
 
 const PLACES: Record<string, ((t: Tools) => Made)[]> = {
-  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, graceCathedral, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
+  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
 };
 
 /** Buildings and monuments made by hand, because the map alone can't describe them. */
@@ -584,7 +566,7 @@ export class Landmarks implements Layer {
     const put: Tools['put'] = (g, [e, n], [x, y], up = 0) => {
       let o: THREE.Object3D;
       if (Array.isArray(g)) {
-        const m = new THREE.Mesh(merge(g), material);
+        const m = new THREE.Mesh(squeeze(merge(g)), material);
         m.castShadow = m.receiveShadow = true;
         o = m;
       } else o = g;

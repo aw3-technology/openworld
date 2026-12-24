@@ -3,6 +3,15 @@ import { toLocal } from '../geo/geometry.ts';
 import type { Place, Point } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Tools } from './landmarks.ts';
+import { CHINATOWN } from './chinatown.ts';
+import { GRAND } from './grand.ts';
+import { HEIGHTS } from './heights.ts';
+import { NOB_HILL } from './nobhill.ts';
+import { PARKS } from './park.ts';
+import { PRESIDIO } from './presidio.ts';
+import { SHORES } from './shores.ts';
+import { SOUTH } from './south.ts';
+import { VILLAGES } from './villages.ts';
 
 type LatLon = [number, number];
 
@@ -18,6 +27,8 @@ export interface Sight {
   at: Point;
   /** How far it reaches from its middle. */
   size: number;
+  /** Spots to keep trees back from: metres east, north, and how wide. */
+  clear?: [number, number, number][];
   make(t: Tools): Made;
 }
 
@@ -743,9 +754,22 @@ const SIGHTS: Sight[] = [
   { city: SF, from: PARK, at: [87, -30], size: 45, make: conservatory },
 ];
 
+/** Listed here, not at the top, since these files all lean on each other. */
+const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...PARKS, ...SOUTH];
+
+/** Whether a spot is free of anything that needs its trees kept back. */
+export function openGround(place: Place): (e: number, n: number) => boolean {
+  const kept = every().flatMap((s) => {
+    if (s.city !== place.city || !s.clear) return [];
+    const [de, dn] = toLocal(place.center, ...s.from);
+    return s.clear.map(([e, n, r]) => [e + de, n + dn, r]);
+  });
+  return (e, n) => !kept.some(([x, y, r]) => Math.hypot(e - x, n - y) < r);
+}
+
 /** The sights that stand in a place, ready to be made. Tools are moved into each one's own frame. */
 export function sightsIn(place: Place): ((t: Tools) => Made)[] {
-  return SIGHTS.flatMap((s) => {
+  return every().flatMap((s) => {
     if (s.city !== place.city) return [];
     const [de, dn] = toLocal(place.center, ...s.from);
     if (Math.hypot(s.at[0] + de, s.at[1] + dn) + s.size > place.radius) return [];
@@ -762,6 +786,7 @@ export function sightsIn(place: Place): ((t: Tools) => Made)[] {
       const features = {
         ...t.features,
         buildings: t.features.buildings.filter((b) => near(b.rings[0][0])).map((b) => ({ ...b, rings: b.rings.map((r) => r.map(back)) })),
+        areas: t.features.areas.filter((x) => near(x.ring[0])).map((x) => ({ ...x, ring: x.ring.map(back) })),
         roads: t.features.roads.filter((r) => r.points.some(near)).map((r) => ({ ...r, points: r.points.map(back) })),
       };
       const inner = s.make({ ...t, site, features, put: (g, at, along, up) => {
