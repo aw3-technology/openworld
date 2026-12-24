@@ -10,7 +10,7 @@ type LatLon = [number, number];
  * San Francisco's sights outside downtown. Districts overlap, so each is given in the frame of
  * one spot on the globe and stands in every district that reaches it.
  */
-interface Sight {
+export interface Sight {
   city: string;
   /** The spot its coordinates count from. */
   from: LatLon;
@@ -36,16 +36,16 @@ const chance = (n: number) => {
   return x - Math.floor(x);
 };
 /** A colour dimmed, for things that catch the light of floodlamps. */
-const shaded = (color: string, by: number) => `#${new THREE.Color(color).multiplyScalar(by).getHexString()}`;
+export const shaded = (color: string, by: number) => `#${new THREE.Color(color).multiplyScalar(by).getHexString()}`;
 /** An outline raised from one height to another. East and north, not yet turned. */
-function slab(ring: Point[], low: number, high: number, color: string, at: Point): Geo {
+export function slab(ring: Point[], low: number, high: number, color: string, at: Point): Geo {
   const s = new THREE.Shape(ring.map(([e, n]) => new THREE.Vector2(e - at[0], n - at[1])));
   return piece(new THREE.ExtrudeGeometry(s, { depth: high - low, bevelEnabled: false }).rotateX(-PI / 2).translate(0, low, 0), { color });
 }
 /** A round shape turned from its outline: [radius, height] from the bottom up. */
-const lathe = (outline: Point[], color: string, sides = 32, shine = 0, glow?: string) => piece(new THREE.LatheGeometry(outline.map(([r, y]) => new THREE.Vector2(r, y)), sides), { color, shine, glow });
+export const lathe = (outline: Point[], color: string, sides = 32, shine = 0, glow?: string) => piece(new THREE.LatheGeometry(outline.map(([r, y]) => new THREE.Vector2(r, y)), sides), { color, shine, glow });
 /** A fluted column with a carved top. */
-function column(h: number, r: number, x: number, z: number, y: number, color: string, sides = 12): Geo[] {
+export function column(h: number, r: number, x: number, z: number, y: number, color: string, sides = 12): Geo[] {
   return [
     drum(r, r * 0.84, h * 0.86, x, y + h * 0.46, z, color, sides),
     box(r * 2.7, h * 0.03, r * 2.7, x, y + h * 0.015, z, color),
