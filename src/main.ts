@@ -16,6 +16,7 @@ import { loadSurfaces } from './scene/materials.ts';
 import { PlaceScene } from './scene/place.ts';
 import { Walker, type Travel } from './scene/walker.ts';
 import { play } from './ui/play.ts';
+import { storyOf } from './ui/history.ts';
 import { Sound } from './sound.ts';
 import { store } from './ui/dom.ts';
 import { CHOSEN, fetchWeather, type Weather } from './sim/weather.ts';
@@ -85,7 +86,7 @@ async function start() {
   const clouds = new Clouds();
   await globe.load(renderer.capabilities.getMaxAnisotropy());
   /** The place itself, which arrives a little after the globe. */
-  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play>; sound?: Sound } | null = null;
+  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play>; sound?: Sound; pad?: (dt: number) => void } | null = null;
 
   let live: Weather | null = null;
   let weather: Weather | null = null;
@@ -164,8 +165,38 @@ async function start() {
 
   // Drawing
 
+  /** Share of full sharpness. Automatic drops it when frames come slowly. */
+  let sharpness = 1;
+  let fancy = true;
+  const quality = $<HTMLSelectElement>('quality');
+  quality.value = store.get('quality', '');
+  const slow = { frames: 0, spent: 0 };
+  function pace(dt: number) {
+    if (quality.value || document.hidden || dt > 0.4) return;
+    slow.frames++;
+    slow.spent += dt;
+    if (slow.spent < 4) return;
+    const fps = slow.frames / slow.spent;
+    slow.frames = slow.spent = 0;
+    if (fps > 34) return;
+    if (sharpness > 0.6) sharpness = Math.max(0.55, sharpness - 0.2);
+    else if (fancy) fancy = false;
+    else return;
+    resize();
+  }
+  function setQuality() {
+    sharpness = quality.value === 'low' ? 0.6 : 1;
+    fancy = quality.value !== 'low';
+    store.set('quality', quality.value);
+    quality.blur();
+    resize();
+  }
+  quality.addEventListener('change', setQuality);
+  sharpness = quality.value === 'low' ? 0.6 : 1;
+  fancy = quality.value !== 'low';
+
   function resize() {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2) * sharpness);
     renderer.setSize(innerWidth, innerHeight, false);
     city?.glow?.composer.setPixelRatio(renderer.getPixelRatio());
     city?.glow?.composer.setSize(innerWidth, innerHeight);
@@ -182,6 +213,7 @@ async function start() {
   let eased = -1;
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
+    if (city && document.body.dataset.mode === 'visit') pace((now - last) / 1000);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const visit = document.body.dataset.mode === 'visit';
@@ -216,6 +248,7 @@ async function start() {
       if (spot) pin.style.transform = `translate(${spot.x + 8}px, ${spot.y + 8}px)`;
     } else {
       pin.hidden = true;
+      if (visit) city?.pad?.(dt);
       walker.update(dt);
       if (visit) {
         city?.game?.update(dt);
@@ -242,7 +275,7 @@ async function start() {
         camera.updateProjectionMatrix();
         camera.lookAt(...debug.at);
       }
-      if (glow) {
+      if (glow && fancy) {
         glow.bloom.strength = lerp(0.62, 0.05, smoothstep(world.sunAltitude, -5, 7));
         renderer.autoClear = true;
         glow.composer.render(dt);
@@ -310,6 +343,7 @@ async function start() {
     $('card-text').textContent = b.estimated
       ? 'Nobody has recorded how tall this is, so its height here is a guess.'
       : `${Math.round(b.height)} metres tall.`;
+    $('card-story').textContent = storyOf(b.name);
     $<HTMLAnchorElement>('card-link').href = `https://www.openstreetmap.org/${b.id.split('#')[0]}`;
     const [lat, lon] = toLatLon(place.center, b.rings[0][0]);
     $<HTMLAnchorElement>('card-street').href =
@@ -475,6 +509,31 @@ async function start() {
       knob.style.transform = '';
     });
   }
+
+  // Game controllers
+
+  let before: boolean[] = [];
+  let padUsed = false;
+  city.pad = (dt) => {
+    const pad = navigator.getGamepads?.().find((p) => p?.connected);
+    if (!pad) return;
+    const dead = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
+    const [x, y, lx, ly] = [0, 1, 2, 3].map((i) => dead(pad.axes[i] ?? 0));
+    const on = pad.buttons.map((b) => b.pressed);
+    const hit = (i: number) => on[i] && !before[i];
+    // Triggers drive, the way racing games do it.
+    const pedal = (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0);
+    if (x || y || pedal || padUsed) walker.stick = { x, y: walker.model && Math.abs(pedal) > 0.05 && !walker.model.flight ? pedal : -y };
+    padUsed = !!(x || y || pedal);
+    walker.turnView(lx * dt * 2.6, ly * dt * 1.8);
+    if (walker.model?.flight) walker.lift = (on[5] ? 1 : 0) - (on[4] ? 1 : 0);
+    walker.hurry = !!on[10] || (!walker.model && !!on[5]);
+    if (hit(0)) act();
+    if (hit(3)) $('open-phone').click();
+    if (hit(2)) $('open-map').click();
+    if (hit(1)) document.querySelectorAll('dialog').forEach((d) => d.close());
+    before = on;
+  };
 
   for (const [id, lift] of [['up', 1], ['down', -1]] as const) {
     $(id).addEventListener('pointerdown', () => (walker.lift = lift));

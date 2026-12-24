@@ -4,6 +4,7 @@ import { slopeAt } from '../geo/terrain.ts';
 import type { Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
+import { cutOut, Horizon, shoreline, sketch } from '../modules/horizon.ts';
 import { Landmarks } from '../modules/landmarks.ts';
 import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Site } from '../modules/layer.ts';
@@ -159,7 +160,7 @@ export class PlaceScene {
       this.add(this.folk, this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site));
     }
     this.landmarks = new Landmarks(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
-    this.add(this.landmarks);
+    this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value));
     const { instead } = this.landmarks;
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
@@ -313,7 +314,7 @@ export class PlaceScene {
   private waterMaterial(): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({ color: '#16384a', roughness: 0.16 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uSwell: this.size, uPhase: this.phase, uEdge: { value: this.place.radius }, uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
+      Object.assign(s.uniforms, { uSwell: this.size, uPhase: this.phase, uEdge: { value: shoreline(this.place) ? 1e6 : this.place.radius }, uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vSea;${SEA_GLSL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -423,6 +424,8 @@ export class PlaceScene {
     });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 24), material);
     dome.frustumCulled = false;
+    // First of all, so the hills on the horizon can go over it.
+    dome.renderOrder = -100;
     this.scene.add(this.heavens.object);
     dome.onBeforeRender = (_r, _s, camera) => dome.position.setFromMatrixPosition(camera.matrixWorld);
     this.scene.add(dome);
@@ -461,28 +464,18 @@ export class PlaceScene {
 
   private addGround() {
     const { radius } = this.place;
-    // Everything past the edge is blank: that part of Earth isn't built yet.
-    const blank = new THREE.Mesh(
-      new THREE.RingGeometry(radius, 7000, 128).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: '#eef3f8', roughness: 1 }),
-    );
+    // Past the edge isn't built yet. Around the bay the land is a plain sketch and the water carries on.
+    const land = shoreline(this.place);
+    const outside = land ? new THREE.ShapeGeometry(cutOut(land, radius)) : new THREE.RingGeometry(radius, 7000, 128);
+    const blank = new THREE.Mesh(outside.rotateX(-Math.PI / 2), sketch(land ? '#b9bcb2' : '#dfe5ea'));
     blank.position.y = -0.05;
-    const grid: number[] = [];
-    for (let i = -5000; i <= 5000; i += 50) {
-      const inside = Math.sqrt(Math.max(0, radius * radius - i * i));
-      for (const s of [-1, 1]) grid.push(i, 0, s * inside, i, 0, s * 5000, s * inside, 0, i, s * 5000, 0, i);
-    }
-    const lines = new THREE.LineSegments(
-      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(grid, 3)),
-      new THREE.LineBasicMaterial({ color: '#b5c6d8' }),
-    );
     // Rings that widen with distance, so waves are finest where you're looking from.
     const small = matchMedia('(pointer: coarse)').matches;
     const [around, growth] = small ? [80, 1.075] : [168, 1.043];
     const pos: number[] = [0, 0, 0];
     const index: number[] = [];
     let rings = 0;
-    for (let r = 1.6; r < radius * 2.1; r *= growth, rings++) for (let k = 0; k < around; k++) pos.push(Math.cos((k / around) * Math.PI * 2) * r, 0, Math.sin((k / around) * Math.PI * 2) * r);
+    for (let r = 1.6; r < (land ? 5000 : radius * 2.1); r *= growth, rings++) for (let k = 0; k < around; k++) pos.push(Math.cos((k / around) * Math.PI * 2) * r, 0, Math.sin((k / around) * Math.PI * 2) * r);
     for (let k = 0; k < around; k++) index.push(0, 1 + ((k + 1) % around), 1 + k);
     for (let i = 1; i < rings; i++) {
       for (let k = 0; k < around; k++) {
@@ -558,7 +551,8 @@ export class PlaceScene {
     const meshes = this.city.ground.map((g) => new THREE.Mesh(unpack(g), material));
     const sides = new THREE.Mesh(unpack(this.city.edges), new THREE.MeshStandardMaterial({ color: '#a19c92', roughness: 1, side: THREE.DoubleSide }));
     for (const m of [sides, water, blank, ...meshes]) m.receiveShadow = true;
-    this.scene.add(blank, lines, water, bank, sides, ...meshes);
+    this.scene.add(blank, water, sides, ...meshes);
+    if (!land) this.scene.add(bank);
   }
 
   private addInstances(shape: THREE.BufferGeometry, max: number) {
@@ -765,8 +759,13 @@ export class PlaceScene {
   private ray = new THREE.Raycaster();
   pick(x: number, y: number): Building | null {
     this.ray.setFromCamera(new THREE.Vector2(x, y), this.camera);
-    const hit = this.ray.intersectObjects(this.buildingMeshes)[0];
+    const hit = this.ray.intersectObjects([...this.buildingMeshes, this.landmarks.object])[0];
     if (!hit) return null;
+    if (!hit.object.userData.owners) {
+      // Made by hand, so show the tallest part of what it stands for.
+      const ids = this.landmarks.whose(hit.object);
+      return this.features.buildings.filter((b) => ids.includes(b.id.split('#')[0])).sort((a, b) => b.height - a.height)[0] ?? null;
+    }
     const owner = (hit.object.userData.owners as { end: number; index: number }[]).find((o) => hit.faceIndex! < o.end);
     return this.features.buildings[owner?.index ?? -1] ?? null;
   }

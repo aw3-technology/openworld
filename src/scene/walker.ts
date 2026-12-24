@@ -46,6 +46,8 @@ export class Walker {
   private vehicles = new Map<string, ReturnType<typeof buildModel>>();
   /** Up and down, from the on-screen buttons. */
   lift = 0;
+  /** Held by a controller, like Shift. */
+  hurry = false;
   private climbing = 0;
   private sit = { value: 0 };
   private coat = { value: new THREE.Vector4(1, 0.45, 0, 0.62) };
@@ -107,6 +109,17 @@ export class Walker {
     };
     surface.addEventListener('pointerup', end);
     surface.addEventListener('pointercancel', end);
+  }
+
+  private get fast() {
+    return this.hurry || this.held.has('ShiftLeft') || this.held.has('ShiftRight');
+  }
+  /** Looks about, for controllers. */
+  turnView(x: number, y: number) {
+    if (!x && !y) return;
+    this.since = 0;
+    this.look += x;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + y, -0.75, 1.3);
   }
 
   release() {
@@ -297,7 +310,7 @@ export class Walker {
 
   /** One set of rules for everything on wheels: it grips, it rolls to a stop, and it won't go through walls. */
   private driving(model: Model, x: number, y: number, dt: number) {
-    const top = model.top[this.held.has('ShiftLeft') || this.held.has('ShiftRight') ? 1 : 0];
+    const top = model.top[this.fast ? 1 : 0];
     const brake = model.group === 'car' || model.group === 'service' ? 16 : 11;
     if (y > 0.05) this.speed += (this.speed < 0 ? brake : model.pull * (1 - Math.max(0, this.speed) / (top * y))) * dt;
     else if (y < -0.05) this.speed -= (this.speed > 0 ? brake : 4 * (1 + Math.min(0, this.speed) / (model.rider ? 2.5 : 6))) * dt;
@@ -370,7 +383,7 @@ export class Walker {
   /** Helicopters, planes, drones and blimps. */
   private piloting(model: Model, x: number, y: number, dt: number) {
     const { climb, slowest } = model.flight!;
-    const fast = this.held.has('ShiftLeft') || this.held.has('ShiftRight');
+    const fast = this.fast;
     const top = model.top[fast ? 1 : 0];
     const airborne = this.up > 0.6;
     const least = airborne ? slowest : 0;
@@ -435,7 +448,7 @@ export class Walker {
     else if (this.model) this[this.model.flight ? 'piloting' : 'driving'](this.model, this.active ? THREE.MathUtils.clamp(x, -1, 1) : 0, this.active ? THREE.MathUtils.clamp(y, -1, 1) : 0, dt);
     const amount = !this.model && this.active ? Math.min(1, Math.hypot(x, y)) : 0;
     if (amount > 0.05) {
-      const fast = this.held.has('ShiftLeft') || this.held.has('ShiftRight');
+      const fast = this.fast;
       let step = SPEED[this.travel === 'fly' ? 'fly' : 'walk'][fast ? 1 : 0] * amount * dt;
       if (this.travel !== 'fly') this.stride.value += Math.min(step, 5.5 * dt);
       const way = this.look + Math.atan2(x, y);

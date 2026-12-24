@@ -543,6 +543,13 @@ export class Landmarks implements Layer {
   get instead(): string[] {
     return this.made.flatMap((m) => m.instead ?? []);
   }
+  /** The buildings on the map that a piece of a landmark belongs to. */
+  whose(piece: THREE.Object3D): string[] {
+    for (const m of this.made) {
+      for (let o: THREE.Object3D | null = piece; o; o = o.parent) if (o === m.object) return [...(m.instead ?? []), ...(m.of ?? [])];
+    }
+    return [];
+  }
   /** Hides whatever stands around these buildings, or shows everything again. */
   open(ids: string[]) {
     for (const m of this.made) m.object.visible = ![...(m.instead ?? []), ...(m.of ?? [])].some((i) => ids.includes(i));
