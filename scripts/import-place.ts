@@ -22,6 +22,8 @@ const { values: a } = parseArgs({
     id: { type: 'string' },
     name: { type: 'string' },
     region: { type: 'string' },
+    /** The city this is one district of, if it is. */
+    city: { type: 'string' },
     at: { type: 'string' },
     radius: { type: 'string', default: '400' },
     timezone: { type: 'string' },
@@ -309,6 +311,7 @@ const place: Place = {
   id: a.id,
   name: a.name,
   region: a.region,
+  ...(a.city && { city: a.city }),
   center,
   radius,
   timezone: a.timezone,

@@ -1,4 +1,4 @@
-import { contains } from '../geo/geometry.ts';
+import { contains, Inside } from '../geo/geometry.ts';
 import { groundAt } from '../geo/terrain.ts';
 import type { Building, Features, Place, Terrain } from '../geo/types.ts';
 
@@ -15,12 +15,13 @@ export class Solids {
   list: Solid[];
   private grid = new Map<string, Solid[]>();
   private place: Place;
-  private features: Features;
+  /** Dry land, piers included. */
+  land: Inside;
   private terrain: Terrain;
 
   constructor(place: Place, features: Features, terrain: Terrain) {
     this.place = place;
-    this.features = features;
+    this.land = new Inside(features.land);
     this.terrain = terrain;
     this.list = features.buildings.map((building) => {
       const ring = building.rings[0];
@@ -58,6 +59,6 @@ export class Solids {
 
   canStand(east: number, north: number): boolean {
     if (Math.hypot(east, north) > this.place.radius - 1) return false;
-    return !this.solidAt(east, north, this.ground(east, north) + 1) && this.features.land.some((r) => contains(r, east, north));
+    return !this.solidAt(east, north, this.ground(east, north) + 1) && this.land.has(east, north);
   }
 }

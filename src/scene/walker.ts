@@ -111,6 +111,14 @@ export class Walker {
     surface.addEventListener('pointercancel', end);
   }
 
+  /** Steps into the next district, which measures from a different centre. */
+  move(world: PlaceScene, [east, north]: Point) {
+    this.world = world;
+    [this.east, this.north] = [east, north];
+    world.scene.add(this.body);
+    if (this.travel !== 'fly' && !this.model?.flight && !this.room(east, north)) this.land();
+  }
+
   private get fast() {
     return this.hurry || this.held.has('ShiftLeft') || this.held.has('ShiftRight');
   }
@@ -462,8 +470,11 @@ export class Walker {
       const before = this.floor;
       const e = this.east + Math.sin(way) * step;
       const n = this.north + Math.cos(way) * step;
+      // You fly face first, so walls are met an arm's length early, and you go up and over them.
+      const reach = this.travel === 'fly' ? 2 : 0;
+      if (reach && !this.free(e + Math.sin(way) * reach, n + Math.cos(way) * reach, this.up)) this.up = Math.min(CEILING, this.up + Math.max(14, step / dt) * dt);
       // Slide along a wall rather than stopping dead.
-      if (this.free(e, n, this.up)) [this.east, this.north] = [e, n];
+      else if (this.free(e, n, this.up)) [this.east, this.north] = [e, n];
       else if (this.free(e, this.north, this.up)) this.east = e;
       else if (this.free(this.east, n, this.up)) this.north = n;
       // Flying holds its height while the hills go by underneath.
@@ -522,13 +533,15 @@ export class Walker {
       Math.sin(this.pitch),
       Math.cos(this.look) * Math.cos(this.pitch),
     );
-    let reach = this.inside ? 0.5 : 1.2;
+    let reach = this.inside ? 0.5 : 0.15;
     const most = this.ride ? FOLLOW[this.ride.line.route.kind] : this.model ? (this.model.size[0] < 0.35 ? 2.4 : 4.4) + this.model.size[0] * 1.5 : this.travel === 'fly' ? 11 : this.inside ? 3.4 : 4.6;
     for (let d = reach; d <= most; d += 0.2) {
       const p = head.clone().addScaledVector(back, d);
       if (this.inside ? this.inside.blocked(p.x, -p.z, p.y) : this.world.solidAt(p.x, -p.z, p.y)) break;
       reach = d;
     }
+    // With your back to a wall there's no room behind you, so you see through your own eyes.
+    if (!this.ride && !this.model) this.person.visible = !!this.inside || reach > 0.9;
     const p = head.clone().addScaledVector(back, reach);
     if (this.inside) p.y = Math.max(p.y, this.inside.height + 0.4);
     else p.y = Math.max(p.y, this.world.ground(p.x, -p.z) + 0.5, this.travel === 'sail' ? this.world.waterAt(p.x, -p.z) + 0.6 : -Infinity);

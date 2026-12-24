@@ -70,8 +70,10 @@
           <p>If something doesn’t match real life, choose “Fix this” on your phone and leave a note.</p>
 
           <h2 id="place">Import a place</h2>
-          <p>You need the code and Node 24 or later. To get the code, <a href="/contact">write to us</a>.</p>
-          <pre><code>npm install
+          <p>You need Node 24 or later and <a href="https://github.com/aw3-technology/openworld">the code from GitHub</a>.</p>
+          <pre><code>git clone https://github.com/aw3-technology/openworld.git
+cd openworld
+npm install
 npm run import -- --id trafalgar-square \
   --name "Trafalgar Square" --region "London, United Kingdom" \
   --at 51.5080,-0.1281 --radius 400 \

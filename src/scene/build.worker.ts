@@ -1,8 +1,12 @@
-import { buildCity, type Shape } from './build.ts';
+import { buildHouses, buildStreets, type Shape } from './build.ts';
 
-addEventListener('message', (e) => {
-  const city = buildCity(e.data.place, e.data.features, e.data.terrain);
+addEventListener('message', ({ data: { half, place, features, terrain } }) => {
   const buffers = (s: Shape) => Object.values(s).map((a) => a.array.buffer);
-  const move = [...city.ground.flatMap(buffers), ...buffers(city.edges), ...city.buildings.flatMap((b) => buffers(b.shape))];
-  postMessage(city, { transfer: move });
+  if (half === 'houses') {
+    const made = buildHouses(place, features, terrain);
+    postMessage(made, { transfer: made.buildings.flatMap((b) => buffers(b.shape)) });
+  } else {
+    const made = buildStreets(place, features, terrain);
+    postMessage(made, { transfer: [...made.ground.flatMap(buffers), ...buffers(made.edges)] });
+  }
 });

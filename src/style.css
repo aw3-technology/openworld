@@ -304,3 +304,9 @@ body[data-building] .minimap { display: none; }
   body[data-building] #visit > .panel:not(#builder) { display: none; }
   #builder { top: 4.6rem; bottom: auto; left: var(--gutter); right: var(--gutter); width: auto; max-height: 34svh; overflow-y: auto; }
 }
+
+.district { position: fixed; right: var(--gutter); bottom: 15rem; margin: 0; color: #fff; font-size: clamp(1.8rem, 4.4vw, 3.6rem); font-weight: 800; letter-spacing: -0.035em; line-height: 1; text-align: right; max-width: 12ch; text-wrap: balance; text-shadow: 0 2px 18px rgb(10 20 40 / 0.55); pointer-events: none; opacity: 0; }
+.district.shown { animation: district 4.2s ease both; }
+@keyframes district { 12%, 74% { opacity: 1; } 0% { opacity: 0; transform: translateX(1.2rem); } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { @keyframes district { 12%, 80% { opacity: 1; } } }
+@media (max-width: 45rem) { .district { bottom: 46vh; } }

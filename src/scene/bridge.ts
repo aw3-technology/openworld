@@ -4,7 +4,6 @@ import { lane, type Lane } from '../sim/movers.ts';
 import { merge, paint } from './shapes.ts';
 
 const DECK_GAP = 8;
-const STEEL = '#8f979c';
 
 /** A box running from one point to another. */
 function beam(a: THREE.Vector3, b: THREE.Vector3, high: number, wide: number, color: string) {
@@ -18,6 +17,7 @@ function beam(a: THREE.Vector3, b: THREE.Vector3, high: number, wide: number, co
 }
 
 export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number, night: { value: number }): THREE.Object3D[] {
+  const STEEL = b.color ?? '#8f979c';
   const parts: THREE.BufferGeometry[] = [];
   const lit: number[] = [];
   const at = (p: Point, up: number) => new THREE.Vector3(p[0], up, -p[1]);
@@ -46,7 +46,7 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
       const drop = k * DECK_GAP;
       parts.push(beam(at(along(0, 0), a[2] - 0.6 - drop), at(along(1, 0), c[2] - 0.6 - drop), 1.2, b.width, '#6f6e6b'));
       if (k === 0) parts.push(beam(at(along(0, 0), a[2] + 0.02), at(along(1, 0), c[2] + 0.02), 0.06, b.width - 1.4, '#4b4a48'));
-      for (const s of [-1, 1]) parts.push(beam(at(along(0, (s * b.width) / 2), a[2] + 0.4 - drop), at(along(1, (s * b.width) / 2), c[2] + 0.4 - drop), 0.9, 0.35, '#a7a59f'));
+      for (const s of [-1, 1]) parts.push(beam(at(along(0, (s * b.width) / 2), a[2] + 0.4 - drop), at(along(1, (s * b.width) / 2), c[2] + 0.4 - drop), 0.9, 0.35, b.color ?? '#a7a59f'));
     }
     const bays = Math.max(1, Math.round(len / 11));
     for (let k = 0; k < bays; k++) {
@@ -79,6 +79,7 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
       parts.push(beam(at(off(0, -14), s.top / 2 - 2), at(off(0, 14), s.top / 2 - 2), s.top + 4, b.width + 8, '#a5a29b'));
       return;
     }
+    if (s.drawn) return;
     const steps = 9;
     const from = 3;
     for (const k of [-1, 1]) parts.push(beam(at(off(k * half), -3), at(off(k * half), s.top), 4.2, 3.4, STEEL));

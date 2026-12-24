@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { contains } from '../geo/geometry.ts';
+import { contains, square } from '../geo/geometry.ts';
 import { SPECIES, speciesOf, type TreeForm } from '../geo/species.ts';
 import type { Area, Point, Road, StreetTrees } from '../geo/types.ts';
 import { leaves } from '../scene/tree.ts';
@@ -216,8 +216,8 @@ export class Meadow implements Layer {
   object = new THREE.Group();
   private meshes: THREE.InstancedMesh[];
   private greens: { ring: Point[]; box: [number, number, number, number] }[];
-  private known = new Map<string, boolean>();
-  private paths = new Map<string, { a: Point; b: Point; wide: number }[]>();
+  private known = new Map<number, boolean>();
+  private paths = new Map<number, { a: Point; b: Point; wide: number }[]>();
   private last = new THREE.Vector3(Infinity, 0, 0);
   private site: Site;
   private reach: number;
@@ -234,11 +234,16 @@ export class Meadow implements Layer {
       for (let i = 1; i < r.points.length; i++) {
         const [a, b] = [r.points[i - 1], r.points[i]];
         const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4) || 1;
-        const seen = new Set<string>();
+        const piece = { a, b, wide };
         for (let k = 0; k <= steps; k++) {
-          for (const x of [-wide, 0, wide]) for (const y of [-wide, 0, wide]) seen.add(`${Math.floor((a[0] + ((b[0] - a[0]) * k) / steps + x) / 8)},${Math.floor((a[1] + ((b[1] - a[1]) * k) / steps + y) / 8)}`);
+          const [px, py] = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
+          for (let x = -wide; x <= wide; x += wide) for (let y = -wide; y <= wide; y += wide) {
+            const key = square((px + x) / 8, (py + y) / 8);
+            const list = this.paths.get(key);
+            if (!list) this.paths.set(key, [piece]);
+            else if (!list.includes(piece)) list.push(piece);
+          }
         }
-        for (const key of seen) this.paths.set(key, [...(this.paths.get(key) ?? []), { a, b, wide }]);
       }
     }
     const plain = sway(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, envMapIntensity: 0.6 }), 0.9);
@@ -255,14 +260,14 @@ export class Meadow implements Layer {
     });
   }
   private onPath(e: number, n: number): boolean {
-    return !!this.paths.get(`${Math.floor(e / 8)},${Math.floor(n / 8)}`)?.some(({ a, b, wide }) => {
+    return !!this.paths.get(square(e / 8, n / 8))?.some(({ a, b, wide }) => {
       const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
       const t = Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy || 1)));
       return Math.hypot(a[0] + dx * t - e, a[1] + dy * t - n) < wide;
     });
   }
   private green(i: number, j: number, size: number): boolean {
-    const key = `${i},${j}`;
+    const key = square(i, j);
     let yes = this.known.get(key);
     if (yes === undefined) {
       const [e, n] = [i * size, j * size];

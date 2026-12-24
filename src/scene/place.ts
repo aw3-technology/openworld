@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { contains } from '../geo/geometry.ts';
+import { contains, Inside, toLocal } from '../geo/geometry.ts';
 import { slopeAt } from '../geo/terrain.ts';
-import type { Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
+import type { Bridge, Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
+import { Beyond, type Far } from '../modules/beyond.ts';
 import { cutOut, Horizon, shoreline, sketch } from '../modules/horizon.ts';
 import { Landmarks } from '../modules/landmarks.ts';
 import { Traffic } from '../modules/traffic.ts';
-import type { Layer, Site } from '../modules/layer.ts';
+import type { Layer, Moment, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
 import { Props } from '../modules/props.ts';
 import { Signs } from '../modules/signs.ts';
@@ -49,6 +50,8 @@ const steady = (l: Lane): Stream => [l, (seconds, busy, each) => {
     if (p) each(p, i);
   }
 }];
+/** Shared by every district, because you and your car go from one to the next. */
+const NIGHT = { value: 0 };
 const CAR_RANGE = 700;
 const WALKER_RANGE = 260;
 
@@ -66,18 +69,19 @@ function unpack(shape: Shape): THREE.BufferGeometry {
 
 export class PlaceScene {
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(58, 1, 0.4, 5000);
+  camera = new THREE.PerspectiveCamera(58, 1, 0.4, 15_000);
   place: Place;
   /** Sun height above the horizon, in degrees. */
   sunAltitude = 0;
+  private far: Far | null;
   private features: Features;
   private solids: Solids;
   private city: City;
   private terrain: Terrain;
-  private buildingMeshes: THREE.Mesh[];
+  private buildingMeshes!: THREE.Mesh[];
   private sun = new THREE.DirectionalLight('#ffffff', 3);
   private sky = new THREE.HemisphereLight('#ffffff', '#8a8f86', 1);
-  private night = { value: 0 };
+  private night = NIGHT;
   private awake = { value: 1 };
   private dome = {
     top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
@@ -85,7 +89,7 @@ export class PlaceScene {
     noise: { value: billows() }, cloud: { value: 0 }, drift: { value: 0 }, cloudLight: { value: new THREE.Color() },
   };
   /** One pool per body style. */
-  private cars: THREE.InstancedMesh[];
+  private cars!: THREE.InstancedMesh[];
   transit: Transit | null = null;
   parked: Parked | null = null;
   folk: Folk | null = null;
@@ -94,11 +98,11 @@ export class PlaceScene {
   yieldTo: { east: number; north: number; reach: number } | null = null;
   private layers: Layer[] = [];
   private pavements = new Map<string, number[]>();
-  private people: THREE.InstancedMesh[];
+  private people!: THREE.InstancedMesh[];
   /** Lines of traffic, lines of people, and how each one says who's on it. */
-  private carLanes: Stream[];
-  private walkLanes: Stream[];
-  private rain: THREE.LineSegments;
+  private carLanes!: Stream[];
+  private walkLanes!: Stream[];
+  private rain!: THREE.LineSegments;
   private rainFall = { value: 0 };
   private waves = { value: 0 };
   private chop = { value: 1 };
@@ -110,13 +114,13 @@ export class PlaceScene {
   heavens = new Heavens();
   /** Chosen by the visitor. Null follows the real thing. */
   chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
-  private landmarks: Landmarks;
+  private landmarks!: Landmarks;
   private trim: Trim | null = null;
   /** Moving cars within earshot. */
   traffic = 0;
   /** How bright lightning is right now, 0 to 1. */
   lightning = 0;
-  private water: THREE.MeshStandardMaterial;
+  private water!: THREE.MeshStandardMaterial;
   /** 0 is dry ground, 1 is standing water. */
   private wet = { value: 0 };
   private mirror: THREE.PMREMGenerator | null = null;
@@ -124,48 +128,98 @@ export class PlaceScene {
   private mirrored = '';
   private ambient: THREE.WebGLRenderTarget | null = null;
 
-  constructor(place: Place, f: Features, terrain: Terrain, city: City, details: Details | null, trees: StreetTrees | null) {
+  /** Builds a place, stopping for breath wherever `rest` says to, so the screen never freezes. */
+  static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far]: [Place, Features, Terrain, City, Details | null, StreetTrees | null, Far | null]): Promise<PlaceScene> {
+    const world = new PlaceScene(place, f, terrain, city, far);
+    for (const _ of world.fill(f, city, details, trees, far)) await rest();
+    return world;
+  }
+
+  private constructor(place: Place, f: Features, terrain: Terrain, city: City, far: Far | null) {
     this.place = place;
+    this.far = far;
     this.terrain = terrain;
     this.features = f;
     this.solids = new Solids(place, f, terrain);
     this.city = city;
+  }
+
+  /** Everything in the place, a piece at a time. */
+  private *fill(f: Features, city: City, details: Details | null, trees: StreetTrees | null, far: Far | null): Generator<void> {
+    const { place } = this;
     this.indexPavements();
+    yield;
 
     this.scene.fog = new THREE.Fog('#ffffff', 100, 3000);
     this.addSky();
     this.water = this.waterMaterial();
     this.addGround();
+    yield;
     this.buildingMeshes = this.addBuildings();
+    yield;
     this.addLamps();
+    yield;
 
-    const bridges = f.bridges ?? [];
+    const [e0, n0] = far ? toLocal(far.map.center, ...place.center) : [0, 0];
+    const bridges: Bridge[] = [...(f.bridges ?? []), ...(far?.map.bridges ?? []).map((b) => ({
+      ...b,
+      points: b.points.map(([e, n, up]): [number, number, number] => [e - e0, n - n0, up]),
+      supports: b.supports?.map((s) => ({ ...s, at: [s.at[0] - e0, s.at[1] - n0] as [number, number] })),
+    }))];
     for (const b of bridges) this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
+    yield;
     const signals = details?.props.signal ?? [];
     const zebra = crossings(f.roads, signals);
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
     this.walkLanes = [...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
-    this.cars = CAR_KINDS.map((kind) => this.addInstances(carGeometry(kind), MAX_CARS));
+    yield;
+    this.cars = [];
+    for (const kind of CAR_KINDS) {
+      this.cars.push(this.addInstances(carGeometry(kind), MAX_CARS));
+      yield;
+    }
     // Everyone close by is sculpted finely; further off, a sketch will do.
-    this.people = [0.021, 0.05].flatMap((cell, far) => FIGURES.map((f) => this.addInstances(figureGeometry(f, cell), far ? MAX_WALKERS : 24)));
+    this.people = [];
+    for (const cell of [0.021, 0.05]) for (const figure of FIGURES) {
+      this.people.push(this.addInstances(figureGeometry(figure, cell), cell > 0.03 ? MAX_WALKERS : 24));
+      yield;
+    }
     this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
     const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), night: this.night };
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
-    this.add(new Trees(trees, f.trees, site, month, few), new Meadow(f.areas, f.roads, site, few), new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
+    this.add(new Trees(trees, f.trees, site, month, few));
+    yield;
+    this.add(new Meadow(f.areas, f.roads, site, few));
+    yield;
+    this.add(new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
+    yield;
     this.add(new Traffic(place.radius, this.afloat.bind(this), this.waterAt.bind(this), this.night, matchMedia('(pointer: coarse)').matches));
+    yield;
     if (details) {
       this.transit = new Transit(details.routes, site);
+      yield;
       const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
       const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): [number, number] => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
       this.parked = new Parked(city.parking, clear, site, this.carLanes.map(([l]) => l));
+      yield;
       this.shops = details.shops;
       this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
+      yield;
       this.trim = new Trim(f, site, details.shops.map((s) => s.at), few);
-      this.add(this.folk, this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site), ...streetLayers(f, details, site), this.trim);
+      yield;
+      this.add(this.folk, this.transit, this.parked, new Props(details.props, site), this.trim);
+      yield;
+      this.add(new Signs(details.shops, site));
+      yield;
+      this.add(...streetLayers(f, details, site));
+      yield;
     }
     this.landmarks = new Landmarks(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
-    this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value));
+    yield;
+    this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far));
+    if (far) this.add(new Beyond(place, far, () => this.dome.horizon.value, few));
+    yield;
     const { instead } = this.landmarks;
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
@@ -298,12 +352,13 @@ export class PlaceScene {
   }
   /** Whether there's open water here. */
   afloat(east: number, north: number): boolean {
-    return Math.hypot(east, north) < this.place.radius - 6 && !this.features.land.some((l) => contains(l, east, north));
+    return Math.hypot(east, north) < this.place.radius - 6 && !this.solids.land.has(east, north);
   }
 
+  private lawns: Inside | null = null;
   /** Grass or bare earth, rather than something paved. */
   soft(east: number, north: number): boolean {
-    return this.features.areas.some((a) => a.kind === 'green' && contains(a.ring, east, north));
+    return (this.lawns ??= new Inside(this.features.areas.filter((a) => a.kind === 'green').map((a) => a.ring))).has(east, north);
   }
 
   private addBuildings(): THREE.Mesh[] {
@@ -475,6 +530,7 @@ export class PlaceScene {
     const land = shoreline(this.place);
     const outside = land ? new THREE.ShapeGeometry(cutOut(land, radius)) : new THREE.RingGeometry(radius, 7000, 128);
     const blank = new THREE.Mesh(outside.rotateX(-Math.PI / 2), sketch(land ? '#b9bcb2' : '#dfe5ea'));
+    blank.visible = !this.far;
     blank.position.y = -0.05;
     // Rings that widen with distance, so waves are finest where you're looking from.
     const small = matchMedia('(pointer: coarse)').matches;
@@ -482,7 +538,7 @@ export class PlaceScene {
     const pos: number[] = [0, 0, 0];
     const index: number[] = [];
     let rings = 0;
-    for (let r = 1.6; r < (land ? 5000 : radius * 2.1); r *= growth, rings++) for (let k = 0; k < around; k++) pos.push(Math.cos((k / around) * Math.PI * 2) * r, 0, Math.sin((k / around) * Math.PI * 2) * r);
+    for (let r = 1.6; r < (this.far ? 13_000 : land ? 5000 : radius * 2.1); r *= growth, rings++) for (let k = 0; k < around; k++) pos.push(Math.cos((k / around) * Math.PI * 2) * r, 0, Math.sin((k / around) * Math.PI * 2) * r);
     for (let k = 0; k < around; k++) index.push(0, 1 + ((k + 1) % around), 1 + k);
     for (let i = 1; i < rings; i++) {
       for (let k = 0; k < around; k++) {
@@ -648,8 +704,74 @@ export class PlaceScene {
     return lines;
   }
 
+  /**
+   * Sends everything to the graphics card a few megabytes at a time before anyone sees it.
+   * `fancy` says whether the page draws through its effects or straight to the screen.
+   */
+  async warm(rest: () => Promise<void>, renderer: THREE.WebGLRenderer, fancy: boolean, time: Date, hour: number, weather: Weather | null, focus: THREE.Vector3) {
+    this.camera.position.copy(focus).add(new THREE.Vector3(0, 3, 8));
+    this.camera.lookAt(focus);
+    const now = this.shine(time, hour, weather, focus);
+    this.reflectSky(renderer);
+    for (const l of this.layers) {
+      l.update?.(now);
+      await rest();
+    }
+    const only = 31;
+    const eye = this.camera.clone();
+    eye.layers.set(only);
+    const things: THREE.Mesh[] = [];
+    this.scene.traverseVisible((o) => {
+      // Lights count towards which shader each thing needs.
+      if ((o as THREE.Light).isLight) o.layers.enable(only);
+      if ((o as THREE.Mesh).geometry && !(o instanceof THREE.InstancedMesh && !o.count)) things.push(o as THREE.Mesh);
+    });
+    const target = fancy ? new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }) : null;
+    const size = renderer.getSize(new THREE.Vector2());
+    const shadows = renderer.shadowMap.autoUpdate;
+    const draw = (some: THREE.Mesh[]) => {
+      const culled = some.map((o) => o.frustumCulled);
+      for (const o of some) {
+        o.layers.enable(only);
+        o.frustumCulled = false;
+      }
+      renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(target);
+      if (!target) renderer.setViewport(0, 0, 1, 1);
+      renderer.render(this.scene, eye);
+      renderer.setRenderTarget(null);
+      if (!target) renderer.setViewport(0, 0, size.x, size.y);
+      renderer.shadowMap.autoUpdate = shadows;
+      some.forEach((o, i) => {
+        o.layers.disable(only);
+        o.frustumCulled = culled[i];
+      });
+    };
+    let batch: THREE.Mesh[] = [];
+    let bytes = 0;
+    for (const o of things) {
+      batch.push(o);
+      for (const a of Object.values(o.geometry.attributes)) bytes += (a as THREE.BufferAttribute).array?.byteLength ?? 0;
+      if (bytes < 5e6 && batch.length < 12) continue;
+      draw(batch);
+      batch = [];
+      bytes = 0;
+      await rest();
+    }
+    if (batch.length) draw(batch);
+    target?.dispose();
+  }
+
   /** Moves the world to a moment in time, under the given weather. */
   update(time: Date, localHour: number, weather: Weather | null, focus: THREE.Vector3) {
+    const now = this.shine(time, localHour, weather, focus);
+    for (const l of this.layers) l.update?.(now);
+    const busy = bustle(localHour);
+    this.move(this.cars, this.carLanes, CARS, CAR_RANGE, focus, now.seconds, busy, 0.22);
+    this.move(this.people, this.walkLanes, COATS, WALKER_RANGE, focus, now.seconds, busy * ((weather?.rain ?? 0) > 0 ? 0.5 : 1), 0.1);
+  }
+  /** Sets the sun, sky, sea and weather. */
+  private shine(time: Date, localHour: number, weather: Weather | null, focus: THREE.Vector3): Moment {
     const s = sunFrom(...this.place.center, time);
     this.sunAltitude = s.altitude;
     const day = THREE.MathUtils.smoothstep(s.altitude, -6, 12);
@@ -704,7 +826,7 @@ export class PlaceScene {
     const seen = THREE.MathUtils.clamp(weather?.visibility ?? 20_000, 150, 20_000);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(this.dome.horizon.value);
-    fog.far = Math.min(3200, seen);
+    fog.far = Math.min(this.far ? 9000 : 3200, seen);
     fog.near = fog.far * 0.12;
 
     this.rain.visible = (weather?.rain ?? 0) > 0;
@@ -719,11 +841,7 @@ export class PlaceScene {
     this.sea.position.set(this.camera.position.x, WATER_Y, this.camera.position.z);
 
     const seconds = time.getTime() / 1000;
-    const busy = bustle(localHour);
-    const now = { time, seconds, hour: localHour, weather, night: this.night.value, focus, camera: this.camera };
-    for (const l of this.layers) l.update?.(now);
-    this.move(this.cars, this.carLanes, CARS, CAR_RANGE, focus, seconds, busy, 0.22);
-    this.move(this.people, this.walkLanes, COATS, WALKER_RANGE, focus, seconds, busy * ((weather?.rain ?? 0) > 0 ? 0.5 : 1), 0.1);
+    return { time, seconds, hour: localHour, weather, night: this.night.value, focus, camera: this.camera };
   }
 
   private pose = new THREE.Object3D();
@@ -761,6 +879,24 @@ export class PlaceScene {
       mesh.count = counts[i];
       mesh.instanceMatrix.needsUpdate = mesh.geometry.attributes.coat.needsUpdate = mesh.geometry.attributes.stride.needsUpdate = true;
     });
+  }
+
+  /** Frees everything on the graphics card. The place can't be used afterwards. */
+  dispose() {
+    const kept = new Set<THREE.Texture>([surfaces.uColour?.value, surfaces.uSurface?.value].filter(Boolean) as THREE.Texture[]);
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments || o instanceof THREE.Points)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat() as (THREE.Material & { map?: THREE.Texture | null })[]) {
+        if (m.map && !kept.has(m.map)) m.map.dispose();
+        m.dispose();
+      }
+    });
+    this.sun.shadow.dispose();
+    this.sun.dispose();
+    this.ambient?.dispose();
+    this.mirror?.dispose();
   }
 
   private ray = new THREE.Raycaster();

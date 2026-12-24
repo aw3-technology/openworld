@@ -15,6 +15,8 @@
     "test": "vitest run",
     "world": "node scripts/build-world.ts",
     "import": "node scripts/import-place.ts",
+    "city": "node scripts/import-city.ts",
+    "around": "node scripts/import-around.ts",
     "trees": "node scripts/import-sf-trees.ts",
     "details": "node scripts/import-details.ts"
   },

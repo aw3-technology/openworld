@@ -578,6 +578,10 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   }, 250);
   let since = 0;
   return {
+    /** Doing something tied to this district, so it wouldn't survive leaving. */
+    get busy() {
+      return !!run || !maker.hidden || group.building;
+    },
     /** What the main button could do here, besides boarding transit. */
     offer(): { text: string; act: () => void } | null {
       if (group.building) return { text: 'Put it here', act: group.put };

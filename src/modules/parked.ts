@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { square } from '../geo/geometry.ts';
 import type { Point } from '../geo/types.ts';
 import { moverMaterial } from '../scene/shapes.ts';
 import { hash, type Lane } from '../sim/movers.ts';
@@ -32,18 +33,19 @@ export class Parked implements Layer {
       clear.set(key, [...(clear.get(key) ?? []), p]);
     }
     // Where moving cars go, so nobody parks in their way.
-    const moving = new Set<string>();
+    const moving = new Set<number>();
     for (const l of lanes) {
       for (let i = 1; i < l.points.length; i++) {
         const [a, b] = [l.points[i - 1], l.points[i]];
         const steps = Math.ceil((l.lengths[i] - l.lengths[i - 1]) / 0.8) || 1;
-        for (let k = 0; k <= steps; k++) moving.add(`${Math.round(a[0] + ((b[0] - a[0]) * k) / steps)},${Math.round(a[1] + ((b[1] - a[1]) * k) / steps)}`);
+        for (let k = 0; k <= steps; k++) moving.add(square(a[0] + ((b[0] - a[0]) * k) / steps + 0.5, a[1] + ((b[1] - a[1]) * k) / steps + 0.5));
       }
     }
     const inLane = (e: number, n: number, along: Point) =>
       [-1.8, 0, 1.8].some((d) => {
         const [x, y] = [e + along[0] * d, n + along[1] * d];
-        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (moving.has(`${Math.round(x) + i},${Math.round(y) + j}`) && Math.hypot(Math.round(x) + i - x, Math.round(y) + j - y) < 1.75) return true;
+        const [u, v] = [Math.round(x), Math.round(y)];
+        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if ((u + i - x) ** 2 + (v + j - y) ** 2 < 3.06 && moving.has(square(u + i, v + j))) return true;
         return false;
       });
     const blocked = (e: number, n: number) => {

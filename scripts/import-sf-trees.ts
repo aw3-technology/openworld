@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util';
 import { contains, toLocal } from '../src/geo/geometry.ts';
 import type { Features, Place, StreetTrees } from '../src/geo/types.ts';
 
-const { values: a } = parseArgs({ options: { id: { type: 'string' }, from: { type: 'string' } } });
+const { values: a } = parseArgs({ options: { id: { type: 'string' }, from: { type: 'string' }, save: { type: 'string' } } });
 if (!a.id) throw new Error('Needs --id, the folder name of an imported place.');
 const dir = new URL(`../world/places/${a.id}/`, import.meta.url);
 const place: Place = JSON.parse(readFileSync(new URL('place.json', dir), 'utf8'));
@@ -22,16 +22,17 @@ async function download(): Promise<Row[]> {
   const dLat = place.radius / 111_000;
   const dLon = dLat / Math.cos((place.center[0] * Math.PI) / 180);
   const url = new URL('https://data.sf.gov/resource/tkzw-k3nq.json');
-  const between = (name: string, middle: number, by: number) => `${name} between '${(middle - by).toFixed(5)}' and '${(middle + by).toFixed(5)}'`;
+  const between = (name: string, middle: number, by: number) => `${name} between ${(middle - by).toFixed(5)} and ${(middle + by).toFixed(5)}`;
   url.searchParams.set('$select', 'species,latitude,longitude,mapdbh');
-  // Both are stored as text. Longitudes here are negative, so the nearer one sorts first.
-  url.searchParams.set('$where', `${between('latitude', place.center[0], dLat)} and longitude between '${(place.center[1] + dLon).toFixed(5)}' and '${(place.center[1] - dLon).toFixed(5)}'`);
+  url.searchParams.set('$where', `${between('latitude', place.center[0], dLat)} and ${between('longitude', place.center[1], dLon)}`);
   url.searchParams.set('$limit', '80000');
   const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`The city’s data service answered ${res.status}.`);
   return res.json() as Promise<Row[]>;
 }
 const rows: Row[] = a.from ? JSON.parse(readFileSync(a.from, 'utf8')) : await download();
+if (!rows.length) console.warn('The city’s data service found no trees here. Check whether it has changed.');
+if (a.save && rows.length) writeFileSync(a.save, JSON.stringify(rows));
 
 const species: string[] = [];
 const trees: StreetTrees['trees'] = [];

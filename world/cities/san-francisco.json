@@ -1,0 +1,30 @@
+{
+  "name": "San Francisco",
+  "region": "California, United States",
+  "timezone": "America/Los_Angeles",
+  "by": "AW3 Technology",
+  "start": "downtown-san-francisco",
+  "around": { "center": [37.7936, -122.3975], "step": 130, "west": -27000, "east": 26000, "south": -21000, "north": 21000 },
+  "bridges": [
+    {"name": "San Francisco\u2013Oakland Bay Bridge", "width": 20, "decks": 2, "points": [[-733, -1998, 13], [-392, -1721, 16], [-100, -1430, 19], [188, -1157, 25], [499, -902, 42], [611, -805, 50], [1043, -322, 60], [1270, -54, 63], [1497, 214, 62], [1743, 503, 66], [1989, 791, 62], [2445, 1327, 62], [2674, 1597, 58]], "supports": [{"at": [611, -805], "top": 52, "anchor": true}, {"at": [1043, -322], "top": 160}, {"at": [1497, 214], "top": 160}, {"at": [1743, 503], "top": 67, "anchor": true}, {"at": [1989, 791], "top": 160}, {"at": [2445, 1327], "top": 160}, {"at": [2674, 1597], "top": 60, "anchor": true}]},
+    {"name": "Golden Gate Bridge", "width": 27, "decks": 1, "color": "#b5432c", "points": [[-6884, 1506, 63], [-6937, 1568, 64], [-6975, 1620, 65], [-7008, 1685, 66], [-7030, 1750, 67], [-7044, 1840, 68], [-7051, 1925, 69], [-7083, 2266, 72], [-7142, 2903, 77], [-7200, 3540, 72], [-7231, 3882, 68], [-7262, 4130, 64]], "supports": [{"at": [-7051, 1925], "top": 70, "anchor": true}, {"at": [-7083, 2266], "top": 226, "drawn": true}, {"at": [-7200, 3540], "top": 226, "drawn": true}, {"at": [-7231, 3882], "top": 69, "anchor": true}]}
+  ],
+  "districts": [
+    { "id": "golden-gate", "name": "The Golden Gate and Presidio", "at": [37.8062, -122.4726], "radius": 2450, "spawn": [37.8076, -122.4748], "heading": 330 },
+    { "id": "marina", "name": "The Marina and Pacific Heights", "at": [37.7963, -122.4339], "radius": 2000, "spawn": [37.8025, -122.4470], "heading": 250 },
+    { "id": "civic-center", "name": "Civic Center and Alamo Square", "at": [37.7747, -122.4282], "radius": 2000, "spawn": [37.7760, -122.4338], "heading": 60 },
+    { "id": "mission", "name": "The Mission", "at": [37.7495, -122.4203], "radius": 2000, "spawn": [37.7585, -122.4278], "heading": 40 },
+    { "id": "potrero", "name": "Mission Bay and Potrero Hill", "at": [37.7603, -122.3918], "radius": 2000, "spawn": [37.7683, -122.3862], "heading": 250 },
+    { "id": "golden-gate-park", "name": "Golden Gate Park and the Haight", "at": [37.7729, -122.4612], "radius": 2000, "spawn": [37.7702, -122.4675], "heading": 20 },
+    { "id": "twin-peaks", "name": "Twin Peaks and Noe Valley", "at": [37.7477, -122.4510], "radius": 2000, "spawn": [37.7552, -122.4465], "heading": 55 },
+    { "id": "lands-end", "name": "Lands End and the Richmond", "at": [37.7810, -122.4988], "radius": 2000, "spawn": [37.7801, -122.5118], "heading": 330 },
+    { "id": "ocean-beach", "name": "Ocean Beach and the Sunset", "at": [37.7549, -122.4965], "radius": 2000, "spawn": [37.7605, -122.5093], "heading": 270 },
+    { "id": "lake-merced", "name": "Lake Merced and the Zoo", "at": [37.7251, -122.4942], "radius": 2000, "spawn": [37.7288, -122.4932], "heading": 180 },
+    { "id": "west-portal", "name": "West Portal and Ocean Avenue", "at": [37.7242, -122.4646], "radius": 2000, "spawn": [37.7240, -122.4560], "heading": 270 },
+    { "id": "excelsior", "name": "The Excelsior and McLaren Park", "at": [37.7215, -122.4305], "radius": 2000, "spawn": [37.7245, -122.4342], "heading": 45 },
+    { "id": "bayview", "name": "Bayview and Hunters Point", "at": [37.7305, -122.3850], "radius": 2200, "spawn": [37.7343, -122.3905], "heading": 0 },
+    { "id": "visitacion-valley", "name": "Visitacion Valley", "at": [37.7134, -122.4055], "radius": 2000, "spawn": [37.7130, -122.4037], "heading": 270 },
+    { "id": "alcatraz", "name": "Alcatraz", "at": [37.8262, -122.4204], "radius": 2000, "spawn": [37.8268, -122.4218], "heading": 290 },
+    { "id": "treasure-island", "name": "Treasure Island", "at": [37.8170, -122.3702], "radius": 2000, "spawn": [37.8166, -122.3718], "heading": 235 }
+  ]
+}

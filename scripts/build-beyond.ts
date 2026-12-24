@@ -1,0 +1,147 @@
+/**
+ * Draws a whole city small enough to see at once: the streets as one picture, every
+ * building as a box, and the hills around it. Each district shows it past its own edge.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import sharp, { type OverlayOptions } from 'sharp';
+import { signedArea, toLocal } from '../src/geo/geometry.ts';
+import { groundAt } from '../src/geo/terrain.ts';
+import type { Beyond, Bridge, Features, Place, Point, Terrain } from '../src/geo/types.ts';
+import { colorOf } from '../src/scene/look.ts';
+
+interface CityFile {
+  name: string;
+  start: string;
+  /** Measured in metres from the centre of `around`. */
+  bridges?: Bridge[];
+  around: { center: [number, number] };
+}
+const TILE = 700;
+const STEP = 50;
+/** Metres to a pixel of the ground picture. */
+const PIXEL = 8;
+
+export async function buildBeyond(id: string, places: Place[], from: URL, to: URL) {
+  const dir = new URL('cities/', from);
+  const city: CityFile = JSON.parse(readFileSync(new URL(`${id}.json`, dir), 'utf8'));
+  const hills = new URL(`${id}-around.json`, dir);
+  const mine = places.filter((p) => p.city === city.name);
+  if (!mine.length || !existsSync(hills)) return;
+  const around: { step: number; west: number; south: number; wide: number; high: number; heights: number[] } = JSON.parse(readFileSync(hills, 'utf8'));
+  const { center } = city.around;
+  const shift = mine.map((p) => toLocal(center, ...p.center));
+  const west = Math.floor(Math.min(...mine.map((p, i) => shift[i][0] - p.radius)) / STEP) * STEP;
+  const south = Math.floor(Math.min(...mine.map((p, i) => shift[i][1] - p.radius)) / STEP) * STEP;
+  const wide = Math.ceil((Math.max(...mine.map((p, i) => shift[i][0] + p.radius)) - west) / STEP) + 1;
+  const high = Math.ceil((Math.max(...mine.map((p, i) => shift[i][1] + p.radius)) - south) / STEP) + 1;
+  const [w, h] = [Math.round(((wide - 1) * STEP) / PIXEL), Math.round(((high - 1) * STEP) / PIXEL)];
+
+  const read = <T>(p: Place, name: string): T => JSON.parse(readFileSync(new URL(`places/${p.id}/${name}.json`, from), 'utf8'));
+  const layers: OverlayOptions[] = [];
+  const terrains: Terrain[] = [];
+  const seen = new Set<string>();
+  const tiles = new Map<string, { size: number; data: number[] }[]>();
+  for (const [k, p] of mine.entries()) {
+    const f = read<Features>(p, 'features');
+    terrains.push(read<Terrain>(p, 'terrain'));
+    const [de, dn] = shift[k];
+    // One picture for each district, laid over the last.
+    const side = Math.ceil((p.radius * 2) / PIXEL);
+    const path = (ring: Point[], close: boolean) => `M${ring.map(([e, n]) => `${((e + p.radius) / PIXEL).toFixed(1)} ${((p.radius - n) / PIXEL).toFixed(1)}`).join('L')}${close ? 'Z' : ''}`;
+    const roads = (kinds: string[], color: string, least: number) => {
+      const byWidth = new Map<number, string>();
+      for (const r of f.roads) if (kinds.includes(r.kind)) {
+        const width = Math.max(least, Math.round(r.width / 2) * 2) / PIXEL;
+        byWidth.set(width, (byWidth.get(width) ?? '') + path(r.points, false));
+      }
+      return [...byWidth].map(([width, d]) => `<path d="${d}" stroke="${color}" stroke-width="${width}" fill="none" stroke-linecap="round"/>`).join('');
+    };
+    const roofs = f.buildings.map((b) => path(b.rings[0], true)).join('');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><clipPath id="c"><circle cx="${side / 2}" cy="${side / 2}" r="${side / 2}"/></clipPath><g clip-path="url(#c)">
+      <path d="${f.land.map((r) => path(r, true)).join('')}" fill="#928d84"/>
+      ${['plaza', 'green', 'water'].map((kind) => `<path d="${f.areas.filter((x) => x.kind === kind).map((x) => path(x.ring, true)).join('')}" fill="${{ plaza: '#a59e91', green: '#56693c', water: '#41708f' }[kind]}"/>`).join('')}
+      ${roads(['path'], '#a19b8d', 3)}${roads(['street'], '#55534f', 9)}${roads(['major'], '#4a4946', 12)}
+      <path d="${roofs}" fill="#8f8c86"/></g></svg>`;
+    layers.push({ input: await sharp(Buffer.from(svg), { unlimited: true }).png().toBuffer(), left: Math.round((de - p.radius - west) / PIXEL), top: Math.round((south + (high - 1) * STEP - (dn + p.radius)) / PIXEL) });
+
+    f.buildings.forEach((b, i) => {
+      if (seen.has(b.id)) return;
+      seen.add(b.id);
+      const ring = b.rings[0];
+      const area = Math.abs(signedArea(ring));
+      if (area < 28 || b.height - b.base < 2.6) return;
+      let [long, angle] = [0, 0];
+      ring.forEach((a, j) => {
+        const c = ring[(j + 1) % ring.length];
+        const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (len > long) [long, angle] = [len, Math.atan2(c[1] - a[1], c[0] - a[0])];
+      });
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      const [us, vs] = [ring.map(([e, n]) => e * cos + n * sin), ring.map(([e, n]) => n * cos - e * sin)];
+      const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+      const fit = Math.sqrt(Math.min(1, area / ((u1 - u0) * (v1 - v0))));
+      const [u, v] = [(u0 + u1) / 2, (v0 + v1) / 2];
+      const [e, n] = [u * cos - v * sin + de, u * sin + v * cos + dn];
+      const hex = parseInt(colorOf(b, i).slice(1), 16);
+      const paint = ((hex >> 19) & 31) << 11 | ((hex >> 10) & 63) << 5 | ((hex >> 3) & 31);
+      const ground = b.ground ?? 0;
+      const key = `${Math.floor(e / TILE)},${Math.floor(n / TILE)}`;
+      if (!tiles.has(key)) tiles.set(key, []);
+      tiles.get(key)!.push({ size: Math.sqrt(area) * (b.height - b.base) ** 1.4, data: [e * 2, n * 2, (u1 - u0) * fit * 10, (v1 - v0) * fit * 10, angle * 10000, (ground + (b.base > 0 ? b.base : -1.5)) * 10, (ground + b.height) * 10, paint > 32767 ? paint - 65536 : paint] });
+    });
+  }
+
+  // Ground heights, from whichever district reaches furthest past each point.
+  const heights: number[] = [];
+  const owner = (e: number, n: number) => {
+    let [best, room] = [-1, 0];
+    mine.forEach((p, k) => {
+      const r = p.radius - Math.hypot(e - shift[k][0], n - shift[k][1]);
+      if (r > room) [best, room] = [k, r];
+    });
+    return best;
+  };
+  for (let j = 0; j < high; j++) {
+    for (let i = 0; i < wide; i++) {
+      const [e, n] = [west + i * STEP, south + j * STEP];
+      const k = owner(e, n);
+      heights.push(k < 0 ? -1 : Math.round(groundAt(terrains[k], e - shift[k][0], n - shift[k][1]) * 10));
+    }
+  }
+  const outer = around.heights.map((h2, i) => {
+    const [e, n] = [around.west + (i % around.wide) * around.step, around.south + Math.floor(i / around.wide) * around.step];
+    return owner(e, n) >= 0 ? -1 : h2;
+  });
+
+  const list = [...tiles].map(([key, all]) => {
+    const [x, y] = key.split(',').map(Number);
+    all.sort((a, b) => b.size - a.size);
+    return { middle: [(x + 0.5) * TILE, (y + 0.5) * TILE] as Point, all };
+  });
+  let at = 0;
+  const meta: Beyond = {
+    center,
+    west, south, step: STEP, wide, high,
+    around: { step: around.step, west: around.west, south: around.south, wide: around.wide, high: around.high },
+    bridges: city.bridges ?? [],
+    tiles: list.map(({ middle, all }) => ({ middle, from: (at += all.length) - all.length, count: all.length })),
+  };
+  const out = new URL(`cities/${id}/`, to);
+  mkdirSync(out, { recursive: true });
+  const body = Int16Array.from([...heights, ...outer].concat(list.flatMap((t) => t.all.flatMap((b) => b.data.map(Math.round)))));
+  writeFileSync(new URL('beyond.json', out), JSON.stringify(meta));
+  writeFileSync(new URL('beyond.bin', out), gzipSync(Buffer.from(body.buffer), { level: 9 }));
+  await sharp({ create: { width: w, height: h, channels: 4, background: '#00000000' }, limitInputPixels: false }).composite(layers).webp({ quality: 82, alphaQuality: 90 }).toFile(new URL('ground.webp', out).pathname);
+  console.log(`${city.name} from afar: ${at} buildings, a ${w} by ${h} picture.`);
+}
+
+/** District order: where visitors start comes first. */
+export function order(places: Place[], from: URL, cities: string[]): Place[] {
+  const rank = new Map<string, number>();
+  for (const id of cities) {
+    const c: CityFile & { districts: { id: string }[] } = JSON.parse(readFileSync(new URL(`cities/${id}.json`, from), 'utf8'));
+    [c.start, ...c.districts.map((d) => d.id)].forEach((d, i) => rank.set(d, i));
+  }
+  return [...places].sort((a, b) => (rank.get(a.id) ?? 1e6) - (rank.get(b.id) ?? 1e6));
+}

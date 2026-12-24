@@ -74,7 +74,8 @@ export class Horizon implements Layer {
   object = new THREE.Group();
   private u = { uHaze: { value: new THREE.Color() }, uSee: { value: 30000 }, uDay: { value: 1 } };
 
-  constructor(place: Place, haze: () => THREE.Color) {
+  /** With `real`, the hills and bridges are drawn from the city's own data, so only what's past it is left. */
+  constructor(place: Place, haze: () => THREE.Color, real = false) {
     this.haze = haze;
     // Only for places around the bay.
     if (!near(place)) return;
@@ -87,7 +88,7 @@ export class Horizon implements Layer {
       m.renderOrder = -50 + this.object.children.length;
       this.object.add(m);
     };
-    for (const { line, color, lights } of RIDGES) {
+    for (const { line, color, lights } of real ? RIDGES.slice(0, 1) : RIDGES) {
       const tops: [number, number, number][] = [];
       for (let i = 1; i < line.length; i++) {
         const [a, b] = [line[i - 1], line[i]];
@@ -109,6 +110,7 @@ export class Horizon implements Layer {
       }
       add(tri, color, lights, 0.75);
     }
+    if (real) return;
     const solid = (parts: THREE.BufferGeometry[]) => parts.flatMap((g) => [...(g.index ? g.toNonIndexed() : g).getAttribute('position').array]);
     const beam = (a: THREE.Vector3, b: THREE.Vector3, w: number, h = w) => {
       const g = new THREE.BoxGeometry(w, h, a.distanceTo(b));

@@ -1,45 +1,62 @@
 import type { Details, Features, Place, Point } from '../geo/types.ts';
 
+/** Shapes sorted into squares, each made into a path the first time it's in view. */
+class Sheets {
+  private squares = new Map<string, { lines: ArrayLike<number>[][]; box: [number, number, number, number]; path: Path2D | null }>();
+  private closed: boolean;
+  private spare: number;
+
+  constructor(lines: ArrayLike<number>[][], closed: boolean, spare: number) {
+    this.closed = closed;
+    this.spare = spare;
+    for (const l of lines) {
+      if (!l.length) continue;
+      const key = `${Math.floor(l[0][0] / 400)},${Math.floor(l[0][1] / 400)}`;
+      let s = this.squares.get(key);
+      if (!s) this.squares.set(key, (s = { lines: [], box: [Infinity, Infinity, -Infinity, -Infinity], path: null }));
+      s.lines.push(l);
+      for (const p of l) s.box = [Math.min(s.box[0], p[0]), Math.min(s.box[1], p[1]), Math.max(s.box[2], p[0]), Math.max(s.box[3], p[1])];
+    }
+  }
+  *near([e, n]: Point, reach: number): Generator<Path2D> {
+    const r = reach + this.spare;
+    for (const s of this.squares.values()) {
+      if (s.box[0] > e + r || s.box[2] < e - r || s.box[1] > n + r || s.box[3] < n - r) continue;
+      if (!s.path) {
+        s.path = new Path2D();
+        for (const l of s.lines) {
+          for (let i = 0; i < l.length; i++) i ? s.path.lineTo(l[i][0], -l[i][1]) : s.path.moveTo(l[i][0], -l[i][1]);
+          if (this.closed) s.path.closePath();
+        }
+      }
+      yield s.path;
+    }
+  }
+}
+
 /** Draws a place from above, from the same data the 3D city is built from. */
 export class Chart {
-  private layers: { path: Path2D; fill?: string; stroke?: string; width?: number }[] = [];
+  private layers: { sheets: Sheets; fill?: string; stroke?: string; width?: number }[] = [];
   private place: Place;
 
   constructor(place: Place, f: Features, details: Details | null) {
     this.place = place;
-    const shape = (rings: Point[][], into = new Path2D()) => {
-      for (const r of rings) {
-        r.forEach(([e, n], i) => (i ? into.lineTo(e, -n) : into.moveTo(e, -n)));
-        into.closePath();
-      }
-      return into;
-    };
-    this.layers.push({ path: shape(f.land), fill: '#eef0ee' });
-    for (const [kind, fill] of [['plaza', '#e2dfd6'], ['green', '#b9d8a4'], ['water', '#8fbfe6']] as const) {
-      const path = new Path2D();
-      for (const a of f.areas) if (a.kind === kind) shape([a.ring], path);
-      this.layers.push({ path, fill });
-    }
-    const buildings = new Path2D();
-    for (const b of f.buildings) shape([b.rings[0]], buildings);
-    this.layers.push({ path: buildings, fill: '#d3d6d8' });
-    const line = (points: ArrayLike<number>[], into: Path2D) => points.forEach((p, i) => (i ? into.lineTo(p[0], -p[1]) : into.moveTo(p[0], -p[1])));
+    const layer = (lines: ArrayLike<number>[][], closed: boolean, look: { fill?: string; stroke?: string; width?: number }) => this.layers.push({ sheets: new Sheets(lines, closed, (look.width ?? 0) / 2), ...look });
+    layer(f.land, true, { fill: '#eef0ee' });
+    for (const [kind, fill] of [['plaza', '#e2dfd6'], ['green', '#b9d8a4'], ['water', '#8fbfe6']] as const) layer(f.areas.filter((a) => a.kind === kind).map((a) => a.ring), true, { fill });
+    layer(f.buildings.map((b) => b.rings[0]), true, { fill: '#d3d6d8' });
     for (const [kind, stroke] of [['path', '#e8e2d2'], ['street', '#ffffff'], ['major', '#ffe39a']] as const) {
-      const byWidth = new Map<number, Path2D>();
+      const byWidth = new Map<number, Point[][]>();
       for (const r of f.roads) {
         if (r.kind !== kind) continue;
         const w = Math.max(3, Math.round(r.width));
-        if (!byWidth.has(w)) byWidth.set(w, new Path2D());
-        line(r.points, byWidth.get(w)!);
+        if (!byWidth.has(w)) byWidth.set(w, []);
+        byWidth.get(w)!.push(r.points);
       }
-      for (const [width, path] of byWidth) this.layers.push({ path, stroke, width });
+      for (const [width, lines] of byWidth) layer(lines, false, { stroke, width });
     }
-    const bridges = new Path2D();
-    for (const b of f.bridges ?? []) line(b.points, bridges);
-    this.layers.push({ path: bridges, stroke: '#ffe39a', width: 16 });
-    const tracks = new Path2D();
-    for (const r of details?.routes ?? []) if (r.kind === 'cable') line(r.points, tracks);
-    this.layers.push({ path: tracks, stroke: '#b3372f', width: 2.5 });
+    layer((f.bridges ?? []).map((b) => b.points), false, { stroke: '#ffe39a', width: 16 });
+    layer((details?.routes ?? []).filter((r) => r.kind === 'cable').map((r) => r.points), false, { stroke: '#b3372f', width: 2.5 });
   }
 
   /** Draws the map with `middle` at the centre of the canvas. `scale` is pixels per metre. */
@@ -54,14 +71,17 @@ export class Chart {
     c.beginPath();
     c.arc(0, 0, this.place.radius, 0, Math.PI * 2);
     c.fill();
+    const reach = Math.hypot(width, height) / 2 / scale;
     for (const l of this.layers) {
-      if (l.fill) {
-        c.fillStyle = l.fill;
-        c.fill(l.path);
-      } else {
-        c.strokeStyle = l.stroke!;
-        c.lineWidth = l.width!;
-        c.stroke(l.path);
+      for (const path of l.sheets.near(middle, reach)) {
+        if (l.fill) {
+          c.fillStyle = l.fill;
+          c.fill(path);
+        } else {
+          c.strokeStyle = l.stroke!;
+          c.lineWidth = l.width!;
+          c.stroke(path);
+        }
       }
     }
   }

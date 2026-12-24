@@ -5,8 +5,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { N8AOPass } from 'n8ao';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { EARTH_AREA_KM2, toLatLon } from './geo/geometry.ts';
-import type { Building, Features, Place, RouteKind, Terrain } from './geo/types.ts';
+import { EARTH_AREA_KM2, toLatLon, toLocal } from './geo/geometry.ts';
+import type { Building, Details, Features, Place, Point, RouteKind, StreetTrees, Terrain } from './geo/types.ts';
+import { loadFar, type Far } from './modules/beyond.ts';
+import { scoped } from './scope.ts';
 import type { Ride } from './modules/transit.ts';
 import type { Line } from './sim/transit.ts';
 import type { City } from './scene/build.ts';
@@ -40,36 +42,99 @@ function localMinutes(place: Place, time: Date): number {
 const clockText = (place: Place, time: Date) =>
   new Intl.DateTimeFormat(undefined, { timeZone: place.timezone, hour: 'numeric', minute: '2-digit' }).format(time);
 
-const buildAway = (place: Place, features: Features, terrain: Terrain) =>
-  new Promise<City>((done, fail) => {
+const buildAway = async (place: Place, features: Features, terrain: Terrain): Promise<City> => {
+  const half = <T>(half: 'houses' | 'streets') => new Promise<T>((done, fail) => {
     const worker = new Worker(new URL('./scene/build.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (e) => {
       worker.terminate();
       done(e.data);
     };
-    worker.onerror = (e) => fail(new Error(`The city couldn’t be built: ${e.message}`));
-    worker.postMessage({ place, features, terrain });
+    worker.onerror = (e) => {
+      worker.terminate();
+      fail(new Error(`The city couldn’t be built: ${e.message}`));
+    };
+    worker.postMessage({ half, place, features, terrain });
   });
+  const [houses, streets] = await Promise.all([half<Pick<City, 'buildings'>>('houses'), half<Omit<City, 'buildings'>>('streets')]);
+  return { ...houses, ...streets };
+};
 
 /** Soft shade in corners, and lights that glow after dark. Phones skip both to stay smooth. */
-function afterglow(renderer: THREE.WebGLRenderer, world: PlaceScene) {
+function afterglow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
   if (matchMedia('(pointer: coarse)').matches) return null;
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-  const shade = new N8AOPass(world.scene, world.camera, 1, 1);
+  const shade = new N8AOPass(scene, camera, 1, 1);
   Object.assign(shade.configuration, { aoRadius: 4, distanceFalloff: 1, intensity: 1.8, halfRes: true, gammaCorrection: false });
   shade.setQualityMode('Medium');
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.55, 0.82);
   composer.addPass(shade);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  return { composer, bloom };
+  return { composer, bloom, shade };
+}
+
+/** Square kilometres built. Districts overlap, so it counts squares rather than adding up circles. */
+function built(places: Place[]): number {
+  const step = 0.002;
+  const seen = new Map<string, number>();
+  for (const p of places) {
+    const reach = p.radius / 111_000 / Math.cos((p.center[0] * Math.PI) / 180) + step;
+    for (let i = Math.floor((p.center[0] - reach) / step); i * step < p.center[0] + reach; i++) {
+      for (let j = Math.floor((p.center[1] - reach) / step); j * step < p.center[1] + reach; j++) {
+        if (Math.hypot(...toLocal(p.center, i * step, j * step)) < p.radius) seen.set(`${i},${j}`, (step * 111.2) ** 2 * Math.cos((i * step * Math.PI) / 180));
+      }
+    }
+  }
+  return [...seen.values()].reduce((a, b) => a + b, 0);
+}
+
+interface Ready {
+  features: Features;
+  terrain: Terrain;
+  details: Details | null;
+  trees: StreetTrees | null;
+  city: City;
+  far: Far | null;
+}
+/** Districts fetched and built, ready to step into. The last few are kept. */
+const readied = new Map<string, Promise<Ready>>();
+function prepare(place: Place): Promise<Ready> {
+  let ready = readied.get(place.id);
+  if (!ready) {
+    ready = (async () => {
+      const [features, terrain, details, trees, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), place.city ? loadFar(place.city) : null]);
+      return { features, terrain, details, trees, far, city: await buildAway(place, features, terrain) };
+    })();
+    readied.set(place.id, ready);
+    ready.catch(() => readied.delete(place.id));
+    for (const id of readied.keys()) if (readied.size > 2 && id !== place.id) readied.delete(id);
+  }
+  return ready;
+}
+
+/** Lets the page draw a frame whenever `ms` have gone by since it last could. */
+function breather(ms: number) {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < ms) return;
+    // Frames stop in a hidden tab, so don't wait for one for ever.
+    await new Promise<void>((done) => {
+      const late = setTimeout(done, 120);
+      requestAnimationFrame(() => {
+        clearTimeout(late);
+        done();
+      });
+    });
+    since = performance.now();
+  };
 }
 
 async function start() {
   document.body.dataset.mode = 'landing';
   const places = await loadPlaces();
   const wanted = location.pathname.match(/^\/place\/([^/]+)\/?$/)?.[1];
-  const place = places.find((p) => p.id === wanted) ?? places[0];
+  /** Where you are, or would arrive. */
+  let place = places.find((p) => p.id === wanted) ?? places[0];
   if (!place) throw new Error('No places');
   if (wanted && place.id !== wanted) {
     history.replaceState(null, '', '/');
@@ -82,11 +147,13 @@ async function start() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
-  const globe = new Globe(places);
+  // A city's districts share one pin.
+  const pinned = places.filter((p) => !p.city || p === places.find((q) => q.city === p.city));
+  const globe = new Globe(pinned);
   const clouds = new Clouds();
   await globe.load(renderer.capabilities.getMaxAnisotropy());
   /** The place itself, which arrives a little after the globe. */
-  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play>; sound?: Sound; pad?: (dt: number) => void } | null = null;
+  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play>; sound?: Sound; pad?: (dt: number) => void; close: () => void } | null = null;
 
   let live: Weather | null = null;
   let weather: Weather | null = null;
@@ -101,10 +168,10 @@ async function start() {
   let offset = 0;
   const shownTime = () => new Date(Date.now() + offset);
 
-  const area = places.reduce((sum, p) => sum + Math.PI * (p.radius / 1000) ** 2, 0);
-  $('count').textContent = places.length === 1 ? 'One place is built so far.' : `${places.length} places are built so far.`;
+  $('count').textContent = pinned.length === 1 ? 'One city is built so far.' : `${pinned.length} places are built so far.`;
+  const area = built(places);
   $('share').textContent =
-    `That’s ${area.toFixed(1)} of Earth’s 510 million square kilometres, or ${((area / EARTH_AREA_KM2) * 100).toFixed(8)}%. The rest is waiting.`;
+    `That’s ${area.toFixed(0)} of Earth’s 510 million square kilometres, or ${((area / EARTH_AREA_KM2) * 100).toFixed(8)}%. The rest is waiting.`;
   $('arrive-name').textContent = place.name;
   $('place-name').textContent = place.name;
   const pin = $<HTMLButtonElement>('pin');
@@ -226,10 +293,18 @@ async function start() {
   for (const way of [pin, ...document.querySelectorAll('.go')]) way.addEventListener('click', enter);
   addEventListener('popstate', settle);
   const opened = performance.now();
+  let looked = 0;
+  let wander = () => {};
   let eased = -1;
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
-    if (city && document.body.dataset.mode === 'visit') pace((now - last) / 1000);
+    if (city && document.body.dataset.mode === 'visit') {
+      pace((now - last) / 1000);
+      if (now - looked > 400) {
+        looked = now;
+        wander();
+      }
+    }
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const visit = document.body.dataset.mode === 'visit';
@@ -313,16 +388,112 @@ async function start() {
 
   // The city is built on another thread, so the globe keeps turning meanwhile.
   const phone = matchMedia('(pointer: coarse)').matches;
-  const [features, terrain, details, trees] = await Promise.all([
-    loadFeatures(place.id),
-    loadTerrain(place.id),
-    loadDetails(place.id),
-    loadTrees(place.id),
-    loadSurfaces(phone, Math.min(8, renderer.capabilities.getMaxAnisotropy())),
-  ]);
-  const world = new PlaceScene(place, features, terrain, await buildAway(place, features, terrain), details, trees);
-  const walker = new Walker(world, canvas);
-  const glow = afterglow(renderer, world);
+  const surfacesReady = loadSurfaces(phone, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  let walker: Walker | null = null;
+  let glow: ReturnType<typeof afterglow> | undefined;
+  const chosen: PlaceScene['chosen'] = { moon: null, sea: null };
+  // Lists that each district fills in for itself.
+  const blank = new Map(['garage', 'line', 'builder-kind'].map((id) => [id, $(id).innerHTML]));
+
+  let moving = false;
+  /** Opens a district. Coming from another one, you keep your place, your ride and your clothes. */
+  async function open(to: Place, at?: () => Point) {
+    const [ready] = await Promise.all([prepare(to), surfacesReady]);
+    // While you're walking about, the work fits in between frames.
+    const rest = breather(city ? 9 : 40);
+    const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far);
+    if (city) {
+      const [e, n] = at?.() ?? [0, 0];
+      const time = shownTime();
+      world.chosen = chosen;
+      await world.warm(rest, renderer, !!glow && fancy, time, localMinutes(to, time) / 60, weather, new THREE.Vector3(e, world.ground(e, n) + 1.6, -n));
+    }
+    // Its triangles are on the graphics card now, and coming back builds them afresh.
+    readied.delete(to.id);
+    world.chosen = chosen;
+    const before = city;
+    // You kept moving while it was made.
+    const spot = at?.();
+    walker?.body.removeFromParent();
+    if (before) {
+      const { yieldTo } = before.world;
+      before.close();
+      world.yieldTo = yieldTo;
+    }
+    walker ??= new Walker(world, canvas);
+    if (at) walker.move(world, spot!);
+    if (glow) {
+      glow.shade.scene = world.scene;
+      glow.shade.camera = world.camera;
+    } else if (glow === undefined) glow = afterglow(renderer, world.scene, world.camera);
+    place = to;
+    $('place-name').textContent = $('arrive-name').textContent = place.name;
+    const you = walker;
+    const run = scoped(() => settleIn(world, you, ready));
+    city = { ...run.value, close() {
+      run.close();
+      run.value.sound.end();
+      for (const [id, html] of blank) $(id).innerHTML = html;
+      for (const id of ['mission', 'maker', 'builder', 'talk', 'card', 'board']) $(id).hidden = true;
+      for (const d of document.querySelectorAll('dialog')) d.close();
+      // Kept a moment longer, so the next district can reuse its shaders instead of compiling them again.
+      setTimeout(() => world.dispose(), 4000);
+    } };
+    resize();
+    describe();
+    if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer, glow, debug, sound: city.sound, open, places } });
+  }
+
+  /** How far inside a district a spot is, in metres. Negative is outside. */
+  const room = (p: Place, lat: number, lon: number) => p.radius - Math.hypot(...toLocal(p.center, lat, lon));
+  const spotIn = (p: Place): Point => toLocal(p.center, ...toLatLon(place.center, [walker!.east, walker!.north]));
+  /** Keeps the next district ready, and steps into it once it surrounds you better than this one. */
+  wander = () => {
+    if (moving || !city || !walker || !place.city) return;
+    const [lat, lon] = toLatLon(place.center, [walker.east, walker.north]);
+    const own = room(place, lat, lon);
+    const next = places.filter((p) => p !== place && p.city === place.city).map((p) => ({ p, room: room(p, lat, lon) })).sort((a, b) => b.room - a.room)[0];
+    if (!next || next.room < 120) return;
+    const speed = Math.max(walker.speed, walker.travel === 'fly' ? 40 : 0);
+    if (next.room > own - 260 - speed * 14) prepare(next.p).catch(() => {});
+    if (next.room < own + 240 && own > 60) return;
+    if (walker.inside || walker.ride || walker.hailed || document.querySelector('dialog[open]')) return;
+    if (city.game?.busy) {
+      if (own < 60) edge = `Finish or give up what you’re doing to carry on into ${next.p.name}.`;
+      return;
+    }
+    void travel(next.p);
+  };
+  let edge = '';
+  async function travel(to: Place, at?: Point) {
+    moving = true;
+    try {
+      await prepare(to);
+      await open(to, () => at ?? spotIn(to));
+      if (visiting()) history.replaceState(null, '', `/place/${to.id}`);
+      edge = '';
+      announce(to.name);
+    } catch (e) {
+      console.error(e);
+      edge = 'The next part of town didn’t load. Check your connection.';
+    } finally {
+      moving = false;
+    }
+  }
+  let titleTimer = 0;
+  function announce(name: string) {
+    const title = $('district');
+    title.textContent = name;
+    title.hidden = false;
+    title.classList.remove('shown');
+    void title.offsetWidth;
+    title.classList.add('shown');
+    clearTimeout(titleTimer);
+    titleTimer = window.setTimeout(() => (title.hidden = true), 4200);
+  }
+
+  /** Connects the page to a district. Everything it listens to ends when you leave for the next one. */
+  function settleIn(world: PlaceScene, walker: Walker, { features, details }: Ready) {
   const loud = $<HTMLInputElement>('sound');
   loud.checked = store.get('sound', true);
   const sound = new Sound(world, walker, features, loud.checked);
@@ -330,18 +501,18 @@ async function start() {
     sound.on = loud.checked;
     store.set('sound', loud.checked);
   });
-  city = { world, walker, glow, sound };
-  resize();
+  if (walker.active) sound.on = loud.checked;
 
   // Sea and sky
 
   for (const key of ['sea', 'moon'] as const) {
     $(key).addEventListener('change', () => {
       const { value } = $<HTMLSelectElement>(key);
-      world.chosen[key] = value === '' ? null : Number(value);
+      chosen[key] = value === '' ? null : Number(value);
       $(key).blur();
     });
   }
+  world.heavens.figures.visible = $<HTMLInputElement>('lines').checked;
   $('lines').addEventListener('change', () => (world.heavens.figures.visible = $<HTMLInputElement>('lines').checked));
 
   // Visiting
@@ -367,7 +538,7 @@ async function start() {
   }
   $('close-card').addEventListener('click', () => showCard(null));
   walker.onPick = (x, y) => $('maker').hidden && showCard(world.pick((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2));
-  walker.onEdge = () => hint('This is the edge of what’s been built.', 2500);
+  walker.onEdge = () => hint(edge || (place.city && moving ? 'The next part of town is on its way.' : 'This is the edge of what’s been built.'), 2500);
 
   // Public transport
 
@@ -461,8 +632,8 @@ async function start() {
   });
 
   game = play({ world, walker, place, features, details, phone, hint, go, sync });
-  city.game = game;
-  $<HTMLDetailsElement>('options').open = !phone;
+  if (walker.active) sync();
+  else $<HTMLDetailsElement>('options').open = !phone;
 
   let landingScroll = 0;
   function setMode(visit: boolean) {
@@ -479,7 +650,7 @@ async function start() {
       go('walk');
       offset = 0;
       for (const id of ['sky', 'sea', 'moon']) $<HTMLSelectElement>(id).value = '';
-      world.chosen = { moon: null, sea: null };
+      chosen.moon = chosen.sea = null;
       weather = live;
       showCard(null);
       describe();
@@ -522,15 +693,15 @@ async function start() {
 
   let before: boolean[] = [];
   let padUsed = false;
-  city.pad = (dt) => {
-    const pad = navigator.getGamepads?.().find((p) => p?.connected);
-    if (!pad) return;
+  const pad = (dt: number) => {
+    const held = navigator.getGamepads?.().find((p) => p?.connected);
+    if (!held) return;
     const dead = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
-    const [x, y, lx, ly] = [0, 1, 2, 3].map((i) => dead(pad.axes[i] ?? 0));
-    const on = pad.buttons.map((b) => b.pressed);
+    const [x, y, lx, ly] = [0, 1, 2, 3].map((i) => dead(held.axes[i] ?? 0));
+    const on = held.buttons.map((b) => b.pressed);
     const hit = (i: number) => on[i] && !before[i];
     // Triggers drive, the way racing games do it.
-    const pedal = (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0);
+    const pedal = (held.buttons[7]?.value ?? 0) - (held.buttons[6]?.value ?? 0);
     if (x || y || pedal || padUsed) walker.stick = { x, y: walker.model && Math.abs(pedal) > 0.05 && !walker.model.flight ? pedal : -y };
     padUsed = !!(x || y || pedal);
     walker.turnView(lx * dt * 2.6, ly * dt * 1.8);
@@ -548,7 +719,10 @@ async function start() {
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(type, () => (walker.lift = 0));
   }
 
-  if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer, glow, debug, sound } });
+  return { world, walker, glow: glow!, game, sound, pad };
+  }
+
+  await open(place);
   document.body.dataset.ready = '';
 }
 

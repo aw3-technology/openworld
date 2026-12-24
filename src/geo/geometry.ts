@@ -41,6 +41,49 @@ export function contains(ring: Ring, x: number, y: number): boolean {
   return inside;
 }
 
+/** Answers whether points are inside any of some rings. Quick to ask many times over. */
+export class Inside {
+  private rings: Ring[];
+  /** Rings with an edge in each square. Anywhere else, one answer does for the whole square. */
+  private edges = new Map<number, Ring[]>();
+  private whole = new Map<number, boolean>();
+  private size: number;
+
+  constructor(rings: Ring[], size = 24) {
+    this.rings = rings;
+    this.size = size;
+    for (const ring of rings) {
+      ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length];
+        const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (size * 0.5)));
+        for (let k = 0; k <= steps; k++) {
+          const [x, y] = [Math.floor((a[0] + ((b[0] - a[0]) * k) / steps) / size), Math.floor((a[1] + ((b[1] - a[1]) * k) / steps) / size)];
+          // Its neighbours too, in case the line clips a corner between steps.
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+            const key = this.key(x + dx, y + dy);
+            const list = this.edges.get(key);
+            if (!list) this.edges.set(key, [ring]);
+            else if (list.at(-1) !== ring) list.push(ring);
+          }
+        }
+      });
+    }
+  }
+  private key(x: number, y: number) {
+    return (x + 4096) * 8192 + y + 4096;
+  }
+  has(x: number, y: number): boolean {
+    const key = this.key(Math.floor(x / this.size), Math.floor(y / this.size));
+    if (this.edges.has(key)) return this.rings.some((r) => contains(r, x, y));
+    let all = this.whole.get(key);
+    if (all === undefined) this.whole.set(key, (all = this.rings.some((r) => contains(r, x, y))));
+    return all;
+  }
+}
+
+/** One number for a square of the map, which looks up far faster than text. */
+export const square = (x: number, y: number) => (Math.floor(x) + 32768) * 65536 + Math.floor(y) + 32768;
+
 export function circle(radius: number, steps = 96): Ring {
   return Array.from({ length: steps }, (_, i): Point => {
     const a = (i / steps) * Math.PI * 2;

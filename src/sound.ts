@@ -37,6 +37,12 @@ export class Sound {
     addEventListener('keydown', wake);
     document.addEventListener('visibilitychange', () => (document.hidden ? this.ctx?.suspend() : wake()));
   }
+  /** Ends it for good. The next district makes its own. */
+  end() {
+    this.wanted = false;
+    void this.ctx?.close();
+    this.ctx = null;
+  }
   set on(on: boolean) {
     this.wanted = on;
     if (on) this.start();

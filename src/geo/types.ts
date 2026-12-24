@@ -6,6 +6,8 @@ export interface Place {
   id: string;
   name: string;
   region: string;
+  /** Set when this is one district of a bigger city. Neighbours with the same city join up. */
+  city?: string;
   /** Latitude, longitude. */
   center: [number, number];
   /** Metres. Everything in the place sits inside this circle. */
@@ -75,7 +77,9 @@ export interface Bridge {
   /** East, north, and height above sea level. */
   points: [east: number, north: number, up: number][];
   /** Suspension towers and anchorages, in order. Cables hang between their tops. */
-  supports?: { at: Point; top: number; anchor?: boolean }[];
+  supports?: { at: Point; top: number; anchor?: boolean; /** The map already has this tower, so only the cables are added. */ drawn?: boolean }[];
+  /** Of the steel. Grey unless it says otherwise. */
+  color?: string;
 }
 
 export interface Features {
@@ -116,6 +120,24 @@ export interface Details {
   props: Partial<Record<PropKind, [east: number, north: number, turn: number][]>>;
   shops: Shop[];
   routes: Route[];
+}
+
+/** A whole city seen from a distance. Heights and buildings sit beside it in beyond.bin. */
+export interface Beyond {
+  /** Latitude and longitude that everything here is measured from. */
+  center: [number, number];
+  /** A square grid of ground heights, from the south-west corner. */
+  west: number;
+  south: number;
+  step: number;
+  wide: number;
+  high: number;
+  /** A coarser grid for the hills around the city. */
+  around: { step: number; west: number; south: number; wide: number; high: number };
+  /** Bridges between districts, seen from all of them. */
+  bridges: Bridge[];
+  /** Buildings by neighbourhood, biggest first, so distant ones can leave out the rest. */
+  tiles: { middle: Point; from: number; count: number }[];
 }
 
 /** Trees with a known species, from trees.json. A place works without it. */

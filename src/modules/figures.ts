@@ -23,14 +23,25 @@ export interface Blob {
 export const blob = (a: V, b: V, ra: number, rb: number, kind: number, color = '#ffffff', shine = 0): Blob => ({ a, b, ra, rb, kind, color, shine });
 
 function distance(o: Blob, x: number, y: number, z: number): number {
-  const [bx, by, bz] = [o.b[0] - o.a[0], o.b[1] - o.a[1], o.b[2] - o.a[2]];
-  const [px, py, pz] = [x - o.a[0], y - o.a[1], z - o.a[2]];
+  const bx = o.b[0] - o.a[0], by = o.b[1] - o.a[1], bz = o.b[2] - o.a[2];
+  const px = x - o.a[0], py = y - o.a[1], pz = z - o.a[2];
   const t = Math.max(0, Math.min(1, (px * bx + py * by + pz * bz) / (bx * bx + by * by + bz * bz || 1)));
-  return Math.hypot(px - bx * t, py - by * t, pz - bz * t) - (o.ra + (o.rb - o.ra) * t);
+  const dx = px - bx * t, dy = py - by * t, dz = pz - bz * t;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz) - (o.ra + (o.rb - o.ra) * t);
 }
 
+/** Sculpting takes a while, so everything made for one district is kept for the next. */
+const kept = new Map<string, THREE.BufferGeometry>();
+function keep(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = kept.get(key);
+  if (!g) kept.set(key, (g = make()));
+  // Visitors with their own clothes shouldn't add up for ever.
+  if (kept.size > 160) kept.delete(kept.keys().next().value!);
+  return g.clone();
+}
 /** Wraps a mesh round the blobs (surface nets). `flat` squashes front to back. */
-export function skin(blobs: Blob[], cell: number, melt: number, flat = 1, swing = 0, hinge = 0): THREE.BufferGeometry {
+export const skin = (blobs: Blob[], cell: number, melt: number, flat = 1, swing = 0, hinge = 0) => keep(JSON.stringify([blobs, cell, melt, flat, swing, hinge]), () => wrap(blobs, cell, melt, flat, swing, hinge));
+function wrap(blobs: Blob[], cell: number, melt: number, flat: number, swing: number, hinge: number): THREE.BufferGeometry {
   const field = (x: number, y: number, z: number) => {
     let sum = 0;
     for (const o of blobs) sum += Math.exp(-distance(o, x, y, z) / melt);
@@ -170,7 +181,8 @@ export function seated(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
-export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
+export const figureGeometry = (f: Figure, cell: number) => keep(`${cell} ${JSON.stringify(f)}`, () => sculpt(f, cell));
+function sculpt(f: Figure, cell: number): THREE.BufferGeometry {
   const w = f.broad;
   const bare = f.top === 'tee' || f.top === 'dress' || f.top === 'tank';
   const hair = (a: V, b: V, ra: number, rb = ra) => blob(a, b, ra, rb, PLAIN, f.hairColor, 0.25);
@@ -259,7 +271,7 @@ export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
     if (f.over === 'stripes') leg.push(blob([-0.012, 0.24, hip], [-0.012, 0.2, hip], 0.064, 0.064, PLAIN, '#e4e84a', 0.9));
     if (f.over === 'vest' || f.over === 'stripes') leg.push(blob([-0.02, 0.12, hip], [-0.02, 0.05, hip], 0.062, 0.052, PLAIN, '#6b4a2a', 0.2), blob([-0.03, 0.04, hip], [0.11, 0.036, hip * 1.08], 0.048, 0.042, PLAIN, '#6b4a2a', 0.2));
     if (f.cane && s > 0) arm.push(blob([0.1, 0.84, s * 0.2 * w], [0.16, 0.02, s * 0.22 * w], 0.013, 0.011, PLAIN, '#4d3322', 0.5));
-    return [skin(leg, cell, 0.011, 1, s, 0.9), skin(arm, cell, 0.011, 1, -s * 0.75, 1.4)];
+    return [wrap(leg, cell, 0.011, 1, s, 0.9), wrap(arm, cell, 0.011, 1, -s * 0.75, 1.4)];
   });
-  return merge([skin(head, Math.min(cell, cell * 0.72), 0.008), skin(torso, cell, 0.024, 0.72), ...limbs]);
+  return merge([wrap(head, Math.min(cell, cell * 0.72), 0.008, 1, 0, 0), wrap(torso, cell, 0.024, 0.72, 0, 0), ...limbs]);
 }

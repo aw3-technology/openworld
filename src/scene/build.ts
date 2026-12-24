@@ -5,10 +5,10 @@
 import * as THREE from 'three';
 import { contains, signedArea } from '../geo/geometry.ts';
 import { groundAt, splitOnTerrain } from '../geo/terrain.ts';
-import type { Building, Facade, Features, Place, Point, Ring, RoadKind, Terrain } from '../geo/types.ts';
+import type { Building, Features, Place, Point, Ring, RoadKind, Terrain } from '../geo/types.ts';
 import { hash } from '../sim/movers.ts';
 import { merge, paint } from './shapes.ts';
-import { FLOOR, look } from './look.ts';
+import { colorOf, FACADES, FLOOR, look } from './look.ts';
 import { Solids } from './solids.ts';
 
 /** A geometry's arrays, small enough to hand between threads. */
@@ -29,21 +29,21 @@ function pack(g: THREE.BufferGeometry): Shape {
   const out: Shape = {};
   for (const [name, a] of Object.entries(g.attributes)) {
     const from = a.array as Float32Array;
-    if (name === 'normal') out[name] = { array: Int8Array.from(from, (v) => Math.round(v * 127)), size: 3, normalized: true };
-    else if (name === 'color') out[name] = { array: Uint8Array.from(from, (v) => Math.min(255, Math.round(v * 255))), size: 3, normalized: true };
-    else if (name === 'kind') out[name] = { array: Uint8Array.from(from), size: 1, normalized: false };
+    const n = from.length;
+    if (name === 'normal') {
+      const array = new Int8Array(n);
+      for (let i = 0; i < n; i++) array[i] = Math.round(from[i] * 127);
+      out[name] = { array, size: 3, normalized: true };
+    } else if (name === 'color') {
+      const array = new Uint8Array(n);
+      for (let i = 0; i < n; i++) array[i] = Math.min(255, Math.round(from[i] * 255));
+      out[name] = { array, size: 3, normalized: true };
+    } else if (name === 'kind') out[name] = { array: new Uint8Array(from), size: 1, normalized: false };
     else out[name] = { array: from, size: a.itemSize, normalized: false };
   }
   return out;
 }
 
-const FACADES: Record<Facade, { style: number; colors: string[] }> = {
-  windows: { style: 0, colors: ['#8d5040', '#b9a88e', '#7c4638', '#a8937a', '#9d968a', '#94694f', '#b7b0a2'] },
-  glass: { style: 1, colors: ['#8b9298', '#6f767c', '#a3a8ab', '#5c636a'] },
-  bands: { style: 2, colors: ['#a9a297', '#96928a', '#b8b1a4', '#85817a', '#9c8f80'] },
-};
-/** Painted stucco and timber, for buildings a few floors high. */
-const PAINTED = ['#c9bfa9', '#b8b6ae', '#d0cabd', '#a9b3b5', '#bba98f', '#b0b59f', '#c4a894', '#9fa6ae', '#cfc4a4', '#a8695a'];
 const ROOFS = ['#8f8c86', '#b5b2aa', '#77756f', '#a39d92', '#c6c3bb'];
 /** Buildings and ground are drawn in squares this wide, so what's out of view costs nothing. */
 const CHUNK = 420;
@@ -378,11 +378,10 @@ function buildings(solids: Solids): City['buildings'] {
     return flatG;
   };
   solids.list.forEach(({ building: b, bottom, top, box }, i) => {
-    const { key, low, facade, shops, bays } = look(b, i);
+    const { key, facade, shops, bays } = look(b, i);
     const ring = b.rings[0];
     const { style } = FACADES[facade];
-    const colors = low && facade === 'windows' && hash(key + 7) < 0.8 ? PAINTED : FACADES[facade].colors;
-    const color = b.color ?? colors[Math.floor(hash(key + 3) * colors.length)];
+    const color = colorOf(b, i);
     const eaves = top - (b.spire ?? 0);
     const area = Math.abs(signedArea(ring));
     const grounded = b.base <= 0;
@@ -441,7 +440,7 @@ type OnStreet = ReturnType<typeof streetFinder>;
 export const PAVEMENT_Y = 0.36;
 const PAVEMENT_WIDTH = 3.2;
 /** Pavements down both sides of every street, stopping wherever another street or drive crosses. */
-function pavements(f: Features, onStreet: OnStreet): [Point, Point, Point, number][] {
+function pavements(f: Features, onStreet: OnStreet, land: Solids['land']): [Point, Point, Point, number][] {
   const out: [Point, Point, Point, number][] = [];
   // Tracks run through the open, so nothing is raised over them.
   const rails = streetFinder({ ...f, roads: f.roads.filter((r) => r.kind === 'rail').map((r) => ({ ...r, kind: 'service', width: 2.6 })) });
@@ -449,7 +448,7 @@ function pavements(f: Features, onStreet: OnStreet): [Point, Point, Point, numbe
   const taken = new Map<string, number>();
   const cell = (p: Point) => `${Math.floor(p[0] / 1.5)},${Math.floor(p[1] / 1.5)}`;
   let id = 0;
-  const dry = (p: Point) => f.land.some((l) => contains(l, ...p));
+  const dry = (p: Point) => land.has(...p);
   for (const r of f.roads) {
     if (r.kind !== 'major' && r.kind !== 'street') continue;
     id++;
@@ -587,15 +586,21 @@ function ground(f: Features, terrain: Terrain, solids: Solids, paved: [Point, Po
   return { shapes: drape.shapes(), edges: pack(merge(edges)) };
 }
 
+/** The two halves take about as long as each other, so they can be built side by side. */
+export function buildHouses(place: Place, f: Features, terrain: Terrain): Pick<City, 'buildings'> {
+  return { buildings: buildings(new Solids(place, f, terrain)) };
+}
 export function buildCity(place: Place, f: Features, terrain: Terrain): City {
+  return { ...buildHouses(place, f, terrain), ...buildStreets(place, f, terrain) };
+}
+export function buildStreets(place: Place, f: Features, terrain: Terrain): Omit<City, 'buildings'> {
   const solids = new Solids(place, f, terrain);
   const onStreet = streetFinder(f);
-  const paved = pavements(f, onStreet);
+  const paved = pavements(f, onStreet, solids.land);
   const { shapes, edges } = ground(f, terrain, solids, paved);
   return {
     ground: shapes,
     edges,
-    buildings: buildings(solids),
     lamps: lampSpots(f, solids, onStreet),
     parking: Float32Array.from(paved.flatMap(([a, b, n, width]) => (width >= 6.5 ? [...a, ...b, ...n] : []))),
     pavements: Float32Array.from(paved.flatMap(([a, b, n]) => [...a, ...b, ...n])),

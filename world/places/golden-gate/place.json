@@ -1,0 +1,26 @@
+{
+  "id": "golden-gate",
+  "name": "The Golden Gate and Presidio",
+  "region": "California, United States",
+  "city": "San Francisco",
+  "center": [
+    37.8062,
+    -122.4726
+  ],
+  "radius": 2450,
+  "timezone": "America/Los_Angeles",
+  "spawn": [
+    -194,
+    155
+  ],
+  "heading": 330,
+  "builders": [
+    "AW3 Technology"
+  ],
+  "license": "ODbL-1.0",
+  "sources": [
+    "© OpenStreetMap contributors",
+    "Elevation from Mapterhorn (mapterhorn.com/attribution)",
+    "Contains elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30."
+  ]
+}
