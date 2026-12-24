@@ -50,7 +50,7 @@ export function validatePlace(folder: string, place: Place, f: Features, terrain
     need(b.height > b.base && b.base >= 0 && b.height < 1000, `building ${b.id} has an impossible height`);
     need(b.ground === undefined || Number.isFinite(b.ground), `building ${b.id} has a bad ground height`);
     need(b.spire === undefined || (b.spire > 0 && b.spire <= b.height - b.base + 0.01), `building ${b.id} has a spire taller than itself`);
-    need(b.facade === undefined || ['windows', 'glass', 'bands'].includes(b.facade), `building ${b.id} has an unknown facade`);
+    need(b.facade === undefined || ['windows', 'glass', 'bands', 'works'].includes(b.facade), `building ${b.id} has an unknown facade`);
     need(b.color === undefined || /^#[0-9a-f]{6}$/i.test(b.color), `building ${b.id} needs a colour like #a1b2c3`);
   }
   return problems;

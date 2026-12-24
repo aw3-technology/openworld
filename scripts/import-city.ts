@@ -33,6 +33,11 @@ for (const d of city.districts) {
     run('import-place.ts', ['--id', d.id, '--name', d.name, '--region', city.region, '--city', city.name, '--at', d.at.join(), '--radius', `${d.radius}`, '--timezone', city.timezone, `--spawn=${spawn}`, '--heading', `${d.heading}`, '--by', city.by], 'map');
     run('import-details.ts', ['--id', d.id], 'details');
     if (a.city === 'san-francisco') run('import-sf-trees.ts', ['--id', d.id], 'trees');
+    if (a.city === 'san-francisco') {
+      // The city's records cover every district, so one download serves them all.
+      const r = spawnSync(process.execPath, ['--max-old-space-size=6000', script('import-sf-records.ts'), '--id', d.id, '--keep', a.keep!], { stdio: 'inherit' });
+      if (r.status) throw new Error('import-sf-records.ts');
+    }
   } catch (e) {
     failed.push(d.id);
     console.error(`${d.id} stopped at ${(e as Error).message}. Run this again to retry it.`);

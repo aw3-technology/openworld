@@ -185,7 +185,7 @@ export class PlaceScene {
       yield;
     }
     this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
-    const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), night: this.night };
+    const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
     this.add(new Trees(trees, f.trees, site, month, few));

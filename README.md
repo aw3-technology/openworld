@@ -19,6 +19,7 @@ npm run dev
 | `npm run import -- …` | Builds a place from OpenStreetMap |
 | `npm run details -- --id …` | Adds street furniture, shops and transit to a place |
 | `npm run trees -- --id …` | San Francisco only: adds every city street tree with its species |
+| `npm run records -- --id …` | San Francisco only: adds measured heights, build years, uses and landmarks |
 | `npm run world` | Checks every place and prepares it for the site |
 | `npm test` | Runs the tests |
 | `npm run build` | Checks everything and builds for production |
@@ -64,6 +65,7 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md). Full docu
 - World data in `world/`: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors
 - Coastlines: Natural Earth, public domain
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution), see `world/LICENSE.md`
+- San Francisco building heights, years and uses: [Building Footprints](https://data.sf.gov/d/ynuv-fyni) and [Assessor Secured Property Tax Rolls](https://data.sf.gov/d/wv5m-vpq2), PDDL. Landmarks: [Article 10 Landmarks](https://data.sf.gov/d/rzic-39gi), City and County of San Francisco
 - San Francisco street trees: [Street Tree Inventory](https://data.sf.gov/d/tkzw-k3nq), San Francisco Public Works, PDDL
 - Surfaces and some props: [Poly Haven](https://polyhaven.com), CC0
 - Weather: [Open-Meteo](https://open-meteo.com/), CC BY 4.0. Its free service is for non-commercial use.

@@ -17,6 +17,7 @@
     "import": "node scripts/import-place.ts",
     "city": "node scripts/import-city.ts",
     "around": "node scripts/import-around.ts",
+    "records": "node scripts/import-sf-records.ts",
     "trees": "node scripts/import-sf-trees.ts",
     "details": "node scripts/import-details.ts"
   },

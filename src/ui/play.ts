@@ -42,7 +42,7 @@ const BADGES: Record<string, string> = { taxi: 'taxi', courier: 'bike', fire: 'f
 
 export function play({ world, walker, place, features, details, phone, hint, go, sync }: World) {
   const streets = new Streets(features.roads);
-  const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), night: world.nightfall });
+  const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), built: (e, n) => world.solidAt(e, n, world.ground(e, n) + 1.5) !== null, night: world.nightfall });
   const blaze = new Blaze(world.floor.bind(world));
   world.add(guide, blaze);
   const here = (): Point => [walker.east, walker.north];

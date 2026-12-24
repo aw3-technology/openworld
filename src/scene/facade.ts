@@ -12,8 +12,8 @@ export interface FacadeUniforms {
 
 /**
  * Everything on a wall is drawn here rather than modelled. The `wall` attribute
- * carries bay, floor, seed (negative without shops) and style + 4 * floors.
- * A bay of -1 is plain, and -2 is a roof.
+ * carries bay, floor, seed (negative without shops) and style + 4 * era + 24 * floors.
+ * A bay of -1 is plain, and -2 is a roof. Plain with no seed is a wall shared with next door.
  */
 export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
@@ -77,33 +77,48 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           diffuseColor.rgb *= mix(vec3(1.0), mix(matColour(5.0, q / 2.6), matColour(5.0, q.yx / 9.7), 0.6), 0.45) * (1.0 + grime * 0.4 + streak * 0.2);
           vec2 slab = q / vec2(3.6, 3.2); vec2 sw = fwidth(slab) + 0.0005;
           float cut = max(line(fract(slab.x), 0.5, 0.004, sw.x), line(fract(slab.y), 0.5, 0.004, sw.y)) * (1.0 - smoothstep(0.05, 0.25, max(sw.x, sw.y)));
-          diffuseColor.rgb *= 1.0 - cut * 0.3;
           bump = matSurface(5.0, q / 2.6) * vec3(0.35, 0.35, 1.0);
+          if (abs(vWall.z) < 0.5 && vWall.w > 0.5) {
+            // Boards or bare render, and never the good paint.
+            float boards = 4.0; float lap = vSpot.y / 0.19; float lapW = fwidth(lap);
+            cut = 0.0;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.333))), 0.45) * mix(vec3(1.0), matColour(boards, q / 2.2), 0.7) * 0.92;
+            bump = matSurface(boards, q / 2.2) * vec3(0.4, 0.4, 1.0);
+            diffuseColor.rgb *= 1.0 - step(vWall.w, 1.5) * 0.26 * line(fract(lap), 0.04, 0.05, lapW) * (1.0 - smoothstep(0.25, 0.7, lapW));
+          }
+          diffuseColor.rgb *= 1.0 - cut * 0.3;
         } else {
           vec2 g = vWall.xy; vec2 f = fract(g); vec2 cell = floor(g + 0.0001); vec2 w = fwidth(g) + 0.0005;
           float seed = abs(vWall.z);
           float packed = floor(vWall.w + 0.5);
           float style = mod(packed, 4.0);
-          float floors = floor(packed / 4.0);
+          float era = mod(floor(packed / 4.0), 6.0);
+          float floors = floor(packed / 24.0);
           float shown = 1.0 - smoothstep(0.30, 0.95, max(w.x, w.y));
           float near = 1.0 - smoothstep(0.02, 0.09, max(w.x, w.y));
           float pick = wHash(vec3(seed, 5.0, 2.0));
-          vec3 trimColor = mix(diffuseColor.rgb, vec3(0.80, 0.77, 0.71), 0.6);
+          vec3 trimColor = mix(diffuseColor.rgb, vec3(0.80, 0.77, 0.71), era > 3.5 ? 0.1 : era > 2.5 ? 0.35 : 0.6);
 
           // The wall itself: brick where the colour is red enough, otherwise plaster, boards, concrete or stone.
-          float red = step(2.3, diffuseColor.r / (diffuseColor.b + 0.001));
-          float stuff = red > 0.5 ? 3.0 : floors < 5.5 ? (pick < 0.42 ? 7.0 : 4.0) : (pick < 0.5 ? 6.0 : 5.0);
+          float red = step(2.3, diffuseColor.r / (diffuseColor.b + 0.001)) * step(2.2, diffuseColor.r / (diffuseColor.g + 0.001));
+          float stuff = red > 0.5 ? 3.0 : floors < 5.5 ? (pick < (era < 0.5 ? 0.42 : era < 2.5 ? 0.8 : era < 4.5 ? 0.06 : 0.3) ? 7.0 : 4.0) : (pick < 0.5 ? 6.0 : 5.0);
           float size = stuff == 3.0 ? 2.6 : stuff == 6.0 ? 4.6 : stuff == 5.0 ? 3.6 : 2.2;
           vec2 onWall = vec2(along, vSpot.y) / size + seed * 0.37;
           vec3 grain = matColour(stuff, onWall);
           bump = matSurface(stuff, onWall);
-          if (red < 0.5 && stuff != 7.0) {
+          // Painted boards, each one's lower edge throwing a thin line of shade.
+          float timber = step(6.5, stuff);
+          if (timber > 0.5) { stuff = 4.0; grain = matColour(4.0, onWall); bump = matSurface(4.0, onWall); }
+          float lap = vSpot.y / 0.19; float lapW = fwidth(lap);
+          float laps = timber * (1.0 - smoothstep(0.25, 0.7, lapW));
+          if (red < 0.5) {
             // A second, larger copy hides the repeats, and plain plaster stays plain.
             float calm = stuff == 4.0 ? 0.22 : 0.6;
             grain = mix(vec3(1.0), mix(grain, matColour(stuff, onWall * 0.31 + 0.37), 0.5), calm);
             bump.xy *= calm;
           }
           vec3 wallColor = diffuseColor.rgb * mix(vec3(dot(grain, vec3(0.333))), grain, red) * (1.0 + grime * 0.5 + streak * 0.34);
+          wallColor *= 1.0 - laps * (0.30 * line(fract(lap), 0.04, 0.05, lapW) + 0.07 * (1.0 - fract(lap)));
           // Rain leaves its mark under ledges and near the pavement.
           wallColor *= 1.0 - 0.22 * smoothstep(0.05, 0.4, streak) * smoothstep(floors - 3.0, floors, g.y);
           float joint = max(line(f.y, 0.0, 0.006, w.y), line(f.x, 0.0, 0.006, w.x)) * step(4.5, stuff) * step(stuff, 6.5);
@@ -135,17 +150,32 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           } else if (style < 0.5) {
             // Punched windows with a frame, a sash bar and a stone sill.
             vec4 e = pick < 0.5 ? vec4(0.29, 0.71, 0.20, 0.78) : vec4(0.18, 0.82, 0.24, 0.80);
-            hole = band(f.x, e.x, e.y, w.x) * band(f.y, e.z, e.w, w.y);
+            // Tall and narrow at first, then wider, then the low sliders of the fifties.
+            if (era > 0.5) e = era < 1.5 ? vec4(0.30, 0.70, 0.13, 0.83) : era < 2.5 ? vec4(0.24, 0.76, 0.19, 0.80) : era < 3.5 ? vec4(0.17, 0.83, 0.25, 0.77) : era < 4.5 ? vec4(0.11, 0.89, 0.34, 0.79) : vec4(0.15, 0.85, 0.10, 0.84);
+            float slack = wHash(vec3(seed, 21.0, 4.0)) - 0.5;
+            e += vec4(-slack, slack, slack * 0.6, slack * 0.5) * 0.08;
+            // Newer flats set some of their windows back behind a balcony.
+            float balcony = step(4.5, era) * step(0.68, wHash(vec3(cell.x, seed, 31.0))) * step(0.5, cell.y) * step(3.5, floors);
+            e = mix(e, vec4(0.05, 0.95, 0.03, 0.88), balcony);
+            // The odd one is bricked up or was never there.
+            float lost = step(0.965, wHash(vec3(cell, seed + 17.0))) * step(era, 3.5) * step(0.5, era);
+            hole = band(f.x, e.x, e.y, w.x) * band(f.y, e.z, e.w, w.y) * (1.0 - lost);
             pane = hole * band(deep.x, e.x, e.y, w.x) * band(deep.y, e.z, e.w, w.y);
             float outer = band(f.x, e.x - 0.05, e.y + 0.05, w.x) * band(f.y, e.z - 0.03, e.w + 0.05, w.y);
-            wallColor = mix(wallColor, trimColor, (outer - hole) * shown * (pick < 0.7 ? 0.85 : 0.15));
-            float sill = band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.055, e.z - 0.015, w.y);
+            wallColor = mix(wallColor, trimColor, (outer - hole) * (1.0 - lost) * shown * (era > 3.5 ? 0.0 : era > 2.5 ? 0.25 : pick < 0.7 ? 0.85 : 0.15));
+            float sill = band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.055, e.z - 0.015, w.y) * (1.0 - lost) * step(era, 4.5);
             wallColor = mix(wallColor, trimColor * 1.1, sill * shown);
-            wallColor *= 1.0 - band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.13, e.z - 0.055, w.y) * 0.28 * shown;
-            frame = max(line(deep.y, (e.z + e.w) * 0.5, 0.010, w.y), pick < 0.5 ? 0.0 : line(deep.x, 0.5, 0.010, w.x));
+            wallColor *= 1.0 - band(f.x, e.x - 0.08, e.y + 0.08, w.x) * band(f.y, e.z - 0.13, e.z - 0.055, w.y) * (1.0 - lost) * step(era, 4.5) * 0.28 * shown;
+            // A lintel over the window, on houses that were proud of them.
+            float hood = band(f.x, e.x - 0.07, e.y + 0.07, w.x) * band(f.y, e.w + 0.05, e.w + 0.10, w.y) * step(0.5, era) * step(era, 2.5) * (1.0 - lost);
+            wallColor = mix(wallColor, trimColor * 1.12, hood * shown);
+            frame = era > 3.5 ? line(deep.x, balcony > 0.5 ? 0.5 : 0.42 + 0.16 * step(0.5, pick), 0.012, w.x) : max(line(deep.y, (e.z + e.w) * 0.5, 0.010, w.y), pick < 0.5 ? 0.0 : line(deep.x, 0.5, 0.010, w.x));
+            if (era > 2.5 && era < 3.5) frame = max(frame, max(line(deep.x, mix(e.x, e.y, 0.27), 0.009, w.x), line(deep.x, mix(e.x, e.y, 0.73), 0.009, w.x)));
             frame = max(frame, 1.0 - band(deep.x, e.x + 0.02, e.y - 0.02, w.x) * band(deep.y, e.z + 0.018, e.w - 0.018, w.y));
-            frameColor = pick < 0.35 ? vec3(0.13, 0.15, 0.15) : vec3(0.72, 0.70, 0.66);
+            frameColor = era > 4.5 ? vec3(0.07, 0.075, 0.08) : era > 3.5 ? vec3(0.50, 0.51, 0.51) : pick < (era > 0.5 ? 0.12 : 0.35) ? vec3(0.13, 0.15, 0.15) : vec3(0.72, 0.70, 0.66);
+            float rail = balcony * max(line(f.y, 0.30, 0.012, w.y), band(f.y, 0.03, 0.30, w.y) * step(0.55, fract(f.x * 22.0)) * near) * band(f.x, 0.03, 0.97, w.x);
             reveal = 0.09; span = vec2(1.0, 1.0);
+            pane *= 1.0 - rail; wallColor = mix(wallColor, vec3(0.05), rail * shown);
             average = (e.y - e.x) * (e.w - e.z);
           } else if (style < 1.5) {
             // Curtain wall: glass edge to edge, thin fins, an opaque strip hiding each floor slab.
@@ -158,6 +188,16 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
             inside = vec3(0.0);
             pane = mix(1.0, 0.72, slab);
             average = 0.88;
+          } else if (style > 2.5) {
+            // Workshops: wide steel windows of many small panes, for the light.
+            hole = band(f.x, 0.07, 0.93, w.x) * band(f.y, 0.24, 0.86, w.y);
+            pane = hole * band(deep.x, 0.07, 0.93, w.x) * band(deep.y, 0.24, 0.86, w.y);
+            vec2 small = vec2(deep.x * 5.8, deep.y * 6.4); vec2 sw2 = vec2(w.x * 5.8, w.y * 6.4);
+            float fine = 1.0 - smoothstep(0.2, 0.6, max(sw2.x, sw2.y));
+            frame = max(line(fract(small.x), 0.5, 0.045, sw2.x), line(fract(small.y), 0.5, 0.045, sw2.y)) * fine;
+            frameColor = pick < 0.6 ? vec3(0.10, 0.13, 0.12) : vec3(0.36, 0.40, 0.38);
+            wallColor = mix(wallColor, vec3(0.55, 0.53, 0.49), band(f.x, 0.04, 0.96, w.x) * (band(f.y, 0.19, 0.24, w.y) + band(f.y, 0.86, 0.92, w.y)) * 0.7 * shown);
+            reveal = 0.08; average = 0.5;
           } else if (pick < 0.5) {
             // Long ribbons of glass between solid bands.
             hole = band(f.y, 0.34, 0.84, w.y);

@@ -7,6 +7,7 @@ import { gzipSync } from 'node:zlib';
 import sharp, { type OverlayOptions } from 'sharp';
 import { signedArea, toLocal } from '../src/geo/geometry.ts';
 import { groundAt } from '../src/geo/terrain.ts';
+import { addRecords } from '../src/geo/records.ts';
 import type { Beyond, Bridge, Features, Place, Point, Terrain } from '../src/geo/types.ts';
 import { colorOf } from '../src/scene/look.ts';
 
@@ -44,6 +45,8 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
   const tiles = new Map<string, { size: number; data: number[] }[]>();
   for (const [k, p] of mine.entries()) {
     const f = read<Features>(p, 'features');
+    const records = new URL(`places/${p.id}/records.json`, from);
+    if (existsSync(records)) addRecords(f.buildings, JSON.parse(readFileSync(records, 'utf8')));
     terrains.push(read<Terrain>(p, 'terrain'));
     const [de, dn] = shift[k];
     // One picture for each district, laid over the last.

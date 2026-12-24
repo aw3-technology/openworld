@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { signedArea } from '../geo/geometry.ts';
 import type { Features, Point } from '../geo/types.ts';
-import { FLOOR, look } from '../scene/look.ts';
+import { ERA, FLOOR, look } from '../scene/look.ts';
 import { merge, moverMaterial, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
 import type { Layer, Moment, Site } from './layer.ts';
@@ -57,6 +57,14 @@ function cornice(gabled: boolean): THREE.BufferGeometry {
   return merge(g);
 }
 
+/** Six metres of clay tiles along the top of a stucco front. */
+function tiles(): THREE.BufferGeometry {
+  const g = [piece(box(6.1, 0.16, 0.5, 0, 0.02, 0.22), { color: '#e6dcc6' })];
+  for (let i = 0; i < 24; i++) g.push(piece(new THREE.CylinderGeometry(0.115, 0.115, 0.95, 8).rotateX(Math.PI / 2 + 0.6).translate(-2.88 + i * 0.25, 0.4, 0.22), { color: ['#a4553a', '#b0603f', '#97492f'][i % 3] }));
+  g.push(piece(new THREE.BoxGeometry(6.1, 0.05, 0.95).rotateX(0.6).translate(0, 0.38, 0.22), { color: '#8a4530' }));
+  return merge(g);
+}
+
 function garageDoor(): THREE.BufferGeometry {
   const g = [piece(box(2.9, 2.6, 0.1, 0, 1.3, 0.05), { color: CREAM }), piece(box(2.5, 2.35, 0.06, 0, 1.17, 0.1), { color: '#c9c6bc' })];
   for (let r = 0; r < 4; r++) {
@@ -96,11 +104,11 @@ export class Trim implements Layer {
 
   constructor(f: Features, site: Site, taken: Point[], few: boolean) {
     const escapes = new Map<number, Spot[]>();
-    const [plain, gabled, garages, steps]: Spot[][] = [[], [], [], []];
+    const [plain, gabled, tiled, garages, steps]: Spot[][] = [[], [], [], [], []];
     const busy = new Set(taken.flatMap(([e, n]) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => `${Math.round(e / 3) + x},${Math.round(n / 3) + y}`))));
     f.buildings.forEach((b, i) => {
       if (b.base > 0 || b.height < 5 || b.height > 32 || b.spire) return;
-      const { low, facade, shops, bays } = look(b, i);
+      const { key, era, home, low, facade, shops, bays } = look(b, i);
       if (facade !== 'windows') return;
       const ring = signedArea(b.rings[0]) > 0 ? b.rings[0] : [...b.rings[0]].reverse();
       const base = b.ground ?? site.ground(...b.rings[0][0]);
@@ -114,8 +122,10 @@ export class Trim implements Layer {
         const d: Point = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
         const n: Point = [d[1], -d[0]];
         const at = (along: number, off: number): Point => [p[0] + d[0] * along + n[0] * off, p[1] + d[1] * along + n[1] * off];
-        if (![0.8, 1.8, 3, 4.5, 6].some((off) => site.pavement(...at(len / 2, off)))) return;
-        const seed = i * 3 + k;
+        // Many houses stand well back from the kerb, but nothing stands between them and the street.
+        const street = [0.8, 1.8, 3, 4.5, 6, 7.5, 9, 10.5].find((off) => site.pavement(...at(len / 2, off)));
+        if (street === undefined || (street > 1 && [0.7, 0.35].some((t) => site.built(...at(len / 2, Math.max(0.6, street * t)))))) return;
+        const seed = key * 3 + k;
         const spot = (along: number, up: number, [x, y, z]: [number, number, number], tint?: THREE.Color): Spot => {
           const [east, north] = at(along, 0);
           const matrix = new THREE.Matrix4().makeBasis(new THREE.Vector3(d[0] * x, 0, -d[1] * x), new THREE.Vector3(0, y, 0), new THREE.Vector3(n[0] * z, 0, -n[1] * z)).setPosition(east, up, -north);
@@ -128,15 +138,18 @@ export class Trim implements Layer {
           return !busy.has(`${Math.round(e / 3)},${Math.round(m / 3)}`);
         };
         if (low && len < 16) {
-          if (hash(seed + 50) < 0.72) (hash(seed + 51) < 0.35 && len < 9 ? gabled : plain).push(spot(len / 2, top - 0.42, [len / 6, 1, bays ? 1.12 : 0.6]));
-          if (shops) return;
+          // Bracketed cornices went out with the First World War, and red tile came in after it.
+          const crowned = [0.72, 0.95, 0.88, 0.06, 0, 0][era];
+          if (era === ERA.stucco && hash(seed + 56) < 0.4) tiled.push(spot(len / 2, top - 0.3, [len / 6, 1, 1]));
+          else if (hash(seed + 50) < crowned) (hash(seed + 51) < [0.35, 0.5, 0.14, 0, 0, 0][era] && len < 9 ? gabled : plain).push(spot(len / 2, top - 0.42, [len / 6, 1, bays ? 1.12 : 0.6]));
+          if (shops || !home) return;
           const left = hash(seed + 52) < 0.5;
           const [door, drive] = left ? [1.35, len - 1.75] : [len - 1.35, 1.75];
           const floor = (along: number) => site.floor(...at(along, 0.9));
           // On steep streets a door this simple would hang in the air at one side.
           if (free(door) && Math.abs(floor(door) - floor(door + 0.8)) < 0.3) steps.push(spot(door, floor(door), [1, 1, 1], new THREE.Color(DOORS[Math.floor(hash(seed + 53) * DOORS.length)])));
-          if (len > 6 && hash(seed + 54) < 0.65 && free(drive) && Math.abs(floor(drive) - floor(drive + 1)) < 0.35) garages.push(spot(drive, floor(drive) - 0.05, [1, 1, 1]));
-        } else if (!low && floors >= 4 && floors <= 8 && len > 7 && hash(seed + 55) < 0.4) {
+          if (len > 6 && hash(seed + 54) < [0.65, 0.35, 0.5, 0.95, 0.9, 0.9][era] && free(drive) && Math.abs(floor(drive) - floor(drive + 1)) < 0.35) garages.push(spot(drive, floor(drive) - 0.05, [1, 1, 1]));
+        } else if (!low && floors >= 4 && floors <= 8 && len > 7 && era <= ERA.stucco && hash(seed + 55) < 0.45) {
           const list = escapes.get(floors) ?? [];
           escapes.set(floors, list);
           list.push(spot(len * (len > 16 ? 0.3 : 0.5), bottom, [1, (top - bottom) / floors / FLOOR, 1]));
@@ -153,6 +166,7 @@ export class Trim implements Layer {
     };
     add(plain, cornice(false), m, 230, 260);
     add(gabled, cornice(true), m, 230, 90);
+    add(tiled, tiles(), m, 230, 160);
     add(garages, garageDoor(), m, 130, 90);
     const entry = stoop();
     entry.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(110 * 4), 4));
