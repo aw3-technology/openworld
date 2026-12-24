@@ -17,7 +17,8 @@ import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
 import { CAR_KINDS, carGeometry } from '../modules/vehicles.ts';
 import { bridgeLanes, bridgeMeshes } from './bridge.ts';
-import { at, PAVEMENT_Y, WATER_Y, type City, type Shape } from './build.ts';
+import { at, WATER_Y, type City, type Shape } from './build.ts';
+import { Slopes } from './kerb.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
@@ -107,6 +108,8 @@ export class PlaceScene {
   yieldTo: { east: number; north: number; reach: number } | null = null;
   private layers: Layer[] = [];
   private pavements = new Map<string, number[]>();
+  private corners = new Map<string, number[]>();
+  private slopes!: Slopes;
   private people!: THREE.InstancedMesh[];
   /** Lines of traffic, lines of people, and how each one says who's on it. */
   private carLanes!: Stream[];
@@ -260,13 +263,30 @@ export class PlaceScene {
         const along = (east - ax) * (bx - ax) + (north - ay) * (by - ay);
         return along >= 0 && along <= (bx - ax) ** 2 + (by - ay) ** 2;
       }) ?? false
-    );
+    ) || this.rounded(east, north);
+  }
+  /** Whether a spot is on the pavement inside a rounded corner. */
+  private rounded(east: number, north: number): boolean {
+    const q = this.city.corners;
+    return this.corners.get(`${Math.floor(east / 12)},${Math.floor(north / 12)}`)?.some((i) => {
+      const [de, dn] = [east - q[i + 4], north - q[i + 5]];
+      if (de * de + dn * dn > q[i + 6] ** 2) return false;
+      // Between the two ends of the arc, seen from its middle.
+      const [ax, ay, bx, by] = [q[i] - q[i + 4], q[i + 1] - q[i + 5], q[i + 2] - q[i + 4], q[i + 3] - q[i + 5]];
+      const way = Math.sign(ax * by - ay * bx);
+      return (ax * dn - ay * de) * way >= 0 && (de * by - dn * bx) * way >= 0;
+    }) ?? false;
   }
   /** Height underfoot, on top of any pavement. */
   floor(east: number, north: number): number {
-    return this.ground(east, north) + (this.pavement(east, north) ? PAVEMENT_Y : 0.1);
+    return this.ground(east, north) + (this.pavement(east, north) ? this.slopes.height([east, north]) : 0.1);
   }
   private indexPavements() {
+    const [c, r] = [this.city.corners, this.city.ramps];
+    this.slopes = new Slopes(Array.from({ length: r.length / 4 }, (_, i) => ({ at: [r[i * 4], r[i * 4 + 1]], n: [r[i * 4 + 2], r[i * 4 + 3]] })));
+    for (let i = 0; i < c.length; i += 7) {
+      for (const key of new Set([-3, 0, 3].flatMap((x) => [-3, 0, 3].map((y) => `${Math.floor((c[i + 4] + x) / 12)},${Math.floor((c[i + 5] + y) / 12)}`)))) this.corners.set(key, [...(this.corners.get(key) ?? []), i]);
+    }
     const q = this.city.pavements;
     for (let i = 0; i < q.length; i += 6) {
       const [ax, ay, bx, by, nx, ny] = q.subarray(i, i + 6);
@@ -600,7 +620,18 @@ export class PlaceScene {
           float blend = smoothstep(-0.12, 0.12, fine + coarse * 0.6);
           vec3 grain = mix(matColour(stuff, at / size), matColour(stuff, turned), blend * 0.6);
           vec3 bump = mix(matSurface(stuff, at / size), matSurface(stuff, turned), blend * 0.6);
-          if (vKind > 3.5) {
+          if (vKind > 7.5) {
+            // A cast-iron cover with its raised squares.
+            vec2 c = abs(fract(at / 0.09) - 0.5); float seen = 1.0 - smoothstep(0.2, 0.8, max(fwidth(at.x), fwidth(at.y)) / 0.09);
+            diffuseColor.rgb *= (1.0 + coarse * 0.4) * mix(0.85, step(0.16, min(c.x, c.y)) * 0.5 + 0.6, seen);
+          } else if (vKind > 6.5) {
+            float bar = fract((at.x + at.y) / 0.1); float seen = 1.0 - smoothstep(0.2, 0.8, max(fwidth(at.x), fwidth(at.y)) / 0.07);
+            diffuseColor.rgb *= mix(0.6, step(0.45, bar) * 0.85 + 0.12, seen);
+          } else if (vKind > 5.5) {
+            // Rows of domes to feel underfoot.
+            vec2 c = fract(at / 0.075) - 0.5; float d = length(c); float seen = 1.0 - smoothstep(0.2, 0.8, max(fwidth(at.x), fwidth(at.y)) / 0.075);
+            diffuseColor.rgb *= (0.92 + coarse * 0.35) * mix(1.0, 0.82 + 0.34 * smoothstep(0.36, 0.2, d) + 0.25 * c.y * step(d, 0.36), seen);
+          } else if (vKind > 3.5) {
             // Kerbstones, a little lighter, with a joint every couple of metres.
             diffuseColor.rgb *= matColour(5.0, at / 1.7) * (1.0 + coarse * 0.3);
             bump = matSurface(5.0, at / 1.7);
@@ -634,7 +665,7 @@ export class PlaceScene {
           normal = normalize((viewMatrix * vec4(lift, 0.0)).xyz);`);
     };
     const meshes = this.city.ground.map((g) => new THREE.Mesh(unpack(g), material));
-    const sides = new THREE.Mesh(unpack(this.city.edges), new THREE.MeshStandardMaterial({ color: '#a19c92', roughness: 1, side: THREE.DoubleSide }));
+    const sides = new THREE.Mesh(unpack(this.city.edges), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
     for (const m of [sides, water, blank, ...meshes]) m.receiveShadow = true;
     this.scene.add(blank, water, sides, ...meshes);
     if (!land) this.scene.add(bank);
