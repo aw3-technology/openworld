@@ -4,7 +4,7 @@ import { facadeMaterial, type FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { FERRY_ALONG, FERRY_ORIGIN, pierced } from './ferry.ts';
-import { ALONG, HILLSTONE, hillstone, ORIGIN } from './hillstone.ts';
+import { ALONG, HILLSTONE, hillstone, hillstonePatios, ORIGIN, SAILS } from './hillstone.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
 
@@ -569,7 +569,7 @@ function hillstoneRestaurant({ put, site, stone }: Tools): Made {
 }
 
 const PLACES: Record<string, ((t: Tools) => Made)[]> = {
-  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, graceCathedral, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant],
+  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, graceCathedral, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
 };
 
 /** Buildings and monuments made by hand, because the map alone can't describe them. */

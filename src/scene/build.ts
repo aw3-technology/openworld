@@ -419,7 +419,9 @@ function buildings(solids: Solids): City['buildings'] {
         return next && next !== b;
       }).length > 1;
     };
-    if (eaves - bottom > 0.1) pieces.push(paint(walls(b.rings, bottom, eaves, key + 1, style, shops, { era, bay: b.height > 45 ? BAY : BAY * (0.84 + 0.34 * hash(key + 41)), shared }), color));
+    // Thin roofs held up on posts, such as canopies and patio covers, have no windows in their edges.
+    if (!grounded && b.height - b.base <= 1.3) pieces.push(paint(plain(walls(b.rings, bottom, top, key + 1), -1), color));
+    else if (eaves - bottom > 0.1) pieces.push(paint(walls(b.rings, bottom, eaves, key + 1, style, shops, { era, bay: b.height > 45 ? BAY : BAY * (0.84 + 0.34 * hash(key + 41)), shared }), color));
     if (b.spire) pieces.push(paint(taper(ring, eaves, top, key + 1, style), color));
     if (!grounded) pieces.push(paint(plain(flat(b.rings, bottom), -1), color, 0.6));
     if (!b.spire) {
