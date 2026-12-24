@@ -384,22 +384,23 @@ export class PlaceScene {
     return null;
   }
   /** Stops drawing some buildings. Where they stood is still solid. */
-  private hide(gone: Set<number>, keep?: { mesh: THREE.Mesh; from: number; was: Float32Array }[]) {
+  private hide(gone: Set<number>, keep?: { mesh: THREE.Mesh; from: number; was: Uint32Array }[]) {
     for (const mesh of this.buildingMeshes) {
       let start = 0;
       for (const o of mesh.userData.owners as { end: number; index: number }[]) {
         if (gone.has(o.index)) {
-          const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-          const list = (p.array as Float32Array).subarray(start * 9, o.end * 9);
-          keep?.push({ mesh, from: start * 9, was: list.slice() as Float32Array });
-          list.fill(0);
-          p.needsUpdate = true;
+          // Corners are shared, so it's the faces that go: each closes up onto one corner.
+          const faces = mesh.geometry.getIndex()!;
+          const list = (faces.array as Uint32Array).subarray(start * 3, o.end * 3);
+          keep?.push({ mesh, from: start * 3, was: list.slice() });
+          list.fill(list[0]);
+          faces.needsUpdate = true;
         }
         start = o.end;
       }
     }
   }
-  private hidden: { mesh: THREE.Mesh; from: number; was: Float32Array }[] = [];
+  private hidden: { mesh: THREE.Mesh; from: number; was: Uint32Array }[] = [];
   /** Takes the outside of a building away and puts its inside there. */
   enter({ solid, shop }: { solid: Solid; shop: Shop | null }, from: [number, number]): Indoors {
     const ring = solid.building.rings[0];
@@ -437,9 +438,9 @@ export class PlaceScene {
   leave(inside: Indoors) {
     inside.dispose();
     for (const { mesh, from, was } of this.hidden) {
-      const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-      (p.array as Float32Array).set(was, from);
-      p.needsUpdate = true;
+      const faces = mesh.geometry.getIndex()!;
+      (faces.array as Uint32Array).set(was, from);
+      faces.needsUpdate = true;
     }
     this.hidden = [];
     this.landmarks.open([]);
