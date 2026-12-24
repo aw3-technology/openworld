@@ -4,7 +4,7 @@ import type { Someone } from '../modules/folk.ts';
 import { lineOf, person, ROLES } from '../modules/roles.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Walker } from '../scene/walker.ts';
-import { $, button, el, store } from './dom.ts';
+import { $, button, el, icon, store } from './dom.ts';
 import { search, type Found } from './map.ts';
 
 export interface Look {
@@ -41,6 +41,9 @@ const COLORS: [string, string][] = [['#ffb300', 'Yellow'], ['#c0392b', 'Red'], [
 const HAIR_COLORS: [string, string][] = [['#17110d', 'Black'], ['#3b2416', 'Dark brown'], ['#7a5230', 'Brown'], ['#c79a5b', 'Blonde'], ['#a4482a', 'Red'], ['#d8d6d1', 'Grey'], ['#3f6d98', 'Blue']];
 const SKINS: [number, string][] = [[0, 'Deep'], [0.2, 'Dark brown'], [0.4, 'Brown'], [0.62, 'Tan'], [0.82, 'Light'], [1, 'Pale']];
 const CLOTHS: [number, string][] = [[0.1, 'Denim'], [0.5, 'Charcoal'], [0.7, 'Khaki'], [0.9, 'Navy']];
+
+/** What each app's icon is. */
+const APPS: Record<string, string> = { Contacts: 'people', Taxi: 'taxi', Map: 'map', Missions: 'flag', Camera: 'camera', You: 'you', Nearby: 'near', Build: 'build', 'Fix this': 'fix' };
 
 const picker = <T extends string | number>(label: string, options: [T, string][], now: T, set: (v: T) => void) => {
   const s: HTMLSelectElement = el('select', { onchange: () => set(options[s.selectedIndex][0]) }, ...options.map(([, t]) => new Option(t)));
@@ -81,7 +84,11 @@ export function phone(host: PhoneHost) {
   const show = (title: string, ...children: Node[]) => screen.replaceChildren(el('h2', { textContent: title }), ...children);
   const back = () => button('Back', home, 'link');
   function home() {
-    const app = (name: string, act: () => void) => button(name, act, 'app');
+    const app = (name: string, act: () => void) => {
+      const b = button(name, act, 'app');
+      b.prepend(icon(APPS[name] ?? 'globe'));
+      return b;
+    };
     show($('conditions').textContent!.split(',')[0],
       el('div', { className: 'apps' },
         app('Contacts', people), app('Taxi', cab), app('Map', () => (dialog.close(), host.openMap())), app('Missions', () => (dialog.close(), host.openMissions())),

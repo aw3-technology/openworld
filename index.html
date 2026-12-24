@@ -16,9 +16,10 @@
     <main id="landing" class="landing-only">
       <button id="pin" class="pin" type="button" hidden></button>
       <section class="screen hero">
+        <p id="live" class="chip" hidden></p>
         <h1><span class="line"><span>The whole</span></span> <span class="line"><span>Earth, built</span></span> <span class="line"><span>by everyone.</span></span></h1>
         <p>OpenWorld is an open-source replica of the planet. It starts blank and fills in as people build it.</p>
-        <a class="button go big" href="/place/downtown-san-francisco">Enter San Francisco</a>
+        <div class="ways"><a class="button go big" href="/place/downtown-san-francisco">Enter San Francisco<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a><a class="button quiet big" href="#build">Build a place</a></div>
       </section>
       <section class="screen story"><div class="note">
         <h2 id="count"></h2>
@@ -35,18 +36,18 @@
       <section class="screen arrive"><div class="note">
         <h2 id="arrive-name"></h2>
         <p>Every building, street and hill here is a real one, drawn from open data. Windows and materials are our best guess. Walk it, drive it or fly over it, and step inside any building.</p>
-        <a class="button go" href="/place/downtown-san-francisco">Enter San Francisco</a>
+        <a class="button go" href="/place/downtown-san-francisco">Enter San Francisco<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
       </div></section>
       <section id="build" class="build">
         <h2>Build the next place</h2>
         <p class="lead">A place is a folder of plain files. Pick somewhere you know, up to two and a half kilometres from its centre.</p>
         <ol>
-          <li><h3>Import it</h3><p>One command pulls the streets, buildings and trees from OpenStreetMap.</p>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-import" /></svg><h3>Import it</h3><p>One command pulls the streets, buildings and trees from OpenStreetMap.</p>
             <pre><code>npm run import -- --id my-street \
   --name "My street" --region "City, Country" \
   --at 51.5080,-0.1281 --timezone Europe/London</code></pre></li>
-          <li><h3>Make it right</h3><p>Walk through it, then fix heights, names and colours. Fixes made on OpenStreetMap help every other map too.</p></li>
-          <li><h3>Send it in</h3><p>Your place is checked automatically. Once it’s accepted, it appears on the globe with your name on it.</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-walk" /></svg><h3>Make it right</h3><p>Walk through it, then fix heights, names and colours. Fixes made on OpenStreetMap help every other map too.</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-fly" /></svg><h3>Send it in</h3><p>Your place is checked automatically. Once it’s accepted, it appears on the globe with your name on it.</p></li>
         </ol>
         <p class="aside">Everything you need is <a href="https://github.com/aw3-technology/openworld">on GitHub</a>.</p>
       </section>
@@ -55,34 +56,30 @@
         <p class="lead">People everywhere are rebuilding their cities in 3D, one at a time and each on its own. Every piece of Earth has one right position, so they can all fit together here.</p>
         <p class="lead">Send us yours and we’ll work with you to place it on the globe, with your name on it.</p>
         <a class="button" href="mailto:contact@aw3.tech?subject=OpenWorld%3A%20my%20city">Send us your city</a>
-        <img src="/shots/street.webp" alt="A bike ride towards Market Street, San Francisco, in OpenWorld" width="1600" height="900" loading="lazy" />
+        <div class="frame"><img src="/shots/street.webp" alt="A bike ride towards Market Street, San Francisco, in OpenWorld" width="1600" height="900" loading="lazy" /></div>
       </section>
       <section class="build next">
         <h2>What works, and what’s next</h2>
-        <div class="columns">
-          <div>
-            <h3>You can do this today</h3>
-            <ul>
-              <li>Walk, drive, sail or fly from Pier 39 to Oracle Park, or ride the cable cars</li>
-              <li>Go into any building, up the stairs or the lift, and look out of the window</li>
-              <li>Try on clothes in the city’s real clothes shops</li>
-              <li>Talk to people, swap numbers and call a taxi on your phone</li>
-              <li>Follow a guided tour through Chinatown, North Beach or Nob Hill</li>
-              <li>Take on missions, or make your own and send the link to a friend</li>
-              <li>Meet other visitors, chat, and build things everyone can see</li>
-              <li>Read the time off the Ferry Building clock, and watch traffic queue at the lights</li>
-              <li>See the real time, weather, moon and stars, or choose your own</li>
-              <li>Import almost any neighbourhood on Earth</li>
-            </ul>
-          </div>
-          <div>
-            <h3>We’re working towards</h3>
-            <ul>
-              <li>The rest of San Francisco, out to the Golden Gate</li>
-              <li>Uploading your own city and joining it to its neighbours</li>
-              <li>A kit for building on OpenWorld</li>
-            </ul>
-          </div>
+        <h3 class="unseen">You can do this today</h3>
+        <ul class="bento">
+          <li class="photo wide"><img src="/shots/above.webp" alt="" width="1200" height="800" loading="lazy" /><svg class="icon" aria-hidden="true"><use href="#i-fly" /></svg><p>Walk, drive, sail or fly from Pier 39 to Oracle Park, or ride the cable cars</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-door" /></svg><p>Go into any building, up the stairs or the lift, and look out of the window</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-shirt" /></svg><p>Try on clothes in the city’s real clothes shops</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg><p>Talk to people, swap numbers and call a taxi on your phone</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-map" /></svg><p>Follow a guided tour through Chinatown, North Beach or Nob Hill</p></li>
+          <li class="photo wide"><img src="/shots/night.webp" alt="" width="1200" height="800" loading="lazy" /><svg class="icon" aria-hidden="true"><use href="#i-moon" /></svg><p>See the real time, weather, moon and stars, or choose your own</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-flag" /></svg><p>Take on missions, or make your own and send the link to a friend</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-chat" /></svg><p>Meet other visitors, chat, and build things everyone can see</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><p>Read the time off the Ferry Building clock, and watch traffic queue at the lights</p></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-import" /></svg><p>Import almost any neighbourhood on Earth</p></li>
+        </ul>
+        <div class="towards">
+          <h3>We’re working towards</h3>
+          <ul>
+            <li>The rest of San Francisco, out to the Golden Gate</li>
+            <li>Uploading your own city and joining it to its neighbours</li>
+            <li>A kit for building on OpenWorld</li>
+          </ul>
         </div>
       </section>
       <section class="why">
@@ -98,21 +95,8 @@
       <section class="panel" aria-label="This place">
         <h1 id="place-name"></h1>
         <p id="conditions"></p>
-        <fieldset class="travel">
-          <legend class="unseen">How to get around</legend>
-          <label><input type="radio" name="travel" value="walk" checked /><span>Walk</span></label>
-          <label><input type="radio" name="travel" value="bike" /><span>Bike</span></label>
-          <label><input type="radio" name="travel" value="drive" /><span>Drive</span></label>
-          <label><input type="radio" name="travel" value="sail" /><span>Sail</span></label>
-          <label><input type="radio" name="travel" value="fly" /><span>Fly</span></label>
-        </fieldset>
-        <div class="todo">
-          <button id="open-missions" class="button" type="button">Missions</button>
-          <button id="open-map" class="button quiet" type="button">Map</button>
-          <button id="open-phone" class="button quiet" type="button">Phone</button>
-        </div>
-        <details id="options" open>
-        <summary>Rides and weather</summary>
+        <details id="options">
+        <summary><svg class="icon" aria-hidden="true"><use href="#i-tune" /></svg>Rides and weather</summary>
         <label for="garage">What you’re on</label>
         <select id="garage"><option value="">Your own two feet</option></select>
         <div id="transit" hidden>
@@ -134,6 +118,21 @@
         <button id="reset-clock" class="link" type="button" hidden>Return to now</button>
         </details>
       </section>
+      <div class="dock" role="group" aria-label="Getting around">
+        <fieldset class="travel">
+          <legend class="unseen">How to get around</legend>
+          <label title="Walk (1)"><input type="radio" name="travel" value="walk" checked /><span><svg class="icon" aria-hidden="true"><use href="#i-walk" /></svg><b>Walk</b></span></label>
+          <label title="Bike (2)"><input type="radio" name="travel" value="bike" /><span><svg class="icon" aria-hidden="true"><use href="#i-bike" /></svg><b>Bike</b></span></label>
+          <label title="Drive (3)"><input type="radio" name="travel" value="drive" /><span><svg class="icon" aria-hidden="true"><use href="#i-drive" /></svg><b>Drive</b></span></label>
+          <label title="Sail (4)"><input type="radio" name="travel" value="sail" /><span><svg class="icon" aria-hidden="true"><use href="#i-sail" /></svg><b>Sail</b></span></label>
+          <label title="Fly (5)"><input type="radio" name="travel" value="fly" /><span><svg class="icon" aria-hidden="true"><use href="#i-fly" /></svg><b>Fly</b></span></label>
+        </fieldset>
+        <div class="todo">
+          <button id="open-missions" type="button" title="Missions (J)"><svg class="icon" aria-hidden="true"><use href="#i-flag" /></svg><b>Missions</b></button>
+          <button id="open-map" type="button" title="Map (M)"><svg class="icon" aria-hidden="true"><use href="#i-map" /></svg><b>Map</b></button>
+          <button id="open-phone" type="button" title="Phone (P)"><svg class="icon" aria-hidden="true"><use href="#i-phone" /></svg><b>Phone</b></button>
+        </div>
+      </div>
       <section id="mission" class="panel mission" aria-live="polite" hidden></section>
       <section id="maker" class="panel maker" aria-label="Make a mission" hidden>
         <button id="maker-close" class="close" type="button" aria-label="Close">×</button>

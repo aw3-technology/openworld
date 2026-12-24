@@ -191,13 +191,15 @@ export class Sound {
 
     // What you're driving, riding or flying.
     const e = this.engine;
+    const jet = !!model?.flight && !!model.wheels;
     const wheels = model?.group === 'bike' || model?.group === 'board';
-    this.ease(this.beds.roll.gain.gain, model && !model.flight && model.group !== 'boat' ? clamp(quick / 14) * (wheels ? 0.05 : 0.035) : 0, 0.1);
+    this.ease(this.beds.roll.gain.gain, model && !model.flight && model.group !== 'boat' ? clamp(quick / 14) * (wheels ? 0.05 : 0.035) : jet ? 0.1 + walker.burn * (model.burners ? 0.4 : 0.12) : 0, 0.1);
+    this.ease(this.beds.roll.filter.frequency, jet ? 320 + walker.burn * 700 : 900, 0.1);
     const quiet = !model || wheels || model.id === 'sailboat' || model.id === 'kayak';
     this.ease(e.gain.gain, quiet ? 0 : model.flight ? 0.09 : 0.035 + clamp(quick / 30) * 0.045, 0.12);
     if (!quiet) {
       const small = model.size[0] < 0.6;
-      const pitch = model.flight ? (small ? 210 : 72 + quick * 0.4) : 38 + ((quick * 7) % 55) + quick * 1.2 + (model.group === 'motorcycle' ? 38 : 0);
+      const pitch = model.flight ? (small ? 210 : jet ? 150 : 72 + quick * 0.4) : 38 + ((quick * 7) % 55) + quick * 1.2 + (model.group === 'motorcycle' ? 38 : 0);
       this.ease(e.a.frequency, pitch, 0.08);
       this.ease(e.b.frequency, pitch * (small ? 1.02 : 0.5), 0.08);
       this.ease(e.filter.frequency, 230 + quick * 22 + (small ? 900 : 0), 0.1);

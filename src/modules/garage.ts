@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { moverMaterial } from '../scene/shapes.ts';
-import { airliner, blimp, blimpSpin, helicopter, helicopterSpin, jetski, kayak, quadcopter, quadcopterSpin, sailboat, seaplane, seaplaneSpin, speedboat, yacht, type Spinner } from './craft.ts';
+import { airliner, blimp, blimpSpin, helicopter, helicopterSpin, jet, jetski, jetWheels, kayak, privateJet, privateJetWheels, quadcopter, quadcopterSpin, sailboat, seaplane, seaplaneSpin, speedboat, yacht, type Spinner } from './craft.ts';
 import { bicycle, kickScooter, motorcycle, skateboard } from './cycles.ts';
 import { carGeometry, fireEngine, type CarKind } from './vehicles.ts';
 
@@ -29,7 +29,21 @@ export interface Model {
   /** Rotors and propellers. */
   spin?: () => Spinner[];
   /** How it flies: metres per second up and down, and the slowest it stays in the air. */
-  flight?: { climb: number; slowest: number };
+  flight?: {
+    climb: number;
+    slowest: number;
+    /** How hard it can turn, in metres per second squared. */
+    pull?: number;
+    /** How steeply it banks, in radians. */
+    bank?: number;
+    /** How high above the ground it starts, and the highest it goes. */
+    start?: number;
+    ceiling?: number;
+  };
+  /** Where the engines' flames come out. */
+  burners?: [number, number, number][];
+  /** Wheels that fold away in the air. */
+  wheels?: () => THREE.BufferGeometry;
 }
 
 const car = (kind: CarKind, name: string, color: string, top: [number, number], pull: number, size: [number, number] = [2.35, 0.95]): Model => ({
@@ -65,11 +79,13 @@ export const GARAGE: Model[] = [
   { id: 'helicopter', name: 'Helicopter', group: 'air', shape: helicopter, spin: helicopterSpin, color: '#c5281c', top: [38, 62], pull: 9, wheelbase: 5, size: [5, 1.5], rider: null, flight: { climb: 11, slowest: 0 } },
   { id: 'seaplane', name: 'Seaplane', group: 'air', shape: seaplane, spin: seaplaneSpin, color: '#e7b12c', top: [48, 68], pull: 8, wheelbase: 6, size: [4.5, 5.5], rider: null, flight: { climb: 9, slowest: 26 } },
   { id: 'airliner', name: 'Airliner', group: 'air', shape: airliner, color: '#2456a6', top: [85, 120], pull: 9, wheelbase: 14, size: [19, 17], rider: null, flight: { climb: 14, slowest: 60 } },
+  { id: 'private', name: 'Private jet', group: 'air', shape: privateJet, wheels: privateJetWheels, color: '#1d2f4d', top: [105, 170], pull: 20, wheelbase: 7, size: [9.4, 9], rider: null, flight: { climb: 32, slowest: 50, pull: 45, bank: 1, start: 380, ceiling: 1600 } },
+  { id: 'jet', name: 'Fighter jet', group: 'air', shape: jet, wheels: jetWheels, burners: [[-7.85, 1.56, 1.02], [-7.85, 1.56, -1.02]], color: '#8b98a5', top: [130, 250], pull: 45, wheelbase: 7, size: [8.4, 5.4], rider: null, flight: { climb: 80, slowest: 60, pull: 95, bank: 1.3, start: 380, ceiling: 1600 } },
   { id: 'quadcopter', name: 'Quadcopter', group: 'air', shape: quadcopter, spin: quadcopterSpin, color: '#e9ebec', top: [14, 22], pull: 12, wheelbase: 0.5, size: [0.3, 0.3], rider: null, flight: { climb: 6, slowest: 0 } },
   { id: 'blimp', name: 'Blimp', group: 'air', shape: blimp, spin: blimpSpin, color: '#d9ecf7', top: [16, 24], pull: 1.6, wheelbase: 30, size: [28, 8], rider: null, flight: { climb: 4, slowest: 0 } },
 ];
 /** The thing itself, with anything on it that spins. */
-export function buildModel(model: Pick<Model, 'shape' | 'spin'>, night: { value: number }, paint: { value: THREE.Vector4 }) {
+export function buildModel(model: Pick<Model, 'shape' | 'spin' | 'burners' | 'wheels'>, night: { value: number }, paint: { value: THREE.Vector4 }) {
   const mesh = new THREE.Mesh(model.shape(), moverMaterial(night, paint, { value: 0 }));
   mesh.castShadow = true;
   const spinners = (model.spin?.() ?? []).map((s) => {
@@ -79,9 +95,29 @@ export function buildModel(model: Pick<Model, 'shape' | 'spin'>, night: { value:
     mesh.add(m);
     return { m, s };
   });
+  const wheels = model.wheels && new THREE.Mesh(model.wheels(), mesh.material);
+  if (wheels) mesh.add(wheels);
+  // A pale core inside a wider orange flame, each a cone pointing back.
+  const flames = (model.burners ?? []).flatMap((at) =>
+    ([[0.36, 1, '#ff6a1c', 0.55], [0.2, 0.6, '#bcd4ff', 0.9]] as const).map(([wide, long, color, opacity]) => {
+      const look = new THREE.MeshBasicMaterial({ color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const m = new THREE.Mesh(new THREE.ConeGeometry(wide, 1, 18, 1, true).translate(0, 0.5, 0).rotateZ(Math.PI / 2), look);
+      m.position.set(...at);
+      mesh.add(m);
+      return { m, long };
+    }),
+  );
   return {
     mesh,
     paint,
+    /** Flames as long as `power`, in metres, and wheels down near the ground. */
+    fly(power: number, low: boolean) {
+      if (wheels) wheels.visible = low;
+      for (const { m, long } of flames) {
+        m.visible = power > 0.05;
+        m.scale.x = Math.max(0.01, power * long * (0.92 + Math.random() * 0.16));
+      }
+    },
     turn(seconds: number) {
       for (const { m, s } of spinners) m.rotation[s.axis] = (seconds * s.rate * Math.PI * 2) % (Math.PI * 2);
     },

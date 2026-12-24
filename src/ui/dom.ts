@@ -22,4 +22,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: { [P in
   e.append(...children);
   return e;
 }
+/** One of the drawings in site/icons.html. */
+export function icon(name: string) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
 export const button = (text: string, onclick: () => void, className = 'link') => el('button', { type: 'button', textContent: text, className, onclick });

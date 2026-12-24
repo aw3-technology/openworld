@@ -184,6 +184,8 @@ async function start() {
     $('now').textContent = live
       ? `Right now in ${place.name} it’s ${now}, ${Math.round(live.temperature)}°C and ${live.summary}. The sun, sky and weather you see follow the real ones.`
       : `Right now in ${place.name} it’s ${now}. The sun and sky you see follow the real ones.`;
+    $('live').textContent = `${now}${live ? `, ${Math.round(live.temperature)}°C and ${live.summary}` : ''} in ${place.name}`;
+    $('live').hidden = false;
     $('conditions').textContent =
       `${clockText(place, time)}, ` + (sky || (weatherRead ? 'weather unavailable' : 'reading the weather'));
     for (const id of ['clock', 'sun']) {
@@ -263,6 +265,8 @@ async function start() {
   fancy = quality.value !== 'low';
 
   function resize() {
+    // Frosted glass costs a blur every frame, so slower machines get plain panels.
+    document.body.toggleAttribute('data-plain', !fancy);
     renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2) * sharpness);
     renderer.setSize(innerWidth, innerHeight, false);
     city?.glow?.composer.setPixelRatio(renderer.getPixelRatio());
@@ -633,7 +637,6 @@ async function start() {
 
   game = play({ world, walker, place, features, details, phone, hint, go, sync });
   if (walker.active) sync();
-  else $<HTMLDetailsElement>('options').open = !phone;
 
   let landingScroll = 0;
   function setMode(visit: boolean) {
