@@ -16,6 +16,8 @@ import { loadSurfaces } from './scene/materials.ts';
 import { PlaceScene } from './scene/place.ts';
 import { Walker, type Travel } from './scene/walker.ts';
 import { play } from './ui/play.ts';
+import { Sound } from './sound.ts';
+import { store } from './ui/dom.ts';
 import { CHOSEN, fetchWeather, type Weather } from './sim/weather.ts';
 import { loadDetails, loadFeatures, loadPlaces, loadTerrain, loadTrees } from './world.ts';
 
@@ -83,7 +85,7 @@ async function start() {
   const clouds = new Clouds();
   await globe.load(renderer.capabilities.getMaxAnisotropy());
   /** The place itself, which arrives a little after the globe. */
-  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play> } | null = null;
+  let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play>; sound?: Sound } | null = null;
 
   let live: Weather | null = null;
   let weather: Weather | null = null;
@@ -215,7 +217,10 @@ async function start() {
     } else {
       pin.hidden = true;
       walker.update(dt);
-      if (visit) city?.game?.update(dt);
+      if (visit) {
+        city?.game?.update(dt);
+        city?.sound?.update(dt, weather, localMinutes(place, time) / 60);
+      }
       const q = smoothstep(eased, 0.5, 0.97);
       if (!visit && walker.travel !== 'walk') walker.setTravel('walk');
       const near = walker.cameraPosition();
@@ -269,7 +274,14 @@ async function start() {
   const world = new PlaceScene(place, features, terrain, await buildAway(place, features, terrain), details, trees);
   const walker = new Walker(world, canvas);
   const glow = afterglow(renderer, world);
-  city = { world, walker, glow };
+  const loud = $<HTMLInputElement>('sound');
+  loud.checked = store.get('sound', true);
+  const sound = new Sound(world, walker, features, loud.checked);
+  loud.addEventListener('change', () => {
+    sound.on = loud.checked;
+    store.set('sound', loud.checked);
+  });
+  city = { world, walker, glow, sound };
   resize();
 
   // Sea and sky
@@ -409,9 +421,11 @@ async function start() {
     document.body.dataset.mode = visit ? 'visit' : 'landing';
     if (visit) {
       walker.active = true;
+      sound.on = loud.checked;
       hint(matchMedia('(pointer: coarse)').matches ? 'Use the stick to walk and drag to look around' : 'Move with W A S D or the arrow keys. Drag to look, hold Shift to go faster.', 9000);
     } else {
       walker.release();
+      sound.on = false;
       go('walk');
       offset = 0;
       for (const id of ['sky', 'sea', 'moon']) $<HTMLSelectElement>(id).value = '';
@@ -467,7 +481,7 @@ async function start() {
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(type, () => (walker.lift = 0));
   }
 
-  if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer, glow, debug } });
+  if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer, glow, debug, sound } });
   document.body.dataset.ready = '';
 }
 

@@ -1,0 +1,285 @@
+import type { Point, Road } from '../geo/types.ts';
+import { hash, lane, type Lane, type Pose } from './movers.ts';
+
+/** Traffic lights everywhere share one cycle, in seconds. Crossing streets take turns. */
+export const CYCLE = { green: 26, amber: 3.5, all: 60 };
+/** A signal: where it is, and the compass direction its main street runs in degrees. */
+export type Signal = [number, number, number];
+
+/** Which half of the cycle a street running this way gets. Radians, counterclockwise from east. */
+export const side = (angle: number) => (Math.cos(2 * angle - 0.5) >= 0 ? 1 : 0);
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** Seconds into the cycle for traffic heading this way: green first, then amber, then red. */
+export const phase = (seconds: number, half: number) => (((seconds + half * (CYCLE.all / 2)) % CYCLE.all) + CYCLE.all) % CYCLE.all;
+/** The map marks some junctions once per approach. This keeps one of each. */
+export function junctions(all: Signal[]): Signal[] {
+  const out: Signal[] = [];
+  for (const s of all) if (!out.some((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) < 24)) out.push(s);
+  return out;
+}
+/** Which half of the cycle a street at this junction belongs to, judged by the nearest arm of the junction. */
+function halfAt([, , turn]: Signal, heading: number): number {
+  const base = ((90 - turn) * Math.PI) / 180;
+  const quarter = Math.round(wrap(heading - base) / (Math.PI / 2));
+  return side(base + (quarter * Math.PI) / 2);
+}
+
+export interface Way {
+  points: Point[];
+  /** Metres from kerb to kerb at each point. */
+  widths: number[];
+  major: boolean;
+  oneway: boolean;
+}
+
+/** Joins streets end to end through junctions, so traffic carries on instead of stopping at every corner. */
+export function chain(roads: Road[], kinds: Road['kind'][], sharpest = 1.9): Way[] {
+  const key = (p: Point) => `${Math.round(p[0] * 5)},${Math.round(p[1] * 5)}`;
+  const chosen = roads.filter((r) => kinds.includes(r.kind));
+  const uses = new Map<string, number>();
+  for (const r of chosen) r.points.forEach((p, i) => uses.set(key(p), (uses.get(key(p)) ?? 0) + (i && i < r.points.length - 1 ? 2 : 1)));
+  interface Piece { points: Point[]; road: Road; next: Piece | null; before: Piece | null }
+  const pieces: Piece[] = [];
+  const from = new Map<string, Piece[]>();
+  const put = (points: Point[], road: Road) => {
+    const p: Piece = { points, road, next: null, before: null };
+    pieces.push(p);
+    const k = key(points[0]);
+    from.set(k, [...(from.get(k) ?? []), p]);
+  };
+  for (const r of chosen) {
+    let start = 0;
+    for (let i = 1; i < r.points.length; i++) {
+      if (i < r.points.length - 1 && uses.get(key(r.points[i]))! < 3) continue;
+      const part = r.points.slice(start, i + 1);
+      put(part, r);
+      if (!r.oneway) put([...part].reverse(), r);
+      start = i;
+    }
+  }
+  const angle = (a: Point, b: Point) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const joins: { a: Piece; b: Piece; bend: number }[] = [];
+  for (const a of pieces) {
+    const end = a.points.at(-1)!;
+    const out = angle(a.points.at(-2)!, end);
+    for (const b of from.get(key(end)) ?? []) {
+      if (key(b.points.at(-1)!) === key(a.points[0]) && b.road === a.road) continue;
+      const bend = Math.abs(wrap(angle(b.points[0], b.points[1]) - out));
+      if (bend < sharpest) joins.push({ a, b, bend: bend + (a.road.name === b.road.name ? 0 : 0.35) });
+    }
+  }
+  // Straightest first, and each stretch of road joins only one line of traffic.
+  for (const { a, b } of joins.sort((x, y) => x.bend - y.bend)) {
+    if (a.next || b.before) continue;
+    a.next = b;
+    b.before = a;
+  }
+  const done = new Set<Piece>();
+  const ways: Way[] = [];
+  const walk = (first: Piece) => {
+    const way: Way = { points: [first.points[0]], widths: [first.road.width], major: first.road.kind === 'major', oneway: true };
+    for (let p: Piece | null = first; p && !done.has(p); p = p.next) {
+      done.add(p);
+      if (!p.road.oneway) way.oneway = false;
+      if (p.road.kind === 'major') way.major = true;
+      for (const q of p.points.slice(1)) {
+        way.points.push(q);
+        way.widths.push(p.road.width);
+      }
+    }
+    ways.push(way);
+  };
+  for (const p of pieces) if (!p.before) walk(p);
+  for (const p of pieces) if (!done.has(p)) walk(p);
+  return ways;
+}
+
+/** Turns corners into curves. */
+function round(points: Point[]): Point[] {
+  const out: Point[] = [points[0]];
+  for (let i = 1; i < points.length - 1; i++) {
+    const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
+    const [ab, bc] = [Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1])];
+    const bend = Math.abs(wrap(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0])));
+    if (bend < 0.3 || ab < 0.5 || bc < 0.5) {
+      out.push(b);
+      continue;
+    }
+    const cut = Math.min(7, ab * 0.45, bc * 0.45);
+    const [s, e]: Point[] = [[b[0] + ((a[0] - b[0]) / ab) * cut, b[1] + ((a[1] - b[1]) / ab) * cut], [b[0] + ((c[0] - b[0]) / bc) * cut, b[1] + ((c[1] - b[1]) / bc) * cut]];
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) out.push([s[0] * (1 - t) ** 2 + b[0] * 2 * t * (1 - t) + e[0] * t * t, s[1] * (1 - t) ** 2 + b[1] * 2 * t * (1 - t) + e[1] * t * t]);
+  }
+  out.push(points.at(-1)!);
+  return out;
+}
+
+const STEP = 0.5;
+const GAP = 6.8;
+const [PULL, BRAKE] = [1.9, 3.2];
+export interface Flow extends Lane {
+  /** Cars that set off each cycle, and when. */
+  starts: number[];
+  /** Where each of them is, every half second after setting off. Worked out when first needed. */
+  runs: Float32Array[] | null;
+  /** Lines to stop at, and which half of the cycle is theirs. */
+  stops: { at: number; half: number }[];
+}
+
+/**
+ * One line of traffic that stops at lights and queues. Every cycle is alike, so each car's
+ * whole trip can be worked out once, and anyone who knows the time knows where it is.
+ */
+export function flows(roads: Road[], signals: Signal[], driveOnLeft = false): Flow[] {
+  const cells = new Map<string, Signal[]>();
+  for (const s of junctions(signals)) {
+    const k = `${Math.floor(s[0] / 60)},${Math.floor(s[1] / 60)}`;
+    cells.set(k, [...(cells.get(k) ?? []), s]);
+  }
+  const hand = driveOnLeft ? -1 : 1;
+  return chain(roads, ['major', 'street']).flatMap((w, i) => {
+    const wide = Math.min(...w.widths);
+    const spare = Math.max(0, wide / 2 - 3.3);
+    // One-way streets fill both sides. Others keep to theirs, in two lines when there's room.
+    const across = w.oneway ? (spare >= 1.6 ? [-Math.min(wide / 4, spare), Math.min(wide / 4, spare)] : [0]) : wide >= 15 ? [wide / 8 + 0.2, (wide * 3) / 8 - 1] : [wide < 11 ? 1.35 : wide / 4];
+    return across.flatMap((off, k): Flow[] => {
+      const l = lane(round(w.points), off * hand, w.major ? 10.5 : 8, 34, i * 4 + k);
+      if (!l || l.total < 30) return [];
+      const stops: Flow['stops'] = [];
+      for (let j = 1; j < l.points.length; j++) {
+        const [a, b] = [l.points[j - 1], l.points[j]];
+        const long = l.lengths[j] - l.lengths[j - 1];
+        if (long < 0.1) continue;
+        const [ux, uy] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+        for (let x = Math.floor((Math.min(a[0], b[0]) - 16) / 60); x <= Math.floor((Math.max(a[0], b[0]) + 16) / 60); x++) {
+          for (let y = Math.floor((Math.min(a[1], b[1]) - 16) / 60); y <= Math.floor((Math.max(a[1], b[1]) + 16) / 60); y++) {
+            for (const s of cells.get(`${x},${y}`) ?? []) {
+              const t = (s[0] - a[0]) * ux + (s[1] - a[1]) * uy;
+              if (t < 0 || t > long || Math.abs((s[0] - a[0]) * uy - (s[1] - a[1]) * ux) > 15) continue;
+              const at = l.lengths[j - 1] + t - 13;
+              if (at > 4 && !stops.some((o) => Math.abs(o.at - at) < 20)) stops.push({ at, half: halfAt(s, Math.atan2(uy, ux)) });
+            }
+          }
+        }
+      }
+      const cars = w.major ? 7 : 4;
+      const starts = Array.from({ length: cars }, (_, c) => Math.round((((c + hash(l.seed + c) * 0.6) / cars) * CYCLE.all) / STEP) * STEP);
+      return [{ ...l, count: cars, starts, runs: null, stops: stops.sort((a, b) => a.at - b.at) }];
+    });
+  });
+}
+
+function heading(l: Lane, at: number): { east: number; north: number } {
+  let [lo, hi] = [1, l.lengths.length - 1];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (l.lengths[mid] < at) lo = mid + 1;
+    else hi = mid;
+  }
+  const [a, b] = [l.points[lo - 1], l.points[lo]];
+  const t = Math.min(1, Math.max(0, (at - l.lengths[lo - 1]) / (l.lengths[lo] - l.lengths[lo - 1] || 1)));
+  return { east: a[0] + (b[0] - a[0]) * t, north: a[1] + (b[1] - a[1]) * t };
+}
+function placed(l: Lane, at: number): Omit<Pose, 'scale' | 'along'> {
+  const [front, back] = [heading(l, Math.min(l.total, at + 1.4)), heading(l, Math.max(0, at - 1.4))];
+  return { east: (front.east + back.east) / 2, north: (front.north + back.north) / 2, angle: Math.atan2(front.north - back.north, front.east - back.east) };
+}
+
+/** Works out every trip in a line of traffic. */
+export function settle(l: Flow): Float32Array[] {
+  // How fast each stretch can be taken.
+  const limits = new Float32Array(Math.ceil(l.total / 2) + 2);
+  for (let i = 0; i < limits.length; i++) {
+    const at = i * 2;
+    const bend = Math.abs(wrap(placed(l, Math.min(l.total, at + 5)).angle - placed(l, Math.max(0, at - 2)).angle));
+    limits[i] = Math.max(2.8, l.speed - bend * 9);
+  }
+  for (let i = limits.length - 2; i >= 0; i--) limits[i] = Math.min(limits[i], Math.sqrt(limits[i + 1] ** 2 + 2 * BRAKE * 2));
+  const longest = Math.ceil(1500 / STEP);
+  let runs: Float32Array[] = [];
+  // Each car follows the one ahead, round and round until nothing changes.
+  for (let pass = 0; pass < 3; pass++) {
+    for (let c = 0; c < l.count; c++) {
+      const lead: Float32Array | undefined = runs[(c + l.count - 1) % l.count];
+      const later = Math.round((c ? l.starts[c] - l.starts[c - 1] : l.starts[0] + CYCLE.all - l.starts[l.count - 1]) / STEP);
+      const path: number[] = [0];
+      let [x, v, next] = [0, l.speed * 0.6, 0];
+      while (x < l.total && path.length < longest) {
+        const n = path.length;
+        let most = Math.min(v + PULL * STEP, limits[Math.floor(x / 2)]);
+        while (next < l.stops.length && l.stops[next].at < x - 0.3) next++;
+        const stop = l.stops[next];
+        if (stop) {
+          const t = phase(l.starts[c] + n * STEP, stop.half);
+          const room = Math.max(0, stop.at - x);
+          if (t >= CYCLE.green && (t >= CYCLE.green + CYCLE.amber || room > (v * v) / (2 * BRAKE))) most = Math.min(most, Math.sqrt(2 * BRAKE * room) * 0.92, room / STEP);
+        }
+        if (lead && n + later < lead.length) {
+          const room = Math.max(0, lead[n + later] - x - GAP);
+          most = Math.min(most, Math.sqrt(2 * BRAKE * room) * 0.92, room / STEP);
+        }
+        v = Math.max(0, most < 0.05 ? 0 : most);
+        x += v * STEP;
+        path.push(x);
+      }
+      runs[c] = Float32Array.from(path);
+    }
+  }
+  return (l.runs = runs);
+}
+
+/** Calls back with every car on a line of traffic at this moment. */
+export function drive(l: Flow, seconds: number, busy: number, each: (p: Pose, id: number) => void) {
+  const runs = l.runs ?? settle(l);
+  for (let c = 0; c < l.count; c++) {
+    const run = runs[c];
+    const age = (((seconds - l.starts[c]) % CYCLE.all) + CYCLE.all) % CYCLE.all;
+    const cycle = Math.round((seconds - l.starts[c] - age) / CYCLE.all);
+    for (let k = 0; ; k++) {
+      const t = (age + k * CYCLE.all) / STEP;
+      if (t >= run.length - 1) break;
+      const id = c + (((cycle - k) % 9973) + 9973) % 9973 * 8;
+      if (hash(l.seed * 31 + id) > busy) continue;
+      const i = Math.floor(t);
+      const at = run[i] + (run[i + 1] - run[i]) * (t - i);
+      each({ ...placed(l, at), scale: Math.max(0, Math.min(1, at / 2, (l.total - at) / 2)), along: at }, id);
+    }
+  }
+}
+
+/** Crossings with lights, where people wait for their turn. */
+export interface Crossing extends Lane {
+  half: number;
+}
+export function crossings(roads: Road[], signals: Signal[]): { lit: Crossing[]; open: Lane[] } {
+  const all = junctions(signals);
+  const out: { lit: Crossing[]; open: Lane[] } = { lit: [], open: [] };
+  chain(roads, ['crossing'], 0.6).forEach((w, i) => {
+    const l = lane(w.points, 0.7, 1.35, 14, i * 2 + 41000);
+    if (!l) return;
+    const near = all.find((s) => Math.hypot(s[0] - l.middle[0], s[1] - l.middle[1]) < 22);
+    const [a, b] = [w.points[0], w.points.at(-1)!];
+    if (near && l.total < 45) out.lit.push({ ...l, count: 4, half: halfAt(near, Math.atan2(b[1] - a[1], b[0] - a[0])) });
+    else out.open.push(l);
+  });
+  return out;
+}
+/** People waiting at the kerb, then crossing with the green. */
+export function cross(l: Crossing, seconds: number, busy: number, each: (p: Pose, id: number) => void) {
+  const t = phase(seconds, l.half);
+  const cycle = Math.floor((seconds + l.half * (CYCLE.all / 2)) / CYCLE.all);
+  for (let i = 0; i < l.count; i++) {
+    // Those who turn up during the red belong to the next green.
+    for (const [turn, into] of [[cycle, t], [cycle + 1, t - CYCLE.all]]) {
+      const id = i + ((turn % 9973) * 8);
+      const late = hash(l.seed + id * 3) * 5;
+      const came = -4 - hash(l.seed * 1.7 + id) * 20;
+      if (hash(l.seed * 31 + id) > busy || into < came) continue;
+      const at = Math.max(0, into - 0.6 - late) * l.speed;
+      if (at >= l.total) continue;
+      const p = placed(l, i % 2 ? l.total - at : at);
+      // Bunch up a little at the kerb instead of standing in one spot.
+      const spread = (hash(l.seed + i * 11) - 0.5) * 2.2;
+      each({ east: p.east - Math.sin(p.angle) * spread, north: p.north + Math.cos(p.angle) * spread, angle: p.angle + (i % 2 ? Math.PI : 0), scale: Math.min(1, (into - came) / 0.6, (l.total - at) / 0.6), along: at }, id);
+    }
+  }
+}

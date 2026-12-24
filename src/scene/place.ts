@@ -23,7 +23,8 @@ import { Heavens } from './heavens.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { Meadow, Trees } from '../modules/flora.ts';
-import { bustle, carLanes, hash, poseAt, walkLanes, type Lane } from '../sim/movers.ts';
+import { cross, crossings, drive, flows } from '../sim/flow.ts';
+import { bustle, hash, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
 import { aroundPole, direction, litPart, moonAt, siderealTime, type Vec } from '../sim/heavens.ts';
 import { phases, SEA_GLSL, seaFor, swell } from '../sim/sea.ts';
 import { sunFrom } from '../sim/sun.ts';
@@ -35,6 +36,14 @@ const palette = (colors: string[]) => colors.map((c) => new THREE.Color(c));
 const CARS = palette(['#f4f5f6', '#2b2f36', '#8b939c', '#c8ccd0', '#3a5f94', '#a6362f', '#e8b83a']);
 const TAXI = new THREE.Color('#e3a51c');
 const COATS = palette(['#36506e', '#8c4a3e', '#4d6b52', '#e0d6c4', '#2c2c31', '#b98a4a', '#7a6a8c']);
+/** A line of traffic or people, and a way to go through everyone on it right now. */
+type Stream = [Lane, (seconds: number, busy: number, each: (p: Pose, id: number) => void) => void];
+const steady = (l: Lane): Stream => [l, (seconds, busy, each) => {
+  for (let i = 0; i < l.count; i++) {
+    const p = poseAt(l, i, seconds, busy);
+    if (p) each(p, i);
+  }
+}];
 const CAR_RANGE = 700;
 const WALKER_RANGE = 260;
 
@@ -81,8 +90,9 @@ export class PlaceScene {
   private layers: Layer[] = [];
   private pavements = new Map<string, number[]>();
   private people: THREE.InstancedMesh[];
-  private carLanes: Lane[];
-  private walkLanes: Lane[];
+  /** Lines of traffic, lines of people, and how each one says who's on it. */
+  private carLanes: Stream[];
+  private walkLanes: Stream[];
   private rain: THREE.LineSegments;
   private rainFall = { value: 0 };
   private waves = { value: 0 };
@@ -95,6 +105,8 @@ export class PlaceScene {
   heavens = new Heavens();
   /** Chosen by the visitor. Null follows the real thing. */
   chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
+  /** Moving cars within earshot. */
+  traffic = 0;
   /** How bright lightning is right now, 0 to 1. */
   lightning = 0;
   private water: THREE.MeshStandardMaterial;
@@ -122,8 +134,10 @@ export class PlaceScene {
 
     const bridges = f.bridges ?? [];
     for (const b of bridges) this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
-    this.carLanes = [...carLanes(f.roads), ...bridgeLanes(bridges)];
-    this.walkLanes = walkLanes(f.roads);
+    const signals = details?.props.signal ?? [];
+    const zebra = crossings(f.roads, signals);
+    this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
+    this.walkLanes = [...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     this.cars = CAR_KINDS.map((kind) => this.addInstances(carGeometry(kind), MAX_CARS));
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [0.021, 0.05].flatMap((cell, far) => FIGURES.map((f) => this.addInstances(figureGeometry(f, cell), far ? MAX_WALKERS : 24)));
@@ -137,7 +151,7 @@ export class PlaceScene {
       this.transit = new Transit(details.routes, site);
       const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
       const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): [number, number] => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
-      this.parked = new Parked(city.parking, clear, site);
+      this.parked = new Parked(city.parking, clear, site, this.carLanes.map(([l]) => l));
       this.shops = details.shops;
       this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
       this.add(this.folk, this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site));
@@ -265,6 +279,11 @@ export class PlaceScene {
   /** Whether there's open water here. */
   afloat(east: number, north: number): boolean {
     return Math.hypot(east, north) < this.place.radius - 6 && !this.features.land.some((l) => contains(l, east, north));
+  }
+
+  /** Grass or bare earth, rather than something paved. */
+  soft(east: number, north: number): boolean {
+    return this.features.areas.some((a) => a.kind === 'green' && contains(a.ring, east, north));
   }
 
   private addBuildings(): THREE.Mesh[] {
@@ -557,6 +576,9 @@ export class PlaceScene {
         uniforms: { night: this.night },
         transparent: true,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -6,
+        polygonOffsetUnits: -6,
         blending: THREE.AdditiveBlending,
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
         fragmentShader,
@@ -567,8 +589,8 @@ export class PlaceScene {
       spots.length,
     );
     const pools = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2).translate(1.8, 0.4, 0),
-      glowing('uniform float night; varying vec2 vUv; void main() { float d = 1.0 - min(1.0, length(vUv - 0.5) * 2.0); gl_FragColor = vec4(vec3(1.0, 0.72, 0.40) * d * d * 0.8 * night, 1.0); }'),
+      new THREE.PlaneGeometry(17, 17).rotateX(-Math.PI / 2).translate(1.8, 0.05, 0),
+      glowing('uniform float night; varying vec2 vUv; void main() { float d = 1.0 - min(1.0, length(vUv - 0.5) * 2.0); gl_FragColor = vec4(vec3(1.0, 0.72, 0.40) * d * d * 0.42 * night, 1.0); }'),
       spots.length,
     );
     const o = new THREE.Object3D();
@@ -692,21 +714,22 @@ export class PlaceScene {
   }
 
   private pose = new THREE.Object3D();
-  private move(pools: THREE.InstancedMesh[], lanes: Lane[], colors: THREE.Color[], range: number, focus: THREE.Vector3, seconds: number, busy: number, y: number) {
+  private move(pools: THREE.InstancedMesh[], lanes: Stream[], colors: THREE.Color[], range: number, focus: THREE.Vector3, seconds: number, busy: number, y: number) {
     const counts = pools.map(() => 0);
     const driving = pools === this.cars;
-    for (const l of lanes) {
+    if (driving) this.traffic = 0;
+    for (const [l, all] of lanes) {
       if (Math.hypot(l.middle[0] - focus.x, l.middle[1] + focus.z) - l.reach > range) continue;
-      for (let i = 0; i < l.count; i++) {
-        const p = poseAt(l, i, seconds, busy);
-        if (!p || Math.hypot(p.east - focus.x, p.north + focus.z) > range) continue;
+      all(seconds, busy, (p, i) => {
         const away = Math.hypot(p.east - focus.x, p.north + focus.z);
+        if (away > range) return;
+        if (driving && away < 70) this.traffic += 1 - away / 70;
         const kinds = driving ? pools.length : FIGURES.length;
         let which = Math.floor(hash(l.seed * 1.9 + i * 7) * kinds);
         if (!driving && (away > CLOSE || counts[which] >= pools[which].instanceMatrix.count)) which += kinds;
-        if (driving && (this.transit?.blocks(p.east, p.north) || (this.yieldTo && Math.hypot(p.east - this.yieldTo.east, p.north - this.yieldTo.north) < this.yieldTo.reach))) continue;
+        if (driving && (this.transit?.blocks(p.east, p.north) || (this.yieldTo && Math.hypot(p.east - this.yieldTo.east, p.north - this.yieldTo.north) < this.yieldTo.reach))) return;
         const n = counts[which];
-        if (n >= pools[which].instanceMatrix.count) continue;
+        if (n >= pools[which].instanceMatrix.count) return;
         const [de, dn] = [Math.cos(p.angle), Math.sin(p.angle)];
         const rise = !driving || p.up !== undefined ? 0 : (this.ground(p.east + de, p.north + dn) - this.ground(p.east - de, p.north - dn)) / 2;
         this.pose.position.set(p.east, p.up !== undefined ? p.up + y : driving ? this.ground(p.east, p.north) + y : this.floor(p.east, p.north), -p.north);
@@ -719,7 +742,7 @@ export class PlaceScene {
         stride.setX(n, p.along);
         pools[which].setMatrixAt(n, this.pose.matrix);
         counts[which]++;
-      }
+      });
     }
     pools.forEach((mesh, i) => {
       mesh.count = counts[i];

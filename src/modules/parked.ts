@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Point } from '../geo/types.ts';
 import { moverMaterial } from '../scene/shapes.ts';
-import { hash } from '../sim/movers.ts';
+import { hash, type Lane } from '../sim/movers.ts';
 import { modelOf } from './garage.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
@@ -23,7 +23,7 @@ export class Parked implements Layer {
   private site: Site;
 
   /** Kerbs come as six numbers each: from, to, and the way out of the street. */
-  constructor(kerbs: Float32Array, keepClear: Point[], site: Site) {
+  constructor(kerbs: Float32Array, keepClear: Point[], site: Site, lanes: Lane[] = []) {
     this.site = site;
     const spots = new Map<string, Spot[]>(KINDS.map((k) => [k, []]));
     const clear = new Map<string, Point[]>();
@@ -31,6 +31,21 @@ export class Parked implements Layer {
       const key = `${Math.floor(p[0] / 20)},${Math.floor(p[1] / 20)}`;
       clear.set(key, [...(clear.get(key) ?? []), p]);
     }
+    // Where moving cars go, so nobody parks in their way.
+    const moving = new Set<string>();
+    for (const l of lanes) {
+      for (let i = 1; i < l.points.length; i++) {
+        const [a, b] = [l.points[i - 1], l.points[i]];
+        const steps = Math.ceil((l.lengths[i] - l.lengths[i - 1]) / 0.8) || 1;
+        for (let k = 0; k <= steps; k++) moving.add(`${Math.round(a[0] + ((b[0] - a[0]) * k) / steps)},${Math.round(a[1] + ((b[1] - a[1]) * k) / steps)}`);
+      }
+    }
+    const inLane = (e: number, n: number, along: Point) =>
+      [-1.8, 0, 1.8].some((d) => {
+        const [x, y] = [e + along[0] * d, n + along[1] * d];
+        for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (moving.has(`${Math.round(x) + i},${Math.round(y) + j}`) && Math.hypot(Math.round(x) + i - x, Math.round(y) + j - y) < 1.75) return true;
+        return false;
+      });
     const blocked = (e: number, n: number) => {
       const [x, y] = [Math.floor(e / 20), Math.floor(n / 20)];
       for (let i = x - 1; i <= x + 1; i++) for (let j = y - 1; j <= y + 1; j++) if (clear.get(`${i},${j}`)?.some((p) => Math.hypot(p[0] - e, p[1] - n) < 7.5)) return true;
@@ -43,7 +58,7 @@ export class Parked implements Layer {
         const seed = i * 1.31 + d;
         if (hash(seed) > 0.62) continue;
         const [e, n] = [ax + ((bx - ax) * d) / len - nx * 1.12, ay + ((by - ay) * d) / len - ny * 1.12];
-        if (blocked(e, n)) continue;
+        if (blocked(e, n) || inLane(e, n, [(bx - ax) / len, (by - ay) / len])) continue;
         // Park facing the way traffic runs on that side.
         const turn = Math.atan2(nx, -ny) + (hash(seed + 3) - 0.5) * 0.05;
         let r = hash(seed + 1);

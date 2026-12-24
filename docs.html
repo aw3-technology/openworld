@@ -52,7 +52,7 @@
           <p>Press P. Call people whose numbers you’ve swapped, order a taxi to anywhere on the map, take a photo, or change your hair and skin.</p>
 
           <h2 id="sky">Sky and sea</h2>
-          <p>By default the time, sun, moon, stars and weather are the real ones. Open “Rides and weather” to choose your own: ten kinds of weather, four heights of wave, eight phases of the moon and any time of day. Turn on “Name the constellations” after dark.</p>
+          <p>By default the time, sun, moon, stars and weather are the real ones. Open “Rides and weather” to choose your own: ten kinds of weather, four heights of wave, eight phases of the moon and any time of day. Turn on “Name the constellations” after dark. The same panel turns sound on and off.</p>
 
           <h2 id="missions">Missions</h2>
           <p>Press J for jobs such as taxi driver, firefighter, paramedic, city supervisor and harbour rescue. They’re made fresh from the real streets around you each time.</p>
@@ -147,7 +147,7 @@ npm run dev</code></pre>
               <tr><td><code>src/ui</code></td><td>Map, phone, mission editor</td></tr>
             </tbody>
           </table>
-          <p>One rule keeps the world shared: anything that moves is worked out from the world’s clock alone. Two people looking at the same corner at the same moment see the same car, and no server is involved.</p>
+          <p>One rule keeps the world shared: anything that moves is worked out from the world’s clock alone. Two people looking at the same corner at the same moment see the same car, and no server is involved. Even queues at traffic lights work this way: the lights repeat every minute, so each car’s whole trip is worked out once and reused.</p>
           <p>The exceptions are people, chat, shared missions and things people build. Those go through <code>server/app.ts</code> to a Postgres database. On your own machine it runs by itself inside the dev server, with nothing to set up.</p>
 
           <h2 id="layers">Add a layer</h2>

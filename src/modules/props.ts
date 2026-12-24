@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Details, PropKind } from '../geo/types.ts';
 import { merge, moverMaterial, piece } from '../scene/shapes.ts';
+import { CYCLE, junctions } from '../sim/flow.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Part, type Spot } from './scatter.ts';
 
@@ -109,7 +110,6 @@ function stopParts(night: { value: number }): Part[] {
 const still = (night: { value: number }) => moverMaterial(night, '#ffffff', { value: 0 });
 
 /** Traffic lights whose colours follow world time. Crossing streets take turns. */
-export const CYCLE = { green: 26, amber: 3.5, all: 60 };
 function signalParts(night: { value: number }, clock: { value: number }): Part[] {
   const head = (x: number, y: number, z: number) => [piece(box(0.26, 1.02, 0.34, x, y, z), { color: '#1b1d1f' }), ...[0.32, 0, -0.32].map((d) => piece(new THREE.CylinderGeometry(0.145, 0.145, 0.16, 12, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).translate(x + 0.19, y + d, z), { color: '#1b1d1f' }))];
   const lamps: THREE.BufferGeometry[] = [];
@@ -209,10 +209,7 @@ export class Props implements Layer {
 /** The map marks a crossing once. Real ones have a signal on each corner. */
 function corners(all: [number, number, number][], site: Site): Spot[] {
   const out: Spot[] = [];
-  // Big junctions are marked once per approach, which would plant a forest of poles.
-  const list: typeof all = [];
-  for (const s of all) if (!list.some((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) < 24)) list.push(s);
-  for (const [e, n, turn] of list) {
+  for (const [e, n, turn] of junctions(all)) {
     for (const quarter of [0, 90, 180, 270]) {
       // Traffic heading this way sees the light on the far right corner.
       const way = (turn + quarter) * DEG;

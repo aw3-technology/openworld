@@ -69,12 +69,16 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
         if (vWall.x < -1.5) {
           float patchy = texture2D(uNoise, vSpot.xz / 23.0).r - 0.5;
           float seam = line(fract(vSpot.x / 2.4), 0.5, 0.012, fwidth(vSpot.x / 2.4)) * (1.0 - smoothstep(0.1, 0.4, fwidth(vSpot.x / 2.4)));
-          diffuseColor.rgb *= matColour(5.0, vSpot.xz / 3.7) * (1.0 + patchy * 0.6 - seam * 0.16);
-          bump = matSurface(5.0, vSpot.xz / 3.7);
+          diffuseColor.rgb *= mix(vec3(1.0), mix(matColour(5.0, vSpot.xz / 3.7), matColour(5.0, vSpot.zx / 13.1), 0.55), 0.6) * (1.0 + patchy * 0.6 - seam * 0.16);
+          bump = matSurface(5.0, vSpot.xz / 3.7) * vec3(0.5, 0.5, 1.0);
         } else if (vWall.x < 0.0 || !gl_FrontFacing) {
           vec2 q = abs(outward.y) > 0.6 ? vSpot.xz : vec2(along, vSpot.y);
-          diffuseColor.rgb *= matColour(5.0, q / 2.6) * (1.0 + grime * 0.4);
-          bump = matSurface(5.0, q / 2.6);
+          // Two sizes at once, turned against each other, so the eye finds no repeat.
+          diffuseColor.rgb *= mix(vec3(1.0), mix(matColour(5.0, q / 2.6), matColour(5.0, q.yx / 9.7), 0.6), 0.45) * (1.0 + grime * 0.4 + streak * 0.2);
+          vec2 slab = q / vec2(3.6, 3.2); vec2 sw = fwidth(slab) + 0.0005;
+          float cut = max(line(fract(slab.x), 0.5, 0.004, sw.x), line(fract(slab.y), 0.5, 0.004, sw.y)) * (1.0 - smoothstep(0.05, 0.25, max(sw.x, sw.y)));
+          diffuseColor.rgb *= 1.0 - cut * 0.3;
+          bump = matSurface(5.0, q / 2.6) * vec3(0.35, 0.35, 1.0);
         } else {
           vec2 g = vWall.xy; vec2 f = fract(g); vec2 cell = floor(g + 0.0001); vec2 w = fwidth(g) + 0.0005;
           float seed = abs(vWall.z);
@@ -93,6 +97,12 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           vec2 onWall = vec2(along, vSpot.y) / size + seed * 0.37;
           vec3 grain = matColour(stuff, onWall);
           bump = matSurface(stuff, onWall);
+          if (red < 0.5 && stuff != 7.0) {
+            // A second, larger copy hides the repeats, and plain plaster stays plain.
+            float calm = stuff == 4.0 ? 0.22 : 0.6;
+            grain = mix(vec3(1.0), mix(grain, matColour(stuff, onWall * 0.31 + 0.37), 0.5), calm);
+            bump.xy *= calm;
+          }
           vec3 wallColor = diffuseColor.rgb * mix(vec3(dot(grain, vec3(0.333))), grain, red) * (1.0 + grime * 0.5 + streak * 0.34);
           // Rain leaves its mark under ledges and near the pavement.
           wallColor *= 1.0 - 0.22 * smoothstep(0.05, 0.4, streak) * smoothstep(floors - 3.0, floors, g.y);
