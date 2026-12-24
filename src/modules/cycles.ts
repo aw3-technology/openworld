@@ -97,7 +97,7 @@ export interface Machine {
   frame: THREE.BufferGeometry[];
   /** Turns with the bars: about a line through this point, tipped back by `rake`. */
   steer?: { parts: THREE.BufferGeometry[]; at: [number, number]; rake: number };
-  wheels: { parts: THREE.BufferGeometry[]; at: [number, number]; front: boolean }[];
+  wheels: { parts: THREE.BufferGeometry[]; at: [number, number, number?]; front: boolean }[];
   crank?: { parts: THREE.BufferGeometry[]; at: [number, number] };
 }
 export const whole = (m: Machine): THREE.BufferGeometry => merge([...m.frame, ...(m.steer?.parts ?? []), ...m.wheels.flatMap((w) => w.parts), ...(m.crank?.parts ?? [])]);

@@ -17,7 +17,7 @@ import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
-import { CAR_KINDS, carGeometry, farCar } from '../modules/vehicles.ts';
+import { anyCar, CAR_KINDS, carGeometry, farCar, livery, midCar } from '../modules/cars.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, WATER_Y, type City, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
@@ -44,8 +44,6 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const palette = (colors: string[]) => colors.map((c) => new THREE.Color(c));
 
 const CARS = palette(['#f4f5f6', '#2b2f36', '#8b939c', '#c8ccd0', '#3a5f94', '#a6362f', '#e8b83a']);
-const TAXI = new THREE.Color('#e3a51c');
-const WHITE = new THREE.Color('#f4f5f6');
 const COATS = palette(['#36506e', '#8c4a3e', '#4d6b52', '#e0d6c4', '#2c2c31', '#b98a4a', '#7a6a8c']);
 /** A line of traffic or people, and a way to go through everyone on it right now. */
 type Stream = [Lane, (seconds: number, busy: number, each: (p: Pose, id: number) => void) => void];
@@ -64,7 +62,8 @@ const CAR_RANGE = 700;
 const WALKER_RANGE = 260;
 
 /** How finely to draw what's within `to` metres, and how many of each kind at most. Any more get the next one down. */
-const CAR_DETAIL = [{ shape: carGeometry, to: 60, max: 40 }, { shape: farCar, to: CAR_RANGE, max: 160 }];
+const CAR_DETAIL = [{ shape: carGeometry, to: 16, max: 4 }, { shape: midCar, to: 70, max: 24 }, { shape: farCar, to: CAR_RANGE, max: 120 }];
+const LIVERY = CAR_KINDS.map((k) => { const c = livery(k); return c ? new THREE.Color(c) : null; });
 const WALKER_DETAIL = [
   { shape: (f: Figure) => figureGeometry(f, 0.021), to: 20, max: 24 },
   { shape: (f: Figure) => figureGeometry(f, 0.05), to: 70, max: 60 },
@@ -1010,7 +1009,7 @@ export class PlaceScene {
         // Out of sight, with room for a shadow to reach back into view.
         this.around.center.set(p.east, up, -p.north);
         if (away > 40 && !this.view.intersectsSphere(this.around)) return;
-        const kind = Math.floor(hash(l.seed * 1.9 + i * 7) * kinds);
+        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : Math.floor(hash(l.seed * 1.9 + i * 7) * kinds);
         let level = detail.findIndex((d) => away <= d.to);
         while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
         const which = level * kinds + kind;
@@ -1023,7 +1022,7 @@ export class PlaceScene {
         this.pose.rotation.set(0, p.angle, driving ? Math.atan(rise) : 0, 'YXZ');
         this.pose.scale.setScalar(Math.max(0.001, p.scale) * (driving ? 1 : 0.92 + hash(l.seed + i * 3) * 0.16));
         this.pose.updateMatrix();
-        const c = driving && CAR_KINDS[kind] === 'taxi' ? TAXI : driving && CAR_KINDS[kind] === 'robotaxi' ? WHITE : colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
+        const c = (driving && LIVERY[kind]) || colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
         const { coat, stride } = pools[which].geometry.attributes;
         coat.setXYZW(n, c.r, c.g, c.b, hash(l.seed * 5.3 + i));
         stride.setX(n, p.along);

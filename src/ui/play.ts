@@ -612,7 +612,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     offer(): { text: string; act: () => void } | null {
       if (group.building) return { text: 'Put it here', act: group.put };
       if (walker.hailed) return { text: 'Skip the ride', act: () => walker.skip() };
-      if (walker.model) return Math.abs(walker.speed) < 3 || walker.model.flight ? { text: walker.model.rider ? 'Get off' : 'Get out', act: getOut } : null;
+      if (walker.model) return Math.abs(walker.speed) < 3 || walker.model.flight ? { text: walker.model.rider && walker.model.group !== 'car' ? 'Get off' : 'Get out', act: getOut } : null;
       return walker.travel === 'walk' ? options() : null;
     },
     update(dt: number) {

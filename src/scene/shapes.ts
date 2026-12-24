@@ -77,6 +77,8 @@ export function piece(g: THREE.BufferGeometry, o: Piece): THREE.BufferGeometry {
 /** One material for everything that moves: coats, walking limbs and lights. */
 export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }, cloth = { value: 0.5 }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 1.2 });
+  // Shells are open underneath, so both faces have to cast the shadow.
+  m.shadowSide = THREE.DoubleSide;
   const solo = coat !== undefined;
   m.customProgramCacheKey = () => `mover-${solo}`;
   m.onBeforeCompile = (s) => {

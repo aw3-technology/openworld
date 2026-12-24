@@ -353,7 +353,7 @@ export class Walker {
     const wanted = (this.speed / model.wheelbase) * Math.tan(x * 0.6);
     const most = Math.min(2.4, 13 / Math.max(1, Math.abs(this.speed)));
     const turn = THREE.MathUtils.clamp(wanted, -most, most);
-    const tilt = model.rider ? THREE.MathUtils.clamp(Math.atan((this.speed * turn) / 9.8), -(model.rider.kicks ? 0.34 : 0.6), model.rider.kicks ? 0.34 : 0.6) : -turn * this.speed * 0.004;
+    const tilt = model.rider && model.group !== 'car' ? THREE.MathUtils.clamp(Math.atan((this.speed * turn) / 9.8), -(model.rider.kicks ? 0.34 : 0.6), model.rider.kicks ? 0.34 : 0.6) : -turn * this.speed * 0.004;
     this.roll += (tilt - this.roll) * Math.min(1, dt * 7);
     const facing = this.facing + turn * dt;
     const step = this.speed * dt;
@@ -563,8 +563,8 @@ export class Walker {
     if (this.model?.burners || this.model?.wheels) this.vehicles.get(this.model.id)!.fly(this.burn * 6, this.up < 30);
     if (this.model?.spin) this.vehicles.get(this.model.id)!.turn(performance.now() / 1000);
     const sat = this.model?.rider;
+    if (this.model?.machine) this.vehicles.get(this.model.id)!.pose!(this.rolled, this.bars, this.pedal);
     if (sat) {
-      this.vehicles.get(this.model!.id)!.pose?.(this.rolled, this.bars, this.pedal);
       this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000 });
     }
     if (this.model?.light) {
@@ -610,7 +610,7 @@ export class Walker {
   cameraTarget(): THREE.Vector3 {
     if (this.ownEyes && this.onFoot) return this.head.add(new THREE.Vector3(Math.sin(this.look) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.look) * Math.cos(this.pitch)));
     // On something small, look at the whole of it, wheels and all.
-    const drop = this.model?.rider && this.model.group !== 'boat' ? 0.75 : 0;
+    const drop = this.model?.rider && !['boat', 'car'].includes(this.model.group) ? 0.75 : 0;
     return this.head.addScaledVector(new THREE.Vector3(Math.sin(this.look), -drop / 1.5, -Math.cos(this.look)), 1.5);
   }
 }

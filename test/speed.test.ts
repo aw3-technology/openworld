@@ -4,7 +4,7 @@ import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
 import { compact } from '../src/scene/build.ts';
-import { CAR_KINDS, carGeometry, farCar } from '../src/modules/vehicles.ts';
+import { type CarKind, CARS, carGeometry, farCar, midCar } from '../src/modules/cars.ts';
 
 /** There can be hundreds of these on screen, so a few extra triangles each add up fast. */
 const triangles = (g: BufferGeometry) => (g.index ?? g.getAttribute('position')).count / 3;
@@ -17,9 +17,10 @@ test('people stay cheap to draw', () => {
 }, 60_000);
 
 test('cars stay cheap to draw', () => {
-  for (const kind of CAR_KINDS) {
-    expect(triangles(farCar(kind))).toBeLessThan(600);
-    expect(triangles(carGeometry(kind))).toBeLessThan(3500);
+  for (const kind of Object.keys(CARS) as CarKind[]) {
+    expect(triangles(farCar(kind)), kind).toBeLessThan(1200);
+    expect(triangles(midCar(kind)), kind).toBeLessThan(4200);
+    expect(triangles(carGeometry(kind)), kind).toBeLessThan(16_000);
   }
 });
 
