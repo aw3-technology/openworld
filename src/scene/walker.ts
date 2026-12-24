@@ -68,6 +68,11 @@ export class Walker {
   inside: Interior | null = null;
   private seat = new THREE.Vector3();
   private since = 10;
+  /** See through your own eyes when you're on foot. */
+  ownEyes = false;
+  /** How high you've jumped, and how fast you're rising. */
+  private hop = 0;
+  private rising = 0;
 
   constructor(world: PlaceScene, surface: HTMLElement) {
     this.world = world;
@@ -84,6 +89,7 @@ export class Walker {
       if ((e.target as Element).closest?.('input, textarea, select, dialog')) return;
       if (e.code in KEYS || e.code.startsWith('Shift') || e.code === 'Space' || e.code === 'KeyC') {
         this.held.add(e.code);
+        if (e.code === 'Space' && !e.repeat) this.jump();
         if (!e.code.startsWith('Shift')) e.preventDefault();
       }
     });
@@ -121,6 +127,12 @@ export class Walker {
     if (this.travel !== 'fly' && !this.model?.flight && !this.room(east, north)) this.land();
   }
 
+  private get onFoot() {
+    return this.travel === 'walk' && !this.model && !this.ride && !this.trip;
+  }
+  jump() {
+    if (this.onFoot && !this.hop) this.rising = 3.6;
+  }
   private get fast() {
     return this.hurry || this.held.has('ShiftLeft') || this.held.has('ShiftRight');
   }
@@ -490,6 +502,10 @@ export class Walker {
       const turn = Math.atan2(Math.sin(way - this.facing), Math.cos(way - this.facing));
       this.facing += turn * Math.min(1, dt * 12);
     }
+    if (this.rising || this.hop) {
+      this.hop = this.onFoot ? Math.max(0, this.hop + this.rising * dt) : 0;
+      this.rising = this.hop ? this.rising - 9.8 * dt : 0;
+    }
     this.inside?.update(this.east, this.north, dt);
     if (this.inside) this.step = 0.01;
     else this.step += (this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.1) - this.step) * Math.min(1, dt * 14);
@@ -497,7 +513,7 @@ export class Walker {
     const rider = this.body.children[0];
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
     const slope = Math.atan((this.world.ground(this.east + de, this.north + dn) - this.world.ground(this.east - de, this.north - dn)) / 1.2);
-    this.body.position.set(this.east, this.floor + this.up + (this.travel === 'fly' || this.travel === 'sail' ? 0 : this.step), -this.north);
+    this.body.position.set(this.east, this.floor + this.up + this.hop + (this.travel === 'fly' || this.travel === 'sail' ? 0 : this.step), -this.north);
     if (!this.model) this.roll = 0;
     let [rock, nose] = [this.roll, this.model ? slope : lean];
     if (this.model && this.travel === 'sail') {
@@ -530,7 +546,7 @@ export class Walker {
 
   get head() {
     if (this.ride) return this.seat.clone().add(new THREE.Vector3(0, this.ride.line.route.kind === 'ferry' ? 7 : 2.4, 0));
-    return new THREE.Vector3(this.east, this.floor + this.up + (this.inside ? 1.6 : this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
+    return new THREE.Vector3(this.east, this.floor + this.up + this.hop + (this.inside ? 1.6 : this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
   }
 
   /** Where the camera belongs behind you, pulled in when a wall is in the way. */
@@ -541,6 +557,10 @@ export class Walker {
       Math.sin(this.pitch),
       Math.cos(this.look) * Math.cos(this.pitch),
     );
+    if (this.ownEyes && this.onFoot) {
+      this.person.visible = false;
+      return head;
+    }
     let reach = this.inside ? 0.5 : 0.15;
     const most = this.ride ? FOLLOW[this.ride.line.route.kind] : this.model ? (this.model.size[0] < 0.35 ? 2.4 : 4.4) + this.model.size[0] * (this.model.wheels ? 2.5 : 1.5) : this.travel === 'fly' ? 11 : this.inside ? 3.4 : 4.6;
     for (let d = reach; d <= most; d += 0.2) {
@@ -558,6 +578,7 @@ export class Walker {
 
   /** The point the camera looks at. */
   cameraTarget(): THREE.Vector3 {
+    if (this.ownEyes && this.onFoot) return this.head.add(new THREE.Vector3(Math.sin(this.look) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.look) * Math.cos(this.pitch)));
     return this.head.addScaledVector(new THREE.Vector3(Math.sin(this.look), 0, -Math.cos(this.look)), 1.5);
   }
 }

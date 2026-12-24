@@ -161,6 +161,15 @@ export class Sound {
     this.puff(this.brown, 'lowpass', 90, 1.2, 5.5, this.street, 0.5, wait + 0.35);
   }
 
+  /** Whatever you're on, telling people you're there. */
+  honk() {
+    const { model } = this.walker;
+    if (!this.ctx || this.ctx.state !== 'running' || !model) return;
+    if (model.group === 'boat') this.tone('sawtooth', [[0, 148], [1.4, 146]], 0.16, 1.5, { soft: 0.08, cut: 700 });
+    else if (model.group === 'bike' || model.group === 'board') for (const wait of [0, 0.16]) this.tone('sine', [[0, 2350], [0.5, 2330]], 0.07, 0.55, { wait });
+    else if (!model.flight) for (const pitch of [415, 522]) this.tone('square', [[0, pitch], [0.4, pitch]], 0.045, 0.42, { cut: 1900 });
+  }
+
   update(dt: number, weather: Weather | null, hour: number) {
     const c = this.ctx;
     if (!c || c.state !== 'running') return;

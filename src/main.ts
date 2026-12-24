@@ -501,6 +501,12 @@ async function start() {
 
   /** Connects the page to a district. Everything it listens to ends when you leave for the next one. */
   function settleIn(world: PlaceScene, walker: Walker, { features, details }: Ready) {
+  const eyes = $<HTMLInputElement>('eyes');
+  eyes.checked = walker.ownEyes = store.get('eyes', false);
+  eyes.addEventListener('change', () => {
+    walker.ownEyes = eyes.checked;
+    store.set('eyes', eyes.checked);
+  });
   const loud = $<HTMLInputElement>('sound');
   loud.checked = store.get('sound', true);
   const sound = new Sound(world, walker, features, loud.checked);
@@ -635,6 +641,8 @@ async function start() {
     const travel = ({ Digit1: 'walk', Digit2: 'bike', Digit3: 'drive', Digit4: 'sail', Digit5: 'fly' } as Record<string, Travel>)[e.code];
     if (travel) go(travel);
     if (e.code === 'KeyE' && !e.repeat) act();
+    if (e.code === 'KeyH' && !e.repeat) sound.honk();
+    if (e.code === 'KeyV' && !e.repeat) eyes.click();
     if (e.code === 'Escape') showCard(null);
   });
 
