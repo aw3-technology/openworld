@@ -9,6 +9,7 @@ export interface Town {
   details: Details | null;
   streets: Streets;
   ground(east: number, north: number): number;
+  afloat(east: number, north: number): boolean;
   here: Point;
 }
 export interface Job {
@@ -153,8 +154,9 @@ export const JOBS: Job[] = [
       const c = corner(t, t.here, 400, 1400);
       if (!c) return null;
       return { ...base(t), title: 'Firefighter', car: 'fire', done: 'Everyone’s out, and everyone’s fine.', steps: [
-        { do: 'go', text: `An alarm is ringing on ${c.name}. Get there fast`, at: c.at, by: 'drive', within: allow(t, t.here, c.at, 12) },
-        { do: 'choose', text: 'There’s smoke on the second floor and people on the stairs. What’s first?', options: [
+        { do: 'go', text: `An alarm is ringing on ${c.name}. Get there fast`, at: c.at, by: 'drive', within: allow(t, t.here, c.at, 12), fire: true },
+        { do: 'go', text: 'Get out, get close and hold the hose on it', at: [c.at[0] + 0.1, c.at[1]], by: 'walk', stay: 14, fire: true },
+        { do: 'choose', text: 'The bins are out, but there’s smoke on the second floor and people on the stairs. What’s first?', options: [
           { label: 'Get everyone out', reply: 'The stairs are clear in under two minutes.' },
           { label: 'Find where the smoke starts', reply: 'It’s a pan left on a stove. You shut it off while your crew clears the stairs.' },
         ] },
@@ -239,6 +241,60 @@ export const JOBS: Job[] = [
         { do: 'go', text: 'Get to the start, at the top of the hill', at: line[0], by: 'bike' },
         ...gates.map((at, i): Step => ({ do: 'go', text: i === gates.length - 1 ? 'Sprint for the finish' : `Gate ${i + 1} of ${gates.length}`, at, by: 'bike', within: Math.round(apart(at, i ? gates[i - 1] : line[0]) / 7 + 18) })),
       ] };
+    },
+  },
+  {
+    id: 'repair', name: 'City worker', about: 'Three things need fixing before lunch',
+    make(t) {
+      const tasks = pick([['Fill the pothole', 'Tighten the loose street sign', 'Clear the blocked drain'], ['Repaint the worn crossing', 'Replace the broken streetlight', 'Fix the leaking hydrant']]);
+      const steps: Step[] = [];
+      let last = t.here;
+      for (const task of tasks) {
+        const c = corner(t, last, 160, 620);
+        if (!c) return null;
+        steps.push({ do: 'go', text: `${task} on ${c.name}. Stop there until it’s done`, at: c.at, stay: 8 });
+        last = c.at;
+      }
+      return { ...base(t), title: 'City worker', car: 'pickup', done: 'All three done. Nobody will notice, which is how you know it’s good work.', steps };
+    },
+  },
+  {
+    id: 'rescue', name: 'Harbour rescue', about: 'Someone’s in trouble out on the bay',
+    make(t) {
+      const water = (near: number, far: number, from: Point): Point | null => {
+        for (let i = 0; i < 400; i++) {
+          const [a, r] = [Math.random() * Math.PI * 2, near + Math.random() * (far - near)];
+          const p: Point = [from[0] + Math.cos(a) * r, from[1] + Math.sin(a) * r];
+          if (apart(p, [0, 0]) < t.place.radius - 80 && [[0, 0], [40, 0], [-40, 0], [0, 40], [0, -40]].every(([x, y]) => t.afloat(p[0] + x, p[1] + y))) return p;
+        }
+        return null;
+      };
+      const a = water(300, 1800, t.here);
+      const b = a && water(350, 900, a);
+      if (!a || !b) return null;
+      return { ...base(t), title: 'Harbour rescue', car: 'speedboat', done: 'Everyone’s back on dry land, wet and grateful.', steps: [
+        { do: 'go', text: 'A kayaker has gone over. Get to them fast', at: a, by: 'sail', within: Math.round(apart(a, t.here) / 7 + 90) },
+        { do: 'choose', text: 'They’re cold and holding on to the kayak. What do you do?', options: [
+          { label: 'Cut the engine and drift in', reply: 'Good. No waves, no propeller. You pull them aboard.' },
+          { label: 'Throw a line', reply: 'They catch it on the second try, and you haul them in.' },
+        ] },
+        { do: 'go', text: 'Their friend drifted off this way. Find them too', at: b, by: 'sail', stay: 3 },
+      ] };
+    },
+  },
+  {
+    id: 'reporter', name: 'Traffic reporter', about: 'See the morning from a helicopter',
+    make(t) {
+      const tall = t.features.buildings.filter((b) => b.name && b.height > 60).sort(() => Math.random() - 0.5);
+      const stops: Step[] = [];
+      let last: Point = t.here;
+      for (const b of tall) {
+        const at = b.rings[0][0];
+        if (apart(at, last) < 350 || stops.length > 3) continue;
+        stops.push({ do: 'go', text: `Report from over ${b.name}`, at, by: 'fly', stay: 4 });
+        last = at;
+      }
+      return stops.length < 3 ? null : { ...base(t), title: 'Traffic reporter', car: 'helicopter', done: 'And that’s the city this morning. Back to the studio.', steps: stops };
     },
   },
 ];

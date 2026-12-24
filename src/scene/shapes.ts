@@ -49,7 +49,7 @@ export function piece(g: THREE.BufferGeometry, o: Piece): THREE.BufferGeometry {
 }
 
 /** One material for everything that moves: coats, walking limbs and lights. */
-export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }): THREE.MeshStandardMaterial {
+export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }, cloth = { value: 0.5 }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 1.2 });
   const solo = coat !== undefined;
   m.customProgramCacheKey = () => `mover-${solo}`;
@@ -62,14 +62,15 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
       } else s.uniforms.coat = coat!;
       s.uniforms.sit = sit ?? { value: 0 };
       s.uniforms.stride = stride!;
+      s.uniforms.cloth = cloth;
     }
     const kind = solo ? 'uniform' : 'attribute';
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec4 part; attribute vec3 glow; ${kind} vec4 coat; ${kind} float stride; ${solo ? 'uniform' : 'const'} float sit${solo ? '' : ' = 0.0'}; varying vec3 vGlow; varying float vShine;`)
+      .replace('#include <common>', `#include <common>\nattribute vec4 part; attribute vec3 glow; ${kind} vec4 coat; ${kind} float stride; ${solo ? 'uniform' : 'const'} float sit${solo ? '; uniform float cloth' : ' = 0.0'}; varying vec3 vGlow; varying float vShine;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         if (part.x > 2.5) {
           // Trousers: denim, charcoal, khaki or navy.
-          float which = fract(coat.w * 7.3);
+          float which = ${solo ? 'cloth' : 'fract(coat.w * 7.3)'};
           vColor.rgb = which < 0.35 ? vec3(0.050, 0.085, 0.155) : which < 0.6 ? vec3(0.030, 0.032, 0.036) : which < 0.8 ? vec3(0.245, 0.190, 0.125) : vec3(0.020, 0.027, 0.055);
         } else if (part.x > 1.5) vColor.rgb = mix(vec3(0.115, 0.055, 0.033), vec3(0.640, 0.395, 0.285), coat.w);
         else vColor.rgb *= mix(vec3(1.0), coat.rgb, part.x);

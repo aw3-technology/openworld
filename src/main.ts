@@ -53,7 +53,7 @@ function afterglow(renderer: THREE.WebGLRenderer, world: PlaceScene) {
   if (matchMedia('(pointer: coarse)').matches) return null;
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
   const shade = new N8AOPass(world.scene, world.camera, 1, 1);
-  Object.assign(shade.configuration, { aoRadius: 5, distanceFalloff: 1, intensity: 2.6, halfRes: true, gammaCorrection: false });
+  Object.assign(shade.configuration, { aoRadius: 4, distanceFalloff: 1, intensity: 1.8, halfRes: true, gammaCorrection: false });
   shade.setQualityMode('Medium');
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.55, 0.82);
   composer.addPass(shade);

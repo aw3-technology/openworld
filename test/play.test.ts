@@ -1,3 +1,4 @@
+import { contains } from '../src/geo/geometry.ts';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { Point, Road } from '../src/geo/types.ts';
@@ -51,7 +52,7 @@ test('routes follow streets', () => {
 test('every job can be made in San Francisco, and is a valid mission', () => {
   const read = (n: string) => JSON.parse(readFileSync(new URL(`../world/places/downtown-san-francisco/${n}.json`, import.meta.url), 'utf8'));
   const [place, features, details, terrain] = ['place', 'features', 'details', 'terrain'].map(read);
-  const town = { place, features, details, streets: new Streets(features.roads), ground: (e: number, n: number) => groundAt(terrain, e, n), here: [-400, -100] as Point };
+  const town = { place, features, details, streets: new Streets(features.roads), afloat: (e: number, n: number) => !features.land.some((r: [number, number][]) => contains(r, e, n)), ground: (e: number, n: number) => groundAt(terrain, e, n), here: [-400, -100] as Point };
   for (const job of JOBS) {
     const m = job.make(town);
     expect(m, job.name).not.toBeNull();

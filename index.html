@@ -33,7 +33,7 @@
       </div></section>
       <section class="screen arrive"><div class="note">
         <h2 id="arrive-name"></h2>
-        <p>Every building, street and hill here is a real one, drawn from open data. Windows and materials are our best guess. Walk it, bike it or fly over it, and click any building to see what it is.</p>
+        <p>Every building, street and hill here is a real one, drawn from open data. Windows and materials are our best guess. Walk it, drive it or fly over it, and step inside any building.</p>
         <button class="button" id="enter" type="button">Go in</button>
       </div></section>
       <section id="build" class="build">
@@ -62,16 +62,19 @@
           <div>
             <h3>You can do this today</h3>
             <ul>
-              <li>Walk, bike or fly from Pier 39 to Oracle Park, over the city’s real hills</li>
-              <li>See the real time, sunlight and weather, or change the time of day</li>
-              <li>Click any building to find out what it is</li>
+              <li>Walk, drive, sail or fly from Pier 39 to Oracle Park, or ride the cable cars</li>
+              <li>Go into any building, up the stairs or the lift, and look out of the window</li>
+              <li>Try on clothes in the city’s real clothes shops</li>
+              <li>Talk to people, swap numbers and call a taxi on your phone</li>
+              <li>Take on missions, or make your own and send the link to a friend</li>
+              <li>See the real time, weather, moon and stars, or choose your own</li>
               <li>Import almost any neighbourhood on Earth</li>
             </ul>
           </div>
           <div>
             <h3>We’re working towards</h3>
             <ul>
-              <li>Closer likenesses of landmarks, and richer streets</li>
+              <li>Closer likenesses of landmarks</li>
               <li>Uploading your own city and joining it to its neighbours</li>
               <li>Meeting other people in the world</li>
               <li>The rest of San Francisco, then other cities</li>
@@ -104,6 +107,7 @@
         <div class="todo">
           <button id="open-missions" class="button" type="button">Missions</button>
           <button id="open-map" class="button quiet" type="button">Map</button>
+          <button id="open-phone" class="button quiet" type="button">Phone</button>
         </div>
         <details id="options" open>
         <summary>Rides and weather</summary>
@@ -137,6 +141,10 @@
         <label>What to say at the end<input id="maker-done" maxlength="240" placeholder="You made it." /></label>
         <div class="row"><button id="maker-play" class="button" type="button">Save and play</button><button id="maker-save" class="link" type="button">Save</button></div>
       </section>
+      <section id="talk" class="panel talk" aria-live="polite" hidden></section>
+      <dialog id="phone" aria-label="Phone"><button id="phone-close" class="close" type="button" aria-label="Close">×</button><div id="phone-screen"></div></dialog>
+      <dialog id="lift" aria-labelledby="lift-title"><form method="dialog"><button class="close" aria-label="Close">×</button></form><h2 id="lift-title">Which floor?</h2><div id="lift-floors" class="floors"></div></dialog>
+      <div id="camera" class="camera" hidden><button id="camera-shoot" class="button" type="button">Take photo</button><button id="camera-done" class="button quiet" type="button">Done</button></div>
       <dialog id="missions" aria-labelledby="missions-title">
         <form method="dialog"><button class="close" aria-label="Close">×</button></form>
         <h2 id="missions-title">Missions</h2>

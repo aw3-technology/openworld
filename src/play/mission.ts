@@ -11,6 +11,10 @@ export interface GoStep {
   within?: number;
   /** Someone is waiting there. */
   who?: boolean;
+  /** Seconds to stay there before the step is done. */
+  stay?: number;
+  /** Something's on fire there, and staying puts it out. */
+  fire?: boolean;
 }
 /** Decide something. Every answer moves the story on, and each gets its own reply. */
 export interface ChooseStep {
@@ -27,7 +31,7 @@ export interface Mission {
   /** Shown when it's finished. */
   done?: string;
   /** Which car to use, for jobs that come with one. */
-  car?: 'taxi' | 'police' | 'fire' | 'ambulance';
+  car?: 'taxi' | 'police' | 'fire' | 'ambulance' | 'pickup' | 'speedboat' | 'helicopter';
   steps: Step[];
 }
 
@@ -49,7 +53,8 @@ export function readMission(raw: unknown): Mission | null {
       if (!Array.isArray(s.at) || s.at.length !== 2 || !s.at.every((n) => Number.isFinite(n) && Math.abs(n) < 5000)) return null;
       if (s.by !== undefined && !WAYS.includes(s.by)) return null;
       if (s.within !== undefined && !(s.within >= 5 && s.within <= 7200)) return null;
-      steps.push({ do: 'go', text: s.text, at: [s.at[0], s.at[1]], ...(s.by && { by: s.by }), ...(s.within && { within: s.within }), ...(s.who === true && { who: true }) });
+      if (s.stay !== undefined && !(s.stay >= 1 && s.stay <= 600)) return null;
+      steps.push({ do: 'go', text: s.text, at: [s.at[0], s.at[1]], ...(s.by && { by: s.by }), ...(s.within && { within: s.within }), ...(s.who === true && { who: true }), ...(s.stay && { stay: s.stay }), ...(s.fire === true && { fire: true }) });
     } else if (s.do === 'choose') {
       if (!Array.isArray(s.options) || s.options.length < 2 || s.options.length > LIMIT.options) return null;
       if (!s.options.every((o) => text(o?.label, 80) && text(o?.reply, LIMIT.text))) return null;
@@ -91,6 +96,8 @@ export class Run {
   /** Seconds left on this step, or null when there's no hurry. */
   left: number | null = null;
   seconds = 0;
+  /** Seconds spent where this step wants you. */
+  stayed = 0;
 
   constructor(mission: Mission) {
     this.mission = mission;
@@ -100,6 +107,7 @@ export class Run {
     return this.mission.steps[Math.min(this.index, this.mission.steps.length - 1)];
   }
   private enter() {
+    this.stayed = 0;
     this.left = this.step.do === 'go' ? (this.step.within ?? null) : null;
   }
   private advance() {
@@ -117,6 +125,7 @@ export class Run {
     const right = !s.by || s.by === p.way;
     // Whoever is waiting for you needs you to stop.
     if (right && far < REACH[s.by ?? 'any'] && (!s.who || p.way !== 'drive' || Math.abs(p.speed) < 2)) {
+      if (s.stay && (this.stayed += dt) < s.stay) return false;
       this.advance();
       return true;
     }

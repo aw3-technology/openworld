@@ -100,11 +100,21 @@ export interface Route {
   stops: Point[];
 }
 
+export interface Shop {
+  name: string;
+  kind: string;
+  /** What a shop sells or a restaurant cooks, in OpenStreetMap's words. */
+  sells?: string;
+  at: Point;
+  /** The way the shopfront faces, in degrees clockwise from north. */
+  turn: number;
+  width: number;
+}
 /** Street life from details.json. A place works without it. */
 export interface Details {
   /** East, north, and the way it faces in degrees clockwise from north. */
   props: Partial<Record<PropKind, [east: number, north: number, turn: number][]>>;
-  shops: { name: string; kind: string; at: Point; turn: number; width: number }[];
+  shops: Shop[];
   routes: Route[];
 }
 

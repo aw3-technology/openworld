@@ -9,6 +9,8 @@ export interface Spot {
   turn?: number;
   scale?: number;
   tint?: THREE.Color;
+  /** 0 to 1. Varies skin and trousers between people. */
+  tone?: number;
   /** Taken away for now. */
   gone?: boolean;
   matrix?: THREE.Matrix4;
@@ -94,7 +96,7 @@ export class Scatter implements Layer {
         m.setMatrixAt(i, s.matrix!);
         const coat = m.geometry.getAttribute('coat');
         // Paintwork takes the colour on its own, so tyres and glass stay as they are.
-        if (s.tint && coat) coat.setXYZW(i, s.tint.r, s.tint.g, s.tint.b, 0);
+        if (s.tint && coat) coat.setXYZW(i, s.tint.r, s.tint.g, s.tint.b, s.tone ?? 0);
         else if (s.tint) m.setColorAt(i, s.tint);
       }
     });

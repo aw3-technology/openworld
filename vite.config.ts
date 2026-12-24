@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 const partial = (name: string) => readFileSync(new URL(`./site/${name}.html`, import.meta.url), 'utf8');
-export const PAGES = ['mission', 'about', 'contact', 'terms', 'privacy'];
+export const PAGES = ['docs', 'mission', 'about', 'contact', 'terms', 'privacy'];
 
 export default defineConfig({
   plugins: [

@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import type { Details, Features, Place, Point } from '../geo/types.ts';
 import { GARAGE, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import { Guide } from '../modules/guide.ts';
@@ -7,35 +8,14 @@ import { fromLink, readMission, Run, toLink, type Mission, type Step, type Way }
 import { lengthOf, Streets } from '../play/streets.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Travel, Walker } from '../scene/walker.ts';
+import { Blaze } from '../modules/blaze.ts';
+import { $, button, el, store } from './dom.ts';
 import { Chart, drawMarks, gazetteer, Minimap, search, sights, type Found } from './map.ts';
+import { phone as makePhone } from './phone.ts';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const GROUPS: [Model['group'], string][] = [['board', 'Boards'], ['bike', 'Bikes'], ['motorcycle', 'Motorcycles'], ['car', 'Cars'], ['service', 'On duty'], ['boat', 'Boats'], ['air', 'Aircraft']];
 const WAY: Record<Way, string> = { walk: 'on foot', bike: 'by bike', drive: 'driving', sail: 'by boat', fly: 'flying', ride: 'by transit' };
 
-/** Reads and writes this browser's own storage, which may be switched off. */
-const store = {
-  get<T>(key: string, or: T): T {
-    try {
-      return JSON.parse(localStorage.getItem(`openworld:${key}`) ?? 'null') ?? or;
-    } catch {
-      return or;
-    }
-  },
-  set(key: string, value: unknown) {
-    try {
-      localStorage.setItem(`openworld:${key}`, JSON.stringify(value));
-    } catch { /* Nothing's kept, and everything still works. */ }
-  },
-};
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: { [P in keyof HTMLElementTagNameMap[K]]?: HTMLElementTagNameMap[K][P] } = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  Object.assign(e, props);
-  e.append(...children);
-  return e;
-}
-const button = (text: string, onclick: () => void, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const distance = (m: number) => (m < 950 ? `${Math.max(0, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`);
 
@@ -56,7 +36,8 @@ interface World {
 export function play({ world, walker, place, features, details, phone, hint, go, sync }: World) {
   const streets = new Streets(features.roads);
   const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), night: world.nightfall });
-  world.add(guide);
+  const blaze = new Blaze(world.floor.bind(world));
+  world.add(guide, blaze);
   const here = (): Point => [walker.east, walker.north];
 
   // The garage
@@ -132,6 +113,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   const clock = el('p', { className: 'clock' });
   function stop() {
     run = null;
+    blaze.show(null);
     hud.hidden = true;
     aim(waypoint);
   }
@@ -142,7 +124,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
     const first = m.steps[0];
     if (m.car) take(m.car);
     else if (first.do === 'go' && first.by === 'bike' && walker.travel !== 'bike') go('bike');
-    if (m.car) {
+    if (m.car && walker.travel === 'drive') {
       // Set the car down on the nearest street, pointing the right way along it.
       const to = m.steps.find((s) => s.do === 'go');
       const line = to?.do === 'go' ? streets.route(here(), to.at) : [];
@@ -186,11 +168,12 @@ export function play({ world, walker, place, features, details, phone, hint, go,
     const way = walker.ride ? 'ride' : walker.travel;
     const far = route.length ? lengthOf(route) : 0;
     const wrong = step.by && step.by !== way ? `, ${WAY[step.by]}` : '';
-    clock.textContent = `${distance(far)} to go${wrong}${run.left === null ? '' : `, ${minutes(Math.ceil(run.left))} left`}`;
+    const busy = step.stay && run.stayed > 0 ? `${Math.ceil(step.stay - run.stayed)} seconds more` : '';
+    clock.textContent = busy || `${distance(far)} to go${wrong}${run.left === null ? '' : `, ${minutes(Math.ceil(run.left))} left`}`;
     clock.classList.toggle('late', run.left !== null && run.left < 15);
   }
   function startJob(job: Job) {
-    const m = job.make({ place, features, details, streets, ground: world.ground.bind(world), here: here() });
+    const m = job.make({ place, features, details, streets, ground: world.ground.bind(world), afloat: world.afloat.bind(world), here: here() });
     if (!m) return hint('There’s nothing nearby for this one. Try from another part of town.');
     begin(m, () => startJob(job));
   }
@@ -254,8 +237,9 @@ export function play({ world, walker, place, features, details, phone, hint, go,
           const by: HTMLSelectElement = el('select', { onchange: () => (by.value ? (s.by = by.value as Way) : delete s.by) }, new Option('Any way', ''), ...Object.entries(WAY).map(([v, t]) => new Option(t[0].toUpperCase() + t.slice(1), v)));
           by.value = s.by ?? '';
           const within: HTMLInputElement = el('input', { type: 'number', min: '5', max: '7200', placeholder: 'No limit', value: s.within ? String(s.within) : '', oninput: () => (Number(within.value) >= 5 ? (s.within = Number(within.value)) : delete s.within) });
+          const stay: HTMLInputElement = el('input', { type: 'number', min: '1', max: '600', placeholder: 'None', value: s.stay ? String(s.stay) : '', oninput: () => (Number(stay.value) >= 1 ? (s.stay = Number(stay.value)) : delete s.stay) });
           const who: HTMLInputElement = el('input', { type: 'checkbox', checked: !!s.who, onchange: () => (who.checked ? (s.who = true) : delete s.who) });
-          parts.push(el('div', { className: 'pair' }, field('How to get there', by), field('Seconds allowed', within)), el('label', { className: 'check' }, who, 'Someone is waiting there'));
+          parts.push(el('div', { className: 'pair' }, field('How to get there', by), field('Seconds allowed', within), field('Seconds to stay', stay)), el('label', { className: 'check' }, who, 'Someone is waiting there'));
         } else {
           s.options.forEach((o, k) => {
             const label: HTMLInputElement = el('input', { value: o.label, maxLength: 80, oninput: () => (o.label = label.value) });
@@ -464,13 +448,83 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   readLink();
   addEventListener('hashchange', readLink);
 
+  // Your phone, and the people and buildings around you
+
+  const mobile = makePhone({
+    walker, world, names, hint,
+    startJob: (id) => {
+      const job = JOBS.find((j) => j.id === id);
+      if (job) startJob(job);
+    },
+    openMap, openMissions,
+    taxi(to) {
+      const line = streets.route(here(), to.at);
+      if (line.length < 3) return hint('You’re already there.');
+      hint(`Your taxi to ${to.name} is on its way.`, 2600);
+      setTimeout(() => {
+        if (!walker.active) return;
+        if (walker.ride) go('walk');
+        const road = streets.route(here(), to.at).slice(1, -1);
+        if (road.length < 2) return walker.goTo(...to.at);
+        walker.hail(road, () => {
+          getOut();
+          hint(`You’re at ${to.name}. This ride’s free.`);
+        });
+        sync();
+      }, 2600);
+    },
+  });
+  const levels = $<HTMLDialogElement>('lift');
+  function chooseFloor() {
+    const { inside } = walker;
+    if (!inside) return;
+    $('lift-floors').replaceChildren(...Array.from({ length: inside.storeys }, (_, k) => inside.storeys - 1 - k).map((k) => {
+      const b = button(k ? String(k + 1) : 'Lobby', () => (levels.close(), inside.call(k)), 'button quiet');
+      b.disabled = k === inside.storey;
+      return b;
+    }));
+    levels.showModal();
+  }
+  let doorway: ReturnType<PlaceScene['doorway']> = null;
+  const ORDERS = ['Coffee and something warm. You feel better already.', 'The special. It’s exactly what the city tastes like.', 'You sit for a minute and watch people go by.'];
+  let ordered = 0;
+  /** What you could do right here on foot, most likely first. */
+  function options(): { text: string; act: () => void } | null {
+    if (mobile.talking) return null;
+    const { inside } = walker;
+    const who = mobile.nearby();
+    if (inside) {
+      if (inside.riding) return null;
+      if (inside.inCabin) return { text: 'Choose a floor', act: chooseFloor };
+      if (inside.atDoor) return { text: 'Go outside', act: () => walker.goOut() };
+      if (who) return { text: `Talk to the ${who.role.title}`, act: () => mobile.chat(who) };
+      const kind = inside.kindAt(inside.storey);
+      if (kind === 'clothes') return { text: 'Try on clothes', act: () => mobile.wardrobe(inside.name) };
+      if (kind === 'food') return { text: 'Order something', act: () => hint(ORDERS[ordered++ % ORDERS.length]) };
+      return null;
+    }
+    if (who) return { text: `Talk to the ${who.role.title}`, act: () => mobile.chat(who) };
+    if (offered) return { text: `Drive this ${modelOf(offered.kind).name.toLowerCase()}`, act: takeParked };
+    if (doorway) {
+      const way = doorway;
+      return { text: `Go into ${way.shop?.name ?? way.solid.building.name ?? 'this building'}`, act: () => {
+        walker.goIn(way);
+        const { inside: now } = walker;
+        if (now) hint(now.storeys > 1 ? `${now.name}. ${now.storeys} floors${now.core?.lift ? ', with stairs and a lift' : ', up the stairs'}.` : now.name);
+      } };
+    }
+    return null;
+  }
+
   // Every so often, and every frame
 
   const speed = $('speed');
   setInterval(() => {
     if (!walker.active) return;
     lookAround();
-    offered = walker.travel === 'walk' && !walker.ride ? (world.parked?.nearest(walker.east, walker.north, 3.6) ?? null) : null;
+    offered = walker.travel === 'walk' && !walker.ride && !walker.inside ? (world.parked?.nearest(walker.east, walker.north, 3.6) ?? null) : null;
+    doorway = walker.travel === 'walk' && !walker.ride && !walker.inside && !offered ? world.doorway(...here()) : null;
+    mobile.tick();
     garage.value = walker.model?.id ?? '';
     if (target && Math.hypot(walker.east - routedFrom[0], walker.north - routedFrom[1]) > 14) reroute();
     if (waypoint && !run && Math.hypot(walker.east - waypoint[0], walker.north - waypoint[1]) < 15) {
@@ -484,11 +538,18 @@ export function play({ world, walker, place, features, details, phone, hint, go,
   return {
     /** What the main button could do here, besides boarding transit. */
     offer(): { text: string; act: () => void } | null {
+      if (walker.hailed) return { text: 'Skip the ride', act: () => walker.skip() };
       if (walker.model) return Math.abs(walker.speed) < 3 || walker.model.flight ? { text: walker.model.rider ? 'Get off' : 'Get out', act: getOut } : null;
-      return offered ? { text: `Drive this ${modelOf(offered.kind).name.toLowerCase()}`, act: takeParked } : null;
+      return walker.travel === 'walk' ? options() : null;
     },
     update(dt: number) {
       if (run?.update({ at: here(), way: walker.ride ? 'ride' : walker.travel, speed: walker.speed }, dt)) showStep();
+      const step = run?.step;
+      if (run && step?.do === 'go' && step.fire) {
+        const putting = run.stayed > 0;
+        // The fire is a few steps off, so you're facing it rather than standing in it.
+        blaze.show([step.at[0] + 4, step.at[1] + 3], 1 - run.stayed / (step.stay ?? Infinity), putting ? walker.head.add({ x: 0, y: -0.6, z: 0 } as THREE.Vector3) : null);
+      } else if (blaze.object.visible) blaze.show(null);
       world.yieldTo = walker.travel === 'drive' ? { east: walker.east, north: walker.north, reach: 5.5 } : null;
       if ((since += dt) < 1 / 24) return;
       since = 0;

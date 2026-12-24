@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- head -->
+    <title>Docs: OpenWorld</title>
+    <meta name="description" content="How to explore OpenWorld, make missions, build a place and add new things to the world." />
+    <meta property="og:title" content="Docs: OpenWorld" />
+    <meta property="og:description" content="How to explore OpenWorld, make missions, build a place and add new things to the world." />
+    <meta property="og:url" content="https://openworld.one/docs" />
+    <link rel="canonical" href="https://openworld.one/docs" />
+    <script type="module" src="/src/page.ts"></script>
+  </head>
+  <body data-mode="page">
+    <!-- header -->
+    <main>
+      <div class="page-head"><h1>Docs</h1></div>
+      <div class="manual">
+        <nav aria-label="On this page">
+          <h2>Explore</h2>
+          <a href="#controls">Controls</a><a href="#inside">Going inside</a><a href="#phone">Your phone</a><a href="#sky">Sky and sea</a><a href="#missions">Missions</a>
+          <h2>Build</h2>
+          <a href="#place">Import a place</a><a href="#files">Place files</a><a href="#coordinates">Coordinates</a><a href="#mission-format">Mission format</a>
+          <h2>Extend</h2>
+          <a href="#code">How the code fits</a><a href="#layers">Add a layer</a><a href="#vehicles">Add a vehicle</a><a href="#people">Add a person</a><a href="#jobs">Add a job</a><a href="#real">What’s real</a>
+        </nav>
+        <article class="prose">
+          <p class="lead">OpenWorld is a replica of Earth that people build together. This is how to get around in it, and how to add to it.</p>
+
+          <h2 id="controls">Controls</h2>
+          <table>
+            <thead><tr><th>Key</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td>W A S D or arrows</td><td>Move or steer</td></tr>
+              <tr><td>Drag</td><td>Look around</td></tr>
+              <tr><td>Shift</td><td>Go faster</td></tr>
+              <tr><td>E</td><td>Do what the yellow button says: get in, get out, go inside, talk</td></tr>
+              <tr><td>Space and C</td><td>Up and down, in aircraft</td></tr>
+              <tr><td>1 to 5</td><td>Walk, bike, drive, sail, fly</td></tr>
+              <tr><td>M, J and P</td><td>Map, missions, phone</td></tr>
+              <tr><td>Escape</td><td>Close what’s open</td></tr>
+            </tbody>
+          </table>
+          <p>On a phone, push the stick to move and drag anywhere else to look. Click or tap a building to see what it is.</p>
+          <p>Pick any skateboard, bike, motorcycle, car, boat or aircraft from “What you’re on”. You can also take a parked car: walk up to it and press E. It stays where you leave it.</p>
+
+          <h2 id="inside">Going inside</h2>
+          <p>Walk up to any building and press E. Stairs and a lift are in the middle of buildings big enough to have them. Step into the lift and choose a floor. Go back to the door you came in by to leave.</p>
+          <p>In a clothes shop you can change what you’re wearing.</p>
+
+          <h2 id="phone">Your phone</h2>
+          <p>Press P. Call people whose numbers you’ve swapped, order a taxi to anywhere on the map, take a photo, or change your hair and skin.</p>
+
+          <h2 id="sky">Sky and sea</h2>
+          <p>By default the time, sun, moon, stars and weather are the real ones. Open “Rides and weather” to choose your own: ten kinds of weather, four heights of wave, eight phases of the moon and any time of day. Turn on “Name the constellations” after dark.</p>
+
+          <h2 id="missions">Missions</h2>
+          <p>Press J for jobs such as taxi driver, firefighter, paramedic, city supervisor and harbour rescue. They’re made fresh from the real streets around you each time.</p>
+          <p>To make your own, choose “Make a mission”. Go to a spot and add it as a stop, or add a choice for the player to make. A stop can need a certain way of travelling, a time limit, or a few seconds’ wait. “Copy link” gives you a link that holds the whole mission. Whoever opens it can play.</p>
+
+          <h2 id="place">Import a place</h2>
+          <p>You need the code and Node 24 or later. To get the code, <a href="/contact">write to us</a>.</p>
+          <pre><code>npm install
+npm run import -- --id trafalgar-square \
+  --name "Trafalgar Square" --region "London, United Kingdom" \
+  --at 51.5080,-0.1281 --radius 400 \
+  --timezone Europe/London --by "Your name"
+npm run details -- --id trafalgar-square
+npm run dev</code></pre>
+          <p>The first command brings in streets, buildings, trees and hills. The second adds shops, benches, signals and public transport. Start with a radius of 300 to 500 metres. The most allowed is 2,500.</p>
+          <p>If something is wrong in real life, fix it on <a href="https://www.openstreetmap.org">OpenStreetMap</a> and import again. That improves every map. If it only looks wrong here, use <code>fixes.json</code>.</p>
+
+          <h2 id="files">Place files</h2>
+          <p>A place is a folder in <code>world/places</code>.</p>
+          <table>
+            <thead><tr><th>File</th><th>Contents</th></tr></thead>
+            <tbody>
+              <tr><td><code>place.json</code></td><td>Name, centre, radius, time zone, arrival spot, builders</td></tr>
+              <tr><td><code>features.json</code></td><td>Land, streets, buildings, parks, trees</td></tr>
+              <tr><td><code>terrain.json</code></td><td>Ground heights on a square grid</td></tr>
+              <tr><td><code>details.json</code></td><td>Shops, street furniture, transit routes. Optional</td></tr>
+              <tr><td><code>trees.json</code></td><td>Trees with a known species. Optional</td></tr>
+              <tr><td><code>extras.json</code></td><td>Things placed by hand, such as bridges. Optional</td></tr>
+              <tr><td><code>fixes.json</code></td><td>How particular buildings should look. Optional</td></tr>
+            </tbody>
+          </table>
+          <pre><code>{
+  "way/123456": { "color": "#cfcabb", "facade": "windows" },
+  "way/123457": { "height": 48, "spire": 12 },
+  "way/123458": null
+}</code></pre>
+          <p><code>facade</code> is <code>windows</code>, <code>glass</code> or <code>bands</code>. <code>spire</code> is how many metres at the top taper to a point. <code>null</code> leaves a building out.</p>
+
+          <h2 id="coordinates">Coordinates</h2>
+          <p>Positions are metres east and north of the place’s centre, written <code>[east, north]</code>. Heights are metres above sea level. In the 3D scene, x is east, y is up and z is <em>south</em>, so <code>z = -north</code>.</p>
+
+          <h2 id="mission-format">Mission format</h2>
+          <p>A mission is plain JSON, and every one is checked before it runs.</p>
+          <pre><code>{
+  "v": 1,
+  "place": "downtown-san-francisco",
+  "title": "Coffee run",
+  "by": "Your name",
+  "done": "Still hot. Well done.",
+  "steps": [
+    { "do": "go", "text": "Collect the coffee", "at": [120, -40], "who": true },
+    { "do": "go", "text": "Get it to the pier", "at": [340, 200],
+      "by": "bike", "within": 180 },
+    { "do": "choose", "text": "They ordered tea. Now what?", "options": [
+      { "label": "Go back", "reply": "They tell you not to worry." },
+      { "label": "Say it’s tea", "reply": "Nobody believes you." }
+    ] }
+  ]
+}</code></pre>
+          <table>
+            <thead><tr><th>On a stop</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td><code>at</code></td><td>Where, as <code>[east, north]</code></td></tr>
+              <tr><td><code>by</code></td><td><code>walk</code>, <code>bike</code>, <code>drive</code>, <code>sail</code>, <code>fly</code> or <code>ride</code></td></tr>
+              <tr><td><code>within</code></td><td>Seconds allowed, 5 to 7,200</td></tr>
+              <tr><td><code>stay</code></td><td>Seconds to wait there, 1 to 600</td></tr>
+              <tr><td><code>who</code></td><td>Someone is waiting there</td></tr>
+              <tr><td><code>fire</code></td><td>Something’s burning there, and staying puts it out</td></tr>
+            </tbody>
+          </table>
+          <p>Up to 40 steps, with two to four options in a choice.</p>
+
+          <h2 id="code">How the code fits</h2>
+          <p>TypeScript and three.js, with no framework. The city is built on a separate thread, so the page stays responsive.</p>
+          <table>
+            <thead><tr><th>Folder</th><th>Contents</th></tr></thead>
+            <tbody>
+              <tr><td><code>src/geo</code></td><td>The place format, geometry, tree species</td></tr>
+              <tr><td><code>src/sim</code></td><td>Sun, moon, stars, sea, weather, timetables, traffic</td></tr>
+              <tr><td><code>src/scene</code></td><td>The globe, the city, interiors and you</td></tr>
+              <tr><td><code>src/modules</code></td><td>Everything a city is made of, one file per kind</td></tr>
+              <tr><td><code>src/play</code></td><td>Missions, jobs and routes. Nothing is drawn here</td></tr>
+              <tr><td><code>src/ui</code></td><td>Map, phone, mission editor</td></tr>
+            </tbody>
+          </table>
+          <p>One rule keeps the world shared: anything that moves is worked out from the world’s clock alone. Two people looking at the same corner at the same moment see the same car, and no server is involved.</p>
+
+          <h2 id="layers">Add a layer</h2>
+          <p>A layer is one self-contained part of a place. It has an object to draw and, if it changes, an update.</p>
+          <pre><code>import type { Layer, Moment, Site } from './layer.ts';
+import { Scatter } from './scatter.ts';
+
+export class Kiosks implements Layer {
+  object = new THREE.Group();
+  private pool: Scatter;
+
+  constructor(at: Point[], site: Site) {
+    this.pool = new Scatter(
+      at.map(([east, north]) => ({ east, north, up: site.floor(east, north) })),
+      [{ geometry: kiosk(), material }],
+      { range: 200, max: 60 },
+    );
+    this.object.add(this.pool.object);
+  }
+  update(now: Moment) {
+    this.pool.update(now);
+  }
+}</code></pre>
+          <p><code>Scatter</code> draws only the copies near the visitor, so thousands cost no more than dozens. Add your layer in <code>src/scene/place.ts</code> with <code>this.add(…)</code>.</p>
+
+          <h2 id="vehicles">Add a vehicle</h2>
+          <p>Every vehicle is one entry in <code>src/modules/garage.ts</code>: a shape and how it handles. It then appears in the menu, and you can drive it straight away.</p>
+
+          <h2 id="people">Add a person</h2>
+          <p>Add a role to <code>src/modules/roles.ts</code> with their clothes, what they say and the job they offer. Then place them in <code>src/modules/folk.ts</code>. Names and phone numbers are made up. The numbers are from a range kept for fiction.</p>
+
+          <h2 id="jobs">Add a job</h2>
+          <p>A job in <code>src/play/jobs.ts</code> is a function that takes the town and returns a mission, or <code>null</code> when there’s nothing suitable nearby. Because it’s built from the place’s own data, it works in every city.</p>
+
+          <h2 id="real">What’s real</h2>
+          <table>
+            <thead><tr><th>Real</th><th>Simulated or guessed</th></tr></thead>
+            <tbody>
+              <tr><td>Where buildings stand, and their height where it’s recorded</td><td>Wall materials, windows, rooftop machinery</td></tr>
+              <tr><td>Shop names, and what they sell</td><td>Everything inside a building</td></tr>
+              <tr><td>San Francisco’s street trees and their species</td><td>Each tree’s exact shape</td></tr>
+              <tr><td>Transit routes and stops</td><td>Where each vehicle is right now</td></tr>
+              <tr><td>Sun, moon, stars and current weather</td><td>Waves, traffic, people and animals</td></tr>
+            </tbody>
+          </table>
+          <p>Only use sources that allow it. Don’t copy from Google Maps, Google Earth or Street View, whose terms forbid it.</p>
+        </article>
+      </div>
+    </main>
+    <!-- footer -->
+  </body>
+</html>

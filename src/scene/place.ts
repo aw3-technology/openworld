@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { contains } from '../geo/geometry.ts';
 import { slopeAt } from '../geo/terrain.ts';
-import type { Building, Details, Features, Place, StreetTrees, Terrain } from '../geo/types.ts';
+import type { Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
 import { Traffic } from '../modules/traffic.ts';
@@ -17,8 +17,10 @@ import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { merge, moverMaterial, paint } from './shapes.ts';
+import { Folk } from '../modules/folk.ts';
+import { Interior } from './interior.ts';
 import { Heavens } from './heavens.ts';
-import { Solids } from './solids.ts';
+import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { Meadow, Trees } from '../modules/flora.ts';
 import { bustle, carLanes, hash, poseAt, walkLanes, type Lane } from '../sim/movers.ts';
@@ -41,6 +43,7 @@ const MAX_WALKERS = 150;
 /** People nearer than this are drawn in full detail. */
 const CLOSE = 32;
 
+const middle = (r: [number, number][]): [number, number] => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 function unpack(shape: Shape): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   for (const [name, a] of Object.entries(shape)) g.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized));
@@ -71,6 +74,8 @@ export class PlaceScene {
   private cars: THREE.InstancedMesh[];
   transit: Transit | null = null;
   parked: Parked | null = null;
+  folk: Folk | null = null;
+  private shops: Shop[] = [];
   /** Traffic keeps out of this circle, so it never drives through you. */
   yieldTo: { east: number; north: number; reach: number } | null = null;
   private layers: Layer[] = [];
@@ -133,7 +138,9 @@ export class PlaceScene {
       const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
       const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): [number, number] => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
       this.parked = new Parked(city.parking, clear, site);
-      this.add(this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site));
+      this.shops = details.shops;
+      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
+      this.add(this.folk, this.transit, this.parked, new Props(details.props, site), new Signs(details.shops, site));
     }
     this.rain = this.addRain();
 
@@ -198,6 +205,54 @@ export class PlaceScene {
   }
   canStand(east: number, north: number): boolean {
     return this.solids.canStand(east, north);
+  }
+
+  /** The building you could walk into from here, and the shop you'd be walking into. */
+  doorway(east: number, north: number): { solid: Solid; shop: Shop | null } | null {
+    const up = this.ground(east, north) + 1.2;
+    for (let r = 0.6; r < 3; r += 0.6) {
+      for (let k = 0; k < 16; k++) {
+        const [e, n] = [east + Math.cos((k / 16) * 6.283) * r, north + Math.sin((k / 16) * 6.283) * r];
+        const building = this.solids.solidAt(e, n, up);
+        const solid = building && this.solids.list.find((s) => s.building === building);
+        if (!solid || solid.top - solid.bottom < 2.8) continue;
+        const shop = this.shops.map((s) => ({ s, d: Math.hypot(s.at[0] - east, s.at[1] - north) })).filter((x) => x.d < Math.max(3.4, x.s.width / 2 + 1.5)).sort((a, b) => a.d - b.d)[0]?.s ?? null;
+        return { solid, shop };
+      }
+    }
+    return null;
+  }
+  private hidden: { mesh: THREE.Mesh; from: number; was: Float32Array }[] = [];
+  /** Takes the outside of a building away and puts its inside there. */
+  enter({ solid, shop }: { solid: Solid; shop: Shop | null }, from: [number, number]): Interior {
+    const ring = solid.building.rings[0];
+    const parts = this.solids.list.filter((s) => s === solid || (s.box[0] < solid.box[2] && s.box[2] > solid.box[0] && s.box[1] < solid.box[3] && s.box[3] > solid.box[1] && ((!!s.building.name && s.building.name === solid.building.name) || contains(ring, ...middle(s.building.rings[0])) || contains(s.building.rings[0], ...middle(ring)))) || (!!s.building.name && s.building.name === solid.building.name && Math.hypot(s.box[0] - solid.box[0], s.box[1] - solid.box[1]) < 90));
+    const inside = new Interior(solid, parts, from, this.floor(...from), shop);
+    const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
+    for (const mesh of this.buildingMeshes) {
+      let start = 0;
+      for (const o of mesh.userData.owners as { end: number; index: number }[]) {
+        if (gone.has(o.index)) {
+          const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const list = (p.array as Float32Array).subarray(start * 9, o.end * 9);
+          this.hidden.push({ mesh, from: start * 9, was: list.slice() as Float32Array });
+          list.fill(0);
+          p.needsUpdate = true;
+        }
+        start = o.end;
+      }
+    }
+    this.scene.add(inside.object);
+    return inside;
+  }
+  leave(inside: Interior) {
+    inside.dispose();
+    for (const { mesh, from, was } of this.hidden) {
+      const p = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      (p.array as Float32Array).set(was, from);
+      p.needsUpdate = true;
+    }
+    this.hidden = [];
   }
 
   /** Height of the water above sea level, waves and all. */
@@ -604,7 +659,7 @@ export class PlaceScene {
     this.sun.target.position.copy(focus);
     this.sky.color.copy(this.dome.top.value).lerp(new THREE.Color('#fff8ee'), 0.68);
     this.sky.groundColor.set('#8d8a80').multiplyScalar(0.35 + day * 0.65);
-    this.sky.intensity = 0.46 + day * 0.08 + this.dome.flash.value * 1.6;
+    this.sky.intensity = 0.56 + day * 0.12 + this.dome.flash.value * 1.6;
     this.scene.environmentIntensity = 0.72 + day * (0.16 - cloud * 0.1);
     const wet = (weather?.rain ?? 0) > 0 ? 1 : 0;
     this.wet.value += (wet - this.wet.value) * 0.02;

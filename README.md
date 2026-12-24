@@ -17,32 +17,38 @@ npm run dev
 | --- | --- |
 | `npm run dev` | Checks the world, then serves the site locally |
 | `npm run import -- …` | Builds a place from OpenStreetMap |
+| `npm run details -- --id …` | Adds street furniture, shops and transit to a place |
+| `npm run trees -- --id …` | San Francisco only: adds every city street tree with its species |
 | `npm run world` | Checks every place and prepares it for the site |
 | `npm test` | Runs the tests |
 | `npm run build` | Checks everything and builds for production |
 
-To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md). Full documentation is at [openworld.one/docs](https://openworld.one/docs).
 
 ## How it works
 
 - **Places.** Each built part of Earth is a folder in `world/places`: a circle up to 2.5 kilometres in radius, stored as plain JSON. Everything outside a place is blank.
 - **Real ground.** Hills come from open elevation data, sampled when a place is imported. Roads, paths and buildings are laid over them.
 - **Guessed surfaces.** Open maps rarely say what a wall is made of, so facades, windows, bay windows and rooftop machinery are generated.
-- **Real time.** The sun is computed from the clock and the place's coordinates. Weather comes from Open-Meteo.
+- **Guessed interiors.** Every building can be entered. Its footprint, height and ground-floor shop are real. The rooms, stairs and lift are generated.
+- **Real time.** The sun is computed from the clock and the place's coordinates, and so are the moon and stars. Weather comes from Open-Meteo.
 - **Shared without a server.** Traffic and people are a pure function of world time, so everyone sees the same car on the same corner at the same moment. They are simulated, not live data.
 
 | Path | Contents |
 | --- | --- |
 | `src/geo` | Place format, geometry and the checks every place must pass |
 | `src/sim` | Sun, weather, traffic and people |
-| `src/scene` | The globe, clouds, places and you |
+| `src/scene` | The globe, clouds, places, interiors and you |
+| `src/modules` | Things a city is made of: vehicles, people, animals, trees, shops, transit |
+| `src/play` | Missions, jobs and routes. No drawing in here |
+| `src/ui` | The map, phone and mission editor |
 | `scripts` | The importer and the world builder |
 | `world/places` | The world |
 
 ## Not built yet
 
 - Seeing other visitors
-- Building interiors, and most bridges. The Bay Bridge is placed by hand in `extras.json`: its towers and route are real, its road heights are estimates.
+- Most bridges. The Bay Bridge is placed by hand in `extras.json`: its towers and route are real, its road heights are estimates.
 - Moving between neighbouring places without returning to the globe
 
 ## Where it's going
@@ -58,5 +64,7 @@ To add somewhere to the world, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - World data in `world/`: [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors
 - Coastlines: Natural Earth, public domain
 - Elevation: [Mapterhorn](https://mapterhorn.com/attribution), see `world/LICENSE.md`
+- San Francisco street trees: [Street Tree Inventory](https://data.sf.gov/d/tkzw-k3nq), San Francisco Public Works, PDDL
+- Surfaces and some props: [Poly Haven](https://polyhaven.com), CC0
 - Weather: [Open-Meteo](https://open-meteo.com/), CC BY 4.0. Its free service is for non-commercial use.
 - The OpenWorld name and logo are not covered by these licences

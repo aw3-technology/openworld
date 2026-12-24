@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { buildModel, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import type { Ride } from '../modules/transit.ts';
-import type { RouteKind } from '../geo/types.ts';
+import type { Look } from '../ui/phone.ts';
+import type { Point, RouteKind } from '../geo/types.ts';
+import type { Interior } from './interior.ts';
 import type { PlaceScene } from './place.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { moverMaterial } from './shapes.ts';
@@ -46,12 +48,20 @@ export class Walker {
   lift = 0;
   private climbing = 0;
   private sit = { value: 0 };
+  private coat = { value: new THREE.Vector4(1, 0.45, 0, 0.62) };
+  private cloth = { value: 0.5 };
+  private person: THREE.Mesh;
+  private shape = '';
+  /** A taxi is taking you along this line. */
+  private trip: { line: Point[]; at: number; long: number; done: () => void } | null = null;
   private roll = 0;
   /** Metres per second, when driving. */
   speed = 0;
   /** What you're riding, if anything. */
   ride: Ride | null = null;
   onArrive: () => void = () => {};
+  /** The building you're inside, if any. */
+  inside: Interior | null = null;
   private seat = new THREE.Vector3();
   private since = 10;
 
@@ -59,9 +69,9 @@ export class Walker {
     this.world = world;
     [this.east, this.north] = world.place.spawn;
     this.look = this.facing = (world.place.heading * Math.PI) / 180;
-    const person = new THREE.Mesh(figureGeometry(FIGURES[0], 0.015), moverMaterial({ value: 0 }, '#ffb300', this.stride, this.sit));
-    person.castShadow = true;
-    this.body.add(person);
+    this.person = new THREE.Mesh(figureGeometry(FIGURES[0], 0.03), moverMaterial({ value: 0 }, this.coat, this.stride, this.sit, this.cloth));
+    this.person.castShadow = true;
+    this.body.add(this.person);
     this.body.rotation.order = 'YXZ';
     world.scene.add(this.body);
 
@@ -106,6 +116,8 @@ export class Walker {
   }
 
   setTravel(travel: Travel) {
+    if (travel !== 'drive') this.trip = null;
+    if (travel !== 'walk') this.goOut();
     if (travel === this.travel) return;
     this.speed = 0;
     // Lift off clear of the ground, and land somewhere you can stand.
@@ -116,6 +128,66 @@ export class Walker {
     this.show(travel === 'walk' || travel === 'fly' ? null : modelOf(this.last[travel]));
     if (travel === 'sail' || ((from === 'fly' || from === 'sail') && travel !== 'fly')) this.land();
     if (this.model) this.facing = this.look;
+  }
+
+  /** Changes your clothes, hair and skin. */
+  wear(l: Look) {
+    const c = new THREE.Color(l.coat);
+    this.coat.value.set(c.r, c.g, c.b, l.skin);
+    this.cloth.value = l.trousers;
+    const key = [l.hair, l.hairColor, l.top, l.legs, l.glasses].join();
+    if (key === this.shape) return;
+    this.shape = key;
+    this.person.geometry.dispose();
+    this.person.geometry = figureGeometry({ hair: l.hair, hairColor: l.hairColor, top: l.top, broad: 1, glasses: l.glasses, ...(l.legs !== 'trousers' && { legs: l.legs }) }, 0.015);
+  }
+
+  /** Sits back while a taxi drives along a route. */
+  hail(line: Point[], done: () => void) {
+    this.goOut();
+    this.take('taxi');
+    let long = 0;
+    for (let i = 1; i < line.length; i++) long += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    this.trip = { line, at: 0, long, done };
+    this.since = 10;
+  }
+  get hailed() {
+    return this.trip !== null;
+  }
+  /** Jumps to the end of the ride. */
+  skip() {
+    if (this.trip) this.trip.at = this.trip.long;
+  }
+  private along(line: Point[], at: number): Point {
+    for (let i = 1; i < line.length; i++) {
+      const step = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      if (at <= step || i === line.length - 1) {
+        const t = Math.min(1, at / (step || 1));
+        return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
+      }
+      at -= step;
+    }
+    return line[0];
+  }
+  private passenger(dt: number) {
+    const t = this.trip!;
+    // Slow for corners and at both ends.
+    const [a, b, c] = [0, 7, 16].map((d) => this.along(t.line, Math.min(t.long, t.at + d)));
+    const bend = Math.abs(Math.sin(Math.atan2(c[0] - b[0], c[1] - b[1]) - Math.atan2(b[0] - a[0], b[1] - a[1])));
+    const want = Math.min(15 - bend * 9, 3 + (t.long - t.at) * 0.5, 40);
+    this.speed += THREE.MathUtils.clamp(want - this.speed, -9 * dt, 4.5 * dt);
+    t.at += this.speed * dt;
+    const p = this.along(t.line, t.at);
+    const ahead = this.along(t.line, Math.min(t.long, t.at + 5));
+    const way = Math.hypot(ahead[0] - p[0], ahead[1] - p[1]) > 0.5 ? Math.atan2(ahead[0] - p[0], ahead[1] - p[1]) : this.facing;
+    this.facing += Math.atan2(Math.sin(way - this.facing), Math.cos(way - this.facing)) * Math.min(1, dt * 5);
+    // Keep to the right-hand side.
+    [this.east, this.north] = [p[0] + Math.cos(this.facing) * 1.6, p[1] - Math.sin(this.facing) * 1.6];
+    this.since += dt;
+    if (this.since > 1.2) this.look += Math.atan2(Math.sin(this.facing - this.look), Math.cos(this.facing - this.look)) * Math.min(1, dt * 2.4);
+    if (t.at < t.long) return;
+    this.trip = null;
+    t.done();
   }
 
   /** Gets on or into something from the garage. */
@@ -160,6 +232,25 @@ export class Walker {
     const c = color ?? new THREE.Color(model.color);
     v.paint.value.set(c.r, c.g, c.b, 0);
     v.mesh.visible = true;
+  }
+
+  /** Goes in through the door nearest to you. */
+  goIn(way: NonNullable<ReturnType<PlaceScene['doorway']>>) {
+    this.setTravel('walk');
+    this.inside = this.world.enter(way, [this.east, this.north]);
+    const { door, inward } = this.inside;
+    [this.east, this.north, this.up] = [door[0] + inward[0] * 1.3, door[1] + inward[1] * 1.3, 0];
+    this.look = this.facing = Math.atan2(inward[0], inward[1]);
+    this.inside.update(this.east, this.north, 0);
+  }
+  goOut() {
+    if (!this.inside) return;
+    const { door, inward } = this.inside;
+    this.world.leave(this.inside);
+    this.inside = null;
+    [this.east, this.north] = [door[0] - inward[0] * 1.2, door[1] - inward[1] * 1.2];
+    this.look = this.facing = Math.atan2(-inward[0], -inward[1]);
+    this.land();
   }
 
   board(ride: Ride) {
@@ -248,6 +339,8 @@ export class Walker {
 
   /** Puts you somewhere else, on the nearest spot you can stand. */
   goTo(east: number, north: number, look = this.look) {
+    this.goOut();
+    this.trip = null;
     [this.east, this.north] = [east, north];
     this.look = this.facing = look;
     this.speed = 0;
@@ -318,11 +411,13 @@ export class Walker {
   /** Eases up and down kerbs instead of jumping. */
   private step = 0.1;
   private get floor() {
+    if (this.inside) return this.inside.height;
     if (this.travel === 'sail' || (this.model?.flight && this.world.afloat(this.east, this.north))) return this.world.waterAt(this.east, this.north);
     return this.world.ground(this.east, this.north);
   }
 
   private free(e: number, n: number, up: number): boolean {
+    if (this.inside) return this.inside.canGo([this.east, this.north], [e, n]);
     if (this.travel !== 'fly') return this.world.clear(e, n);
     return Math.hypot(e, n) < this.world.place.radius - 1 && !this.world.solidAt(e, n, this.floor + up + 0.3) && !this.world.solidAt(e, n, this.floor + up + 1.6);
   }
@@ -336,7 +431,8 @@ export class Walker {
     let x = this.stick.x;
     let y = this.stick.y;
     for (const k of this.held) if (KEYS[k]) [x, y] = [x + KEYS[k][0], y + KEYS[k][1]];
-    if (this.model) this[this.model.flight ? 'piloting' : 'driving'](this.model, this.active ? THREE.MathUtils.clamp(x, -1, 1) : 0, this.active ? THREE.MathUtils.clamp(y, -1, 1) : 0, dt);
+    if (this.trip) this.passenger(dt);
+    else if (this.model) this[this.model.flight ? 'piloting' : 'driving'](this.model, this.active ? THREE.MathUtils.clamp(x, -1, 1) : 0, this.active ? THREE.MathUtils.clamp(y, -1, 1) : 0, dt);
     const amount = !this.model && this.active ? Math.min(1, Math.hypot(x, y)) : 0;
     if (amount > 0.05) {
       const fast = this.held.has('ShiftLeft') || this.held.has('ShiftRight');
@@ -363,7 +459,9 @@ export class Walker {
       const turn = Math.atan2(Math.sin(way - this.facing), Math.cos(way - this.facing));
       this.facing += turn * Math.min(1, dt * 12);
     }
-    this.step += (this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.1) - this.step) * Math.min(1, dt * 14);
+    this.inside?.update(this.east, this.north, dt);
+    if (this.inside) this.step = 0.01;
+    else this.step += (this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.1) - this.step) * Math.min(1, dt * 14);
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
     const rider = this.body.children[0];
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
@@ -400,7 +498,7 @@ export class Walker {
 
   get head() {
     if (this.ride) return this.seat.clone().add(new THREE.Vector3(0, this.ride.line.route.kind === 'ferry' ? 7 : 2.4, 0));
-    return new THREE.Vector3(this.east, this.floor + this.up + (this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
+    return new THREE.Vector3(this.east, this.floor + this.up + (this.inside ? 1.6 : this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
   }
 
   /** Where the camera belongs behind you, pulled in when a wall is in the way. */
@@ -411,15 +509,16 @@ export class Walker {
       Math.sin(this.pitch),
       Math.cos(this.look) * Math.cos(this.pitch),
     );
-    let reach = 1.2;
-    const most = this.ride ? FOLLOW[this.ride.line.route.kind] : this.model ? (this.model.size[0] < 0.35 ? 2.4 : 4.4) + this.model.size[0] * 1.5 : this.travel === 'fly' ? 11 : 4.6;
-    for (let d = 1.2; d <= most; d += 0.2) {
+    let reach = this.inside ? 0.5 : 1.2;
+    const most = this.ride ? FOLLOW[this.ride.line.route.kind] : this.model ? (this.model.size[0] < 0.35 ? 2.4 : 4.4) + this.model.size[0] * 1.5 : this.travel === 'fly' ? 11 : this.inside ? 3.4 : 4.6;
+    for (let d = reach; d <= most; d += 0.2) {
       const p = head.clone().addScaledVector(back, d);
-      if (this.world.solidAt(p.x, -p.z, p.y)) break;
+      if (this.inside ? this.inside.blocked(p.x, -p.z, p.y) : this.world.solidAt(p.x, -p.z, p.y)) break;
       reach = d;
     }
     const p = head.clone().addScaledVector(back, reach);
-    p.y = Math.max(p.y, this.world.ground(p.x, -p.z) + 0.5, this.travel === 'sail' ? this.world.waterAt(p.x, -p.z) + 0.6 : -Infinity);
+    if (this.inside) p.y = Math.max(p.y, this.inside.height + 0.4);
+    else p.y = Math.max(p.y, this.world.ground(p.x, -p.z) + 0.5, this.travel === 'sail' ? this.world.waterAt(p.x, -p.z) + 0.6 : -Infinity);
     return p;
   }
 

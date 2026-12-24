@@ -114,7 +114,7 @@ for (const b of features.buildings) {
   });
 }
 /** Hangs a shop's sign on the wall it most likely faces the street from. */
-function sign(p: Point, name: string, kind: string) {
+function sign(p: Point, name: string, kind: string, sells?: string) {
   let best: { score: number; at: Point; out: Point; room: number } | null = null;
   const [x, y] = p.map((v) => Math.floor(v / 20));
   for (let i = x - 1; i <= x + 1; i++) {
@@ -133,7 +133,7 @@ function sign(p: Point, name: string, kind: string) {
     }
   }
   if (best && best.score < 22 && !shops.some((o) => Math.hypot(o.at[0] - best.at[0], o.at[1] - best.at[1]) < 3)) {
-    shops.push({ name: name.slice(0, 40), kind, at: round(best.at), turn: bearing(...best.out), width: Math.round(best.room * 10) / 10 });
+    shops.push({ name: name.slice(0, 40), kind, at: round(best.at), turn: bearing(...best.out), width: Math.round(best.room * 10) / 10, ...(sells && { sells }) });
   }
 }
 
@@ -177,7 +177,7 @@ for (const e of elements) {
     else if (t.highway === 'traffic_signals') {
       const s = nearStreet(p);
       if (s && s.d < 6) (props.signal ??= []).push([...round(p), bearing(...s.way)]);
-    } else if (t.name && (t.shop || /^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|cinema|theatre|ice_cream)$/.test(t.amenity ?? ''))) sign(p, t.name, t.shop ? 'shop' : t.amenity);
+    } else if (t.name && (t.shop || /^(restaurant|cafe|bar|pub|fast_food|bank|pharmacy|cinema|theatre|ice_cream)$/.test(t.amenity ?? ''))) sign(p, t.name, t.shop ? 'shop' : t.amenity, (t.shop && t.shop !== 'yes' ? t.shop : t.cuisine)?.split(/[;,]/)[0].trim().slice(0, 24));
   } else if (e.type === 'relation' && t.route) {
     const name = t.name ?? '';
     if (names.has(name) || /owl|express|BART/i.test(name)) continue;

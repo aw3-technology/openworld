@@ -117,9 +117,18 @@ export function skin(blobs: Blob[], cell: number, melt: number, flat = 1, swing 
   return g;
 }
 
+export type Hair = 'short' | 'long' | 'bun' | 'curly' | 'bald' | 'cap' | 'beanie' | 'scarf' | 'hardhat' | 'helmet' | 'peaked' | 'toque';
+export type Top = 'jacket' | 'coat' | 'tee' | 'dress' | 'hoodie' | 'suit' | 'tank';
 export interface Figure {
-  hair: 'short' | 'long' | 'bun' | 'cap' | 'curly';
-  top: 'jacket' | 'coat' | 'tee' | 'dress';
+  hair: Hair;
+  top: Top;
+  /** Long trousers unless it says otherwise. */
+  legs?: 'shorts' | 'skirt';
+  /** Worn over the top: a hi-vis vest, an apron, a firefighter's stripes or an officer's badge. */
+  over?: 'vest' | 'apron' | 'stripes' | 'badge';
+  /** Grey at the temples, glasses, or something to lean on. */
+  glasses?: boolean;
+  cane?: boolean;
   hairColor: string;
   broad: number;
   bag?: boolean;
@@ -130,11 +139,40 @@ export const FIGURES: Figure[] = [
   { hair: 'curly', top: 'tee', hairColor: '#15110f', broad: 1.02, bag: true },
   { hair: 'bun', top: 'dress', hairColor: '#6b4a2c', broad: 0.9 },
   { hair: 'cap', top: 'jacket', hairColor: '#2c3a52', broad: 1.08, bag: true },
+  { hair: 'short', top: 'suit', hairColor: '#4a4a4c', broad: 1.04, glasses: true },
+  { hair: 'beanie', top: 'hoodie', hairColor: '#7a2f2c', broad: 1.0 },
+  { hair: 'scarf', top: 'coat', hairColor: '#3f6d78', broad: 0.92 },
+  { hair: 'short', top: 'jacket', hairColor: '#c9c7c2', broad: 1, glasses: true, cane: true },
+  { hair: 'long', top: 'tank', legs: 'shorts', hairColor: '#a8763e', broad: 0.9 },
 ];
+
+const ball2 = (x: number, y: number, z: number): Blob => blob([x, y, z], [x + 0.001, y, z], 0.0042, 0.0042, PLAIN, '#17181b', 0.8);
+
+/** The same person sitting down, for benches, tables and desks. Feet stay near the ground. */
+export function seated(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = g.clone();
+  const [p, n, part] = [out.getAttribute('position'), out.getAttribute('normal'), out.getAttribute('part')];
+  const turn = (i: number, a: number, hinge: number) => {
+    const [x, y, nx, ny] = [p.getX(i), p.getY(i) - hinge, n.getX(i), n.getY(i)];
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    p.setXY(i, x * c - y * s, hinge + x * s + y * c);
+    n.setXY(i, nx * c - ny * s, nx * s + ny * c);
+  };
+  for (let i = 0; i < p.count; i++) {
+    const swing = part.getY(i);
+    if (Math.abs(swing) > 0.9) {
+      if (p.getY(i) < 0.5) turn(i, -1.45, 0.5);
+      turn(i, 1.45, 0.9);
+    } else if (swing) turn(i, 0.55, 1.4);
+    part.setY(i, 0);
+    p.setY(i, p.getY(i) - 0.38);
+  }
+  return out;
+}
 
 export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
   const w = f.broad;
-  const bare = f.top === 'tee' || f.top === 'dress';
+  const bare = f.top === 'tee' || f.top === 'dress' || f.top === 'tank';
   const hair = (a: V, b: V, ra: number, rb = ra) => blob(a, b, ra, rb, PLAIN, f.hairColor, 0.25);
   const head: Blob[] = [
     blob([0.0, 1.47, 0], [0.018, 1.56, 0], 0.05, 0.05, SKIN),
@@ -147,7 +185,24 @@ export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
     ]),
     blob([0.103, 1.583, -0.018], [0.103, 1.583, 0.018], 0.0085, 0.0085, PLAIN, '#8f4a40'),
   ];
-  if (f.hair === 'cap') head.push(hair([-0.005, 1.705, 0], [-0.005, 1.7, 0], 0.088), hair([0.09, 1.7, -0.03], [0.09, 1.7, 0.03], 0.02), hair([0.13, 1.695, -0.02], [0.13, 1.695, 0.02], 0.014));
+  const ball = (x: number, y: number, r: number, color = f.hairColor, shine = 0.25) => blob([x, y, -0.004], [x, y, 0.004], r, r, PLAIN, color, shine);
+  if (f.glasses) for (const s of [-1, 1]) for (let i = 0; i < 6; i++) head.push(ball2(0.108, 1.652 + Math.sin(i) * 0.018, s * 0.036 + Math.cos(i) * 0.02));
+  if (f.hair === 'bald') head.push();
+  else if (f.hair === 'hardhat' || f.hair === 'helmet') {
+    head.push(ball(-0.005, 1.7, 0.112, f.hairColor, 0.6));
+    for (let i = 0; i < 12; i++) {
+      const [c, z] = [Math.cos(i * 0.5236), Math.sin(i * 0.5236)];
+      const out = f.hair === 'helmet' ? (c < 0 ? 0.165 : 0.135) : c > 0.3 ? 0.14 : 0.118;
+      const [c2, z2] = [Math.cos((i + 1) * 0.5236), Math.sin((i + 1) * 0.5236)];
+      head.push(blob([c * out, 1.695, z * out * 0.92], [c2 * out, 1.695, z2 * out * 0.92], 0.012, 0.012, PLAIN, f.hairColor, 0.6));
+    }
+    if (f.hair === 'helmet') head.push(blob([0.11, 1.74, 0], [0.09, 1.8, 0], 0.022, 0.014, PLAIN, '#d9b04a', 0.7), blob([0.09, 1.8, 0], [-0.1, 1.79, 0], 0.012, 0.012, PLAIN, f.hairColor, 0.5));
+  } else if (f.hair === 'peaked') {
+    head.push(ball(-0.005, 1.7, 0.098), blob([-0.02, 1.765, -0.05], [-0.02, 1.765, 0.05], 0.07, 0.07, PLAIN, f.hairColor, 0.2), blob([0.1, 1.715, -0.045], [0.1, 1.715, 0.045], 0.018, 0.018, PLAIN, '#0c0e12', 0.9), ball(0.095, 1.755, 0.016, '#d9b04a', 0.9));
+  } else if (f.hair === 'toque') head.push(blob([-0.01, 1.71, 0], [-0.015, 1.84, 0], 0.095, 0.092, PLAIN, '#f7f6f2'), blob([-0.02, 1.87, -0.045], [-0.02, 1.87, 0.045], 0.085, 0.085, PLAIN, '#f7f6f2'));
+  else if (f.hair === 'beanie') head.push(ball(-0.012, 1.7, 0.102, f.hairColor, 0), ball(-0.02, 1.74, 0.085, f.hairColor, 0), ball(-0.05, 1.67, 0.08, f.hairColor, 0));
+  else if (f.hair === 'scarf') head.push(ball(-0.02, 1.695, 0.103, f.hairColor, 0), blob([-0.05, 1.64, 0], [-0.045, 1.5, 0], 0.085, 0.09, PLAIN, f.hairColor), ...[-1, 1].map((s) => blob([0.005, 1.66, s * 0.085], [0.03, 1.53, s * 0.05], 0.03, 0.045, PLAIN, f.hairColor)), blob([0.05, 1.5, -0.03], [0.05, 1.5, 0.03], 0.05, 0.05, PLAIN, f.hairColor));
+  else if (f.hair === 'cap') head.push(hair([-0.005, 1.705, 0], [-0.005, 1.7, 0], 0.088), hair([0.09, 1.7, -0.03], [0.09, 1.7, 0.03], 0.02), hair([0.13, 1.695, -0.02], [0.13, 1.695, 0.02], 0.014));
   else {
     head.push(hair([-0.022, 1.69, 0], [-0.012, 1.7, 0], 0.094), hair([-0.045, 1.635, 0], [-0.04, 1.6, 0], 0.074, 0.06), hair([0.045, 1.728, -0.03], [0.045, 1.728, 0.03], 0.034));
     if (f.hair === 'long') for (const s of [-1, 1]) head.push(hair([-0.035, 1.66, s * 0.068], [-0.05, 1.45, s * 0.066], 0.042, 0.03), hair([-0.075, 1.6, 0], [-0.082, 1.42, 0], 0.055, 0.045));
@@ -155,8 +210,9 @@ export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
     if (f.hair === 'curly') for (let i = 0; i < 11; i++) head.push(hair([-0.02 + Math.cos(i * 2.4) * 0.062, 1.715 + Math.sin(i * 1.7) * 0.03, Math.sin(i * 2.4) * 0.072], [-0.02 + Math.cos(i * 2.4) * 0.062, 1.715 + Math.sin(i * 1.7) * 0.03, Math.sin(i * 2.4) * 0.072], 0.042));
   }
 
+  const over = f.over === 'vest' ? '#f26a12' : '#ffffff';
   const long = f.top === 'coat' ? 0.76 : f.top === 'dress' ? 0.72 : 0.9;
-  const puff = f.top === 'jacket' || f.top === 'coat' ? 0.012 : 0;
+  const puff = f.top === 'jacket' || f.top === 'coat' || f.top === 'hoodie' ? 0.012 : f.top === 'suit' ? 0.006 : 0;
   const torso: Blob[] = [
     blob([0, 1.4, -0.12 * w], [0, 1.4, 0.12 * w], 0.075 + puff, 0.075 + puff, COAT),
     blob([0, 1.27, -0.075 * w], [0, 1.27, 0.075 * w], 0.115 + puff, 0.115 + puff, COAT),
@@ -167,13 +223,25 @@ export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
   if (long < 0.8) torso.push(blob([0, 0.8, -0.07], [0, 0.8, 0.07], 0.122, 0.122, COAT));
   else torso.push(blob([0, 0.86, -0.06], [0, 0.86, 0.06], 0.1, 0.1, LEGS));
   if (f.top === 'jacket') torso.push(blob([-0.03, 1.475, -0.04], [-0.03, 1.475, 0.04], 0.052, 0.052, COAT), blob([0.166, 1.38, 0], [0.172, 1.0, 0], 0.006, 0.006, PLAIN, '#d9d7d0', 0.5));
+  if (f.top === 'hoodie') torso.push(blob([-0.1, 1.46, -0.05], [-0.1, 1.46, 0.05], 0.062, 0.062, COAT), blob([0.15, 1.05, -0.06], [0.15, 1.05, 0.06], 0.045, 0.045, COAT));
+  if (f.top === 'suit') torso.push(blob([0.165, 1.42, 0], [0.18, 1.24, 0], 0.02, 0.042, PLAIN, '#f4f3ef'), blob([0.19, 1.4, 0], [0.205, 1.18, 0], 0.013, 0.017, PLAIN, '#7c2430', 0.3), ...[-1, 1].map((s) => blob([0.13, 1.45, s * 0.045], [0.19, 1.2, s * 0.028], 0.018, 0.012, COAT)));
+  if (f.over === 'vest') {
+    // Bright orange, with reflective bands.
+    for (const [y, r] of [[1.36, 0.098], [1.26, 0.13], [1.14, 0.125], [1.02, 0.132]]) torso.push(blob([0, y, -0.095 * w], [0, y, 0.095 * w], r, r, PLAIN, over));
+    for (const y of [1.2, 1.04]) torso.push(blob([0, y, -0.097 * w], [0, y, 0.097 * w], y > 1.1 ? 0.1325 : 0.1365, y > 1.1 ? 0.1325 : 0.1365, PLAIN, '#eef2c8', 0.9));
+  }
+  if (f.over === 'stripes') for (const y of [1.18, 0.93]) torso.push(blob([0, y, -0.08 * w], [0, y, 0.08 * w], y > 1 ? 0.133 : 0.137, y > 1 ? 0.133 : 0.137, PLAIN, '#e4e84a', 0.9));
+  if (f.over === 'badge') torso.push(blob([0.185, 1.33, 0.07], [0.186, 1.325, 0.07], 0.014, 0.014, PLAIN, '#d9b04a', 1), blob([0, 0.955, -0.075], [0, 0.955, 0.075], 0.124, 0.124, PLAIN, '#101216', 0.4), blob([0, 0.94, 0.19], [0, 0.88, 0.2], 0.03, 0.03, PLAIN, '#15171b', 0.3), blob([-0.02, 1.43, -0.13], [0.03, 1.43, -0.13], 0.02, 0.018, PLAIN, '#15171b', 0.4));
+  if (f.over === 'apron') torso.push(blob([0.13, 1.28, -0.05], [0.13, 1.28, 0.05], 0.045, 0.045, PLAIN, '#f3f1ea'), blob([0.11, 1.1, -0.075], [0.11, 1.1, 0.075], 0.055, 0.055, PLAIN, '#f3f1ea'), blob([0.1, 0.9, -0.08], [0.1, 0.9, 0.08], 0.06, 0.06, PLAIN, '#f3f1ea'), blob([0.095, 0.74, -0.08], [0.095, 0.74, 0.08], 0.05, 0.05, PLAIN, '#f3f1ea'));
+  if (f.legs === 'skirt') torso.push(blob([0, 0.86, -0.08], [0, 0.86, 0.08], 0.12, 0.12, LEGS), blob([0, 0.66, -0.09], [0, 0.66, 0.09], 0.15, 0.15, LEGS));
   if (f.bag) torso.push(...[-1, 1].map((s) => blob([-0.23, 1.35, s * 0.05], [-0.25, 1.08, s * 0.065], 0.09, 0.1, PLAIN, '#33383d')), blob([-0.33, 1.16, -0.03], [-0.33, 1.08, 0.03], 0.055, 0.055, PLAIN, '#2a2e32'));
 
   const limbs = [-1, 1].flatMap((s) => {
     const hip = s * 0.085;
     const shoulder = s * 0.185 * w;
-    const kind = f.top === 'dress' ? SKIN : LEGS;
-    const thick = f.top === 'dress' ? 0.86 : 1;
+    const bareLegs = f.top === 'dress' || !!f.legs;
+    const kind = bareLegs ? SKIN : LEGS;
+    const thick = bareLegs ? 0.86 : 1;
     const leg: Blob[] = [
       blob([0, 0.9, hip * 0.9], [0.012, 0.5, hip], 0.088 * thick, 0.06 * thick, kind),
       blob([0.012, 0.5, hip], [-0.012, 0.3, hip], 0.06 * thick, 0.056 * thick, kind),
@@ -182,11 +250,15 @@ export function figureGeometry(f: Figure, cell: number): THREE.BufferGeometry {
       blob([-0.045, 0.018, hip], [0.13, 0.016, hip * 1.1], 0.03, 0.026, PLAIN, '#cfccc4', 0.1),
     ];
     const arm: Blob[] = [
-      blob([0, 1.4, shoulder], [-0.02, 1.13, s * 0.225 * w], 0.058 + puff, 0.045 + puff, COAT),
+      blob([0, 1.4, shoulder], [-0.02, 1.13, s * 0.225 * w], 0.058 + puff, 0.045 + puff, f.top === 'tank' ? SKIN : COAT),
       blob([-0.02, 1.13, s * 0.225 * w], [0.06, 0.93, s * 0.222 * w], 0.041 + puff, 0.034 + puff, bare ? SKIN : COAT),
       blob([0.066, 0.905, s * 0.22 * w], [0.09, 0.84, s * 0.212 * w], 0.03, 0.026, SKIN),
       blob([0.085, 0.86, s * 0.2 * w], [0.112, 0.82, s * 0.196 * w], 0.013, 0.01, SKIN),
     ];
+    if (f.legs === 'shorts') leg.push(blob([0, 0.88, hip * 0.9], [0.01, 0.6, hip], 0.094, 0.082, LEGS));
+    if (f.over === 'stripes') leg.push(blob([-0.012, 0.24, hip], [-0.012, 0.2, hip], 0.064, 0.064, PLAIN, '#e4e84a', 0.9));
+    if (f.over === 'vest' || f.over === 'stripes') leg.push(blob([-0.02, 0.12, hip], [-0.02, 0.05, hip], 0.062, 0.052, PLAIN, '#6b4a2a', 0.2), blob([-0.03, 0.04, hip], [0.11, 0.036, hip * 1.08], 0.048, 0.042, PLAIN, '#6b4a2a', 0.2));
+    if (f.cane && s > 0) arm.push(blob([0.1, 0.84, s * 0.2 * w], [0.16, 0.02, s * 0.22 * w], 0.013, 0.011, PLAIN, '#4d3322', 0.5));
     return [skin(leg, cell, 0.011, 1, s, 0.9), skin(arm, cell, 0.011, 1, -s * 0.75, 1.4)];
   });
   return merge([skin(head, Math.min(cell, cell * 0.72), 0.008), skin(torso, cell, 0.024, 0.72), ...limbs]);
