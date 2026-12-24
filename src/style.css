@@ -166,3 +166,4 @@ body[data-mode='page'] { background: var(--cloud); }
 
 /* A shared link waits in the clouds until the place is built. */
 [data-waiting] :is(main, header, footer) { visibility: hidden; }
+[data-waiting]::after { content: 'Building the city'; position: fixed; inset: 0; display: grid; place-items: center; font-size: clamp(1.6rem, 4vw, 3rem); font-weight: 800; letter-spacing: -0.03em; color: var(--ink); animation: settle 0.8s 0.4s backwards; }
