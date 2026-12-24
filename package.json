@@ -12,7 +12,7 @@
     "dev": "npm run world && vite",
     "build": "npm run world && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run --dir test",
     "world": "node scripts/build-world.ts",
     "import": "node scripts/import-place.ts",
     "city": "node scripts/import-city.ts",

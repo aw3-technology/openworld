@@ -31,6 +31,7 @@ export default defineConfig({
       },
     },
   ],
+  server: { watch: { ignored: ['**/.worktrees/**', '**/downloads/**'] } },
   build: {
     chunkSizeWarningLimit: 800,
     rollupOptions: { input: ['index.html', ...PAGES.map((p) => `${p}.html`)] },

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
-import { contains, square } from '../geo/geometry.ts';
+import { contains, Inside, square } from '../geo/geometry.ts';
 import { SPECIES, speciesOf, type TreeForm } from '../geo/species.ts';
 import type { Area, Point, Road, StreetTrees } from '../geo/types.ts';
 import { leaves } from '../scene/tree.ts';
@@ -128,7 +128,7 @@ const foliage = () => sway(new THREE.MeshStandardMaterial({ map: leaves(), alpha
 export const leafy = () => (leafMaterial ??= foliage());
 
 /** Where trees stand in the woods, clear of roads, paths and buildings. */
-export function wild(cover: LandCover, roads: Road[], clear: (e: number, n: number) => boolean): Point[] {
+export function wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e: number, n: number) => boolean): Point[] {
   const used = new Set<number>();
   for (const r of roads) {
     const reach = r.width / 2 + 1.6;
@@ -141,6 +141,7 @@ export function wild(cover: LandCover, roads: Road[], clear: (e: number, n: numb
       }
     }
   }
+  const water = new Inside(areas.filter((a) => a.kind === 'water').map((a) => a.ring));
   const out: Point[] = [];
   const half = ((cover.size - 1) / 2) * COVER_STEP;
   const gap = 7.5;
@@ -149,7 +150,7 @@ export function wild(cover: LandCover, roads: Road[], clear: (e: number, n: numb
     const [e, n] = [x + hash(seed) * gap, y + hash(seed + 0.5) * gap];
     const kind = cover.at(e, n);
     if (kind !== WOOD && !(kind === SCRUB && hash(seed + 0.9) < 0.12)) continue;
-    if (!used.has(square(e / 2.5, n / 2.5)) && clear(e, n)) out.push([Math.round(e * 10) / 10, Math.round(n * 10) / 10]);
+    if (!used.has(square(e / 2.5, n / 2.5)) && clear(e, n) && !water.has(e, n)) out.push([Math.round(e * 10) / 10, Math.round(n * 10) / 10]);
   }
   return out;
 }

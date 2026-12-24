@@ -7,8 +7,9 @@ import { FERRY_ALONG, FERRY_ORIGIN, pierced } from './ferry.ts';
 import { ALONG, HILLSTONE, hillstone, ORIGIN } from './hillstone.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
+import { sightsIn } from './sights.ts';
 
-type Geo = THREE.BufferGeometry;
+export type Geo = THREE.BufferGeometry;
 const PI = Math.PI;
 
 /** Painted and carved surfaces with a stone grain, and lights that come on after dark. */
@@ -33,14 +34,14 @@ function stone(night: { value: number }): THREE.MeshStandardMaterial {
 
 // Building blocks. Along is x, up is y, and z points out of the wall.
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color, shine, glow });
-const drum = (r: number, r2: number, h: number, x: number, y: number, z: number, color: string, sides = 16, shine = 0) => piece(new THREE.CylinderGeometry(r2, r, h, sides).translate(x, y, z), { color, shine });
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color, shine, glow });
+export const drum = (r: number, r2: number, h: number, x: number, y: number, z: number, color: string, sides = 16, shine = 0) => piece(new THREE.CylinderGeometry(r2, r, h, sides).translate(x, y, z), { color, shine });
 const turned = (g: Geo, a: number) => g.clone().rotateY(a);
-const around = (g: Geo[], n = 4) => Array.from({ length: n }, (_, i) => g.map((x) => turned(x, (i / n) * PI * 2))).flat();
+export const around = (g: Geo[], n = 4) => Array.from({ length: n }, (_, i) => g.map((x) => turned(x, (i / n) * PI * 2))).flat();
 
 interface Opening { width: number; from: number; to: number; arched?: boolean }
 /** A wall of repeated bays, each with openings cut right through and glass set back behind them. */
-function arcade(length: number, height: number, bays: number, openings: Opening[], color: string, { depth = 0.8, glass = '#26323c', glow = '#6b5026' } = {}): Geo[] {
+export function arcade(length: number, height: number, bays: number, openings: Opening[], color: string, { depth = 0.8, glass = '#26323c', glow = '#6b5026' } = {}): Geo[] {
   const bay = length / bays;
   const s = new THREE.Shape([new THREE.Vector2(-length / 2, 0), new THREE.Vector2(length / 2, 0), new THREE.Vector2(length / 2, height), new THREE.Vector2(-length / 2, height)]);
   const trim: Geo[] = [];
@@ -68,12 +69,12 @@ function arcade(length: number, height: number, bays: number, openings: Opening[
   ];
 }
 /** Mouldings along the top of a wall, stepping outwards. */
-const cornice = (length: number, y: number, z: number, color: string, big = 1) => [0, 1, 2].map((i) => box(length + i * 0.5 * big, 0.34 * big, 0.5 * big + i * 0.34 * big, 0, y + i * 0.34 * big, z, color));
+export const cornice = (length: number, y: number, z: number, color: string, big = 1) => [0, 1, 2].map((i) => box(length + i * 0.5 * big, 0.34 * big, 0.5 * big + i * 0.34 * big, 0, y + i * 0.34 * big, z, color));
 /** The same, all round a square or round tower. */
 const collar = (half: number, y: number, color: string, big = 1, sides = 4) =>
   [0, 1, 2].map((i) => (sides === 4 ? box((half + i * 0.22 * big) * 2, 0.32 * big, (half + i * 0.22 * big) * 2, 0, y + i * 0.32 * big, 0, color) : drum(half + i * 0.22 * big, half + (i + 1) * 0.22 * big, 0.32 * big, 0, y + i * 0.32 * big, 0, color, sides)));
 /** A pitched roof along x. */
-function gable(length: number, width: number, rise: number, y: number, color: string, shine = 0): Geo {
+export function gable(length: number, width: number, rise: number, y: number, color: string, shine = 0): Geo {
   const s = new THREE.Shape([new THREE.Vector2(-width / 2, 0), new THREE.Vector2(width / 2, 0), new THREE.Vector2(0, rise)]);
   return piece(new THREE.ExtrudeGeometry(s, { depth: length, bevelEnabled: false }).translate(0, y, -length / 2).rotateY(PI / 2), { color, shine });
 }
@@ -93,7 +94,7 @@ function rose(r: number, x: number, y: number, z: number): Geo[] {
   return [piece(new THREE.CircleGeometry(r, 36).translate(x, y, z + 0.05), { color: '#1d2126', shine: 0.5 }), ...petals, piece(new THREE.CircleGeometry(r * 0.3, 16).translate(x, y, z + 0.1), { color: '#3f63c9', shine: 0.6, glow: '#3f63c9' }), piece(new THREE.TorusGeometry(r, r * 0.09, 6, 36).translate(x, y, z), { color: '#bdb9ae' })];
 }
 
-interface Made {
+export interface Made {
   object: THREE.Object3D;
   /** Buildings on the map this stands in for. They still block the way, but aren't drawn. */
   instead?: string[];
@@ -101,7 +102,7 @@ interface Made {
   of?: string[];
   update?(now: Moment): void;
 }
-interface Tools {
+export interface Tools {
   site: Site;
   stone: THREE.Material;
   facade: FacadeUniforms;
@@ -150,7 +151,7 @@ function dial(night: { value: number }): THREE.MeshStandardMaterial {
   return m;
 }
 /** Lit letters standing on a roof. */
-function letters(text: string, width: number, height: number, night: { value: number }, day = '#a8392b', lit = '#ff4a2a'): THREE.Mesh {
+export function letters(text: string, width: number, height: number, night: { value: number }, day = '#a8392b', lit = '#ff4a2a'): THREE.Mesh {
   const c = document.createElement('canvas');
   const g = c.getContext('2d')!;
   const font = '800 150px Gabarito Variable, Gabarito, sans-serif';
@@ -577,7 +578,8 @@ export class Landmarks implements Layer {
   object = new THREE.Group();
   private made: Made[] = [];
 
-  constructor({ id, radius }: Place, features: Features, site: Site, facade: FacadeUniforms) {
+  constructor(place: Place, features: Features, site: Site, facade: FacadeUniforms) {
+    const { id, radius } = place;
     const material = stone(site.night);
     const put: Tools['put'] = (g, [e, n], [x, y], up = 0) => {
       let o: THREE.Object3D;
@@ -592,7 +594,7 @@ export class Landmarks implements Layer {
       o.rotation.y = Math.atan2(y, x);
       return o;
     };
-    for (const make of PLACES[id] ?? []) {
+    for (const make of [...(PLACES[id] ?? []), ...sightsIn(place)]) {
       try {
         const m = make({ site, stone: material, facade, features, put });
         // Some stand just beyond what's been built so far, and wait until the place grows.
