@@ -10,7 +10,7 @@ import { hash } from '../sim/movers.ts';
 import { merge, moverMaterial, piece } from './shapes.ts';
 import type { Solid } from './solids.ts';
 
-export type RoomKind = 'lobby' | 'office' | 'home' | 'hotel' | 'clothes' | 'shop' | 'food' | 'library' | 'gallery';
+export type RoomKind = 'lobby' | 'office' | 'home' | 'hotel' | 'clothes' | 'shop' | 'food' | 'library' | 'gallery' | 'church' | 'theatre' | 'bar' | 'bank' | 'gym' | 'school' | 'firehouse';
 /** A room laid out by hand instead of filled in by the rules below. Everything is placed where it really goes on the map. */
 export interface Setting {
   floor: string;
@@ -54,13 +54,32 @@ const FURNITURE: Record<string, () => THREE.BufferGeometry> = {
   bed: () => merge([box(2, 0.3, 1.6, 0, 0.25, 0, '#8a6a4a'), box(1.95, 0.24, 1.55, 0, 0.5, 0, '#f4f1ea'), box(1.3, 0.08, 1.62, 0.33, 0.62, 0, '#4a6680'), box(0.08, 0.8, 1.7, -1.02, 0.6, 0, '#7a5638'), ...[-1, 1].map((s) => box(0.4, 0.14, 0.6, -0.72, 0.68, s * 0.38, '#ffffff'))]),
   dining: cafeTable,
   kitchen: () => merge([box(0.62, 0.9, 3, 0, 0.45, 0, '#dfe3e2'), box(0.66, 0.04, 3.04, 0, 0.92, 0, '#3a3d42', 0.6), box(0.7, 1.9, 0.75, 0, 0.95, 1.95, '#c9cdd0', 0.6), box(0.35, 0.6, 2.4, -0.14, 1.75, 0, '#dfe3e2'), box(0.45, 0.02, 0.6, 0, 0.95, -0.6, '#0f1114', 0.8)]),
+  pew: () => merge([box(0.45, 0.06, 2.2, 0, 0.45, 0, '#7a5232', 0.4), box(0.06, 0.55, 2.2, -0.24, 0.74, 0, '#7a5232', 0.4), ...[-1.08, 1.08].map((z) => box(0.55, 0.92, 0.06, -0.02, 0.46, z, '#5e3d24', 0.4))]),
+  altar: () => merge([box(3.4, 0.3, 6, 0, 0.15, 0, '#cfc6b4', 0.3), box(1, 0.95, 2.4, 0, 0.78, 0, '#e9e2d2', 0.4), box(1.06, 0.06, 2.6, 0, 1.28, 0, '#fbf8f0'), ...[-0.8, 0.8].flatMap((z) => [tube(0.05, 0.3, 0, 1.45, z, '#c9a64a'), tube(0.03, 0.24, 0, 1.72, z, '#fffaf0')]), box(0.5, 1.15, 0.6, 0.9, 0.86, 2.3, '#6b4527', 0.4)]),
+  seats: () => merge([-0.84, -0.28, 0.28, 0.84].flatMap((z) => [box(0.5, 0.12, 0.5, 0, 0.44, z, '#8e2230'), box(0.12, 0.62, 0.5, -0.26, 0.78, z, '#8e2230'), box(0.42, 0.4, 0.06, -0.02, 0.4, z - 0.28, '#2a2022')])),
+  stage: () => merge([box(3.6, 0.9, 9, 0, 0.45, 0, '#5a3a24', 0.5), box(0.12, 4.4, 9, -1.7, 3, 0, '#6e1420'), ...Array.from({ length: 17 }, (_, i) => box(0.16, 4.3, 0.2, -1.58, 3, -4.2 + i * 0.525, i % 2 ? '#8b1a28' : '#5c101b')), ...[-1, 1].map((s) => box(0.5, 5.2, 0.5, 1.4, 2.6, s * 4.4, '#c9a64a', 0.6)), box(0.5, 0.6, 9.3, 1.4, 5.1, 0, '#c9a64a', 0.6)]),
+  bar: () => merge([box(0.6, 1.06, 4.4, 0, 0.53, 0, '#4a2f1d', 0.4), box(0.78, 0.06, 4.6, 0, 1.09, 0, '#2b1a10', 0.8), ...[0.95, 1.4, 1.85].map((y) => box(0.24, 0.04, 4.2, -1.5, y, 0, '#6b4527')), ...Array.from({ length: 60 }, (_, i) => tube(0.04, 0.24 + hash(i) * 0.08, -1.5, [1.1, 1.55, 2.0][i % 3], -1.95 + Math.floor(i / 3) * 0.2, ['#3f6b3a', '#7a3d1c', '#c9a040', '#d9e4e4', '#5b1f28'][Math.floor(hash(i * 3) * 5)], 0.03)), ...Array.from({ length: 5 }, (_, i) => [tube(0.17, 0.05, 0.72, 0.76, -1.7 + i * 0.85, '#7a3d2a'), tube(0.03, 0.74, 0.72, 0.38, -1.7 + i * 0.85, '#8d9297')]).flat()]),
+  tellers: () => merge([box(0.7, 1.05, 5.4, 0, 0.53, 0, '#7a5638', 0.4), box(0.86, 0.05, 5.6, 0, 1.08, 0, '#e4e0d6', 0.7), ...[-1.8, 0, 1.8].flatMap((z) => [box(0.05, 0.34, 0.44, -0.1, 1.34, z, '#17191c', 0.7, '#1c2f40'), box(0.04, 0.8, 1.2, 0.25, 1.52, z, '#bcd0d6', 0.9)])]),
+  weights: () => merge([box(0.5, 0.1, 1.3, 0, 0.46, 0, '#26282c'), box(0.3, 0.4, 0.08, 0, 0.22, -0.5, '#8d9297'), box(0.3, 0.4, 0.08, 0, 0.22, 0.5, '#8d9297'), ...[-1, 1].map((s) => tube(0.03, 1.1, s * 0.45, 0.55, -0.6, '#8d9297')), piece(new THREE.CylinderGeometry(0.02, 0.02, 1.9, 8).rotateZ(Math.PI / 2).translate(0, 1.1, -0.6), { color: '#c4c9cd', shine: 0.8 }), ...[-1, 1].map((s) => piece(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 18).rotateZ(Math.PI / 2).translate(s * 0.8, 1.1, -0.6), { color: '#1b1c1f', shine: 0.3 }))]),
+  treadmill: () => merge([box(1.7, 0.16, 0.75, 0, 0.1, 0, '#26282c'), box(1.4, 0.02, 0.5, -0.1, 0.19, 0, '#111214'), ...[-1, 1].map((s) => box(0.06, 1.15, 0.06, 0.72, 0.7, s * 0.34, '#8d9297')), box(0.12, 0.34, 0.74, 0.7, 1.34, 0, '#1b1c1f', 0.6, '#1c3a4a')]),
+  pupil: () => merge([box(0.5, 0.04, 0.65, 0.1, 0.72, 0, '#c9a678', 0.3), ...[-1, 1].flatMap((s) => [box(0.04, 0.7, 0.04, 0.3, 0.35, s * 0.28, '#6d7278'), box(0.04, 0.7, 0.04, -0.1, 0.35, s * 0.28, '#6d7278')]), box(0.4, 0.04, 0.4, -0.5, 0.45, 0, '#2f6b8a'), box(0.04, 0.4, 0.4, -0.7, 0.72, 0, '#2f6b8a'), ...[-1, 1].map((s) => box(0.36, 0.44, 0.03, -0.5, 0.22, s * 0.18, '#6d7278'))]),
+  board: () => merge([box(0.08, 1.3, 4, -0.6, 1.65, 0, '#24473a'), box(0.1, 0.06, 4.1, -0.58, 0.98, 0, '#a87b4c'), box(0.75, 0.76, 1.5, 0.7, 0.38, 0, '#9a7450', 0.3)]),
+  engine: () => merge([box(7.6, 1.9, 2.4, 0, 1.65, 0, '#b8161f', 0.7), box(1.9, 1, 2.3, 2.8, 2.9, 0, '#f3f1ec', 0.6), box(0.04, 0.75, 2, 3.78, 2.85, 0, '#1b2730', 0.9), box(7.7, 0.16, 2.44, 0, 1.5, 0, '#f3f1ec', 0.6), box(5, 0.14, 0.6, -1.1, 2.8, 0, '#c4c9cd', 0.8), box(0.3, 0.16, 1.6, 2.8, 3.48, 0, '#d2232a', 0.6, '#5a0a0d'), box(0.1, 0.5, 1.9, 3.84, 1.2, 0, '#c4c9cd', 0.8), ...[-2.5, 2.5].flatMap((x) => [-1, 1].map((s) => piece(new THREE.CylinderGeometry(0.55, 0.55, 0.36, 20).rotateX(Math.PI / 2).translate(x, 0.55, s * 1.05), { color: '#1b1c1f', shine: 0.2 })))]),
   art: () => merge([box(0.6, 0.9, 0.6, 0, 0.45, 0, '#f1efe9'), piece(new THREE.TorusKnotGeometry(0.22, 0.07, 48, 8).translate(0, 1.25, 0), { color: '#a87636', shine: 0.9 })]),
 };
 const made = new Map<string, THREE.BufferGeometry>();
 const furniture = (name: string, from = FURNITURE) => made.get(name) ?? made.set(name, from[name]()).get(name)!;
 
 /** What goes in each kind of room, and how closely. `edge` items stand against the walls. */
-const LAYOUT: Record<RoomKind, { items: [string, number][]; across: number; along: number; floor: string; people: string[]; share: number }> = {
+/** `focus` is what a room faces, at the far end from the door. The rest then stands in rows looking at it. */
+const LAYOUT: Record<RoomKind, { items: [string, number][]; across: number; along: number; floor: string; people: string[]; share: number; focus?: { name: string; deep: number; wide: number; who?: string } }> = {
+  church: { items: [['pew', 1]], across: 1.15, along: 2.9, floor: 'stone', people: ['elder', 'guest'], share: 0.09, focus: { name: 'altar', deep: 2, wide: 3 } },
+  theatre: { items: [['seats', 1]], across: 1.1, along: 2.5, floor: 'carpet', people: ['guest', 'diner', 'elder'], share: 0.3, focus: { name: 'stage', deep: 2.2, wide: 4.6, who: 'musician' } },
+  bar: { items: [['dining', 6], ['plant', 1]], across: 2.5, along: 2.6, floor: 'wood', people: ['diner', 'guest'], share: 0.5, focus: { name: 'bar', deep: 1.9, wide: 2.4, who: 'waiter' } },
+  bank: { items: [['desk', 2], ['sofa', 1], ['plant', 1]], across: 3.8, along: 3.6, floor: 'stone', people: ['office', 'clerk'], share: 0.3, focus: { name: 'tellers', deep: 1.4, wide: 2.9, who: 'office' } },
+  gym: { items: [['treadmill', 3], ['weights', 3]], across: 2.7, along: 2, floor: 'carpet', people: ['courier'], share: 0.22 },
+  school: { items: [['pupil', 1]], across: 1.7, along: 1.5, floor: 'wood', people: ['guest'], share: 0, focus: { name: 'board', deep: 1.6, wide: 2.1, who: 'elder' } },
+  firehouse: { items: [['low', 1], ['plant', 1]], across: 4.2, along: 4.2, floor: 'stone', people: ['firefighter'], share: 0.4, focus: { name: 'engine', deep: 4.1, wide: 1.6, who: 'firefighter' } },
   lobby: { items: [['sofa', 2], ['low', 2], ['plant', 2], ['art', 1]], across: 3.6, along: 4.2, floor: 'stone', people: ['office', 'guest', 'host'], share: 0.1 },
   office: { items: [['desk', 8], ['meeting', 1], ['plant', 1]], across: 2.5, along: 2.3, floor: 'carpet', people: ['office', 'clerk'], share: 0.3 },
   home: { items: [['sofa', 2], ['dining', 2], ['bed', 2], ['low', 1], ['plant', 1], ['kitchen', 1]], across: 3.3, along: 3.4, floor: 'wood', people: ['elder', 'guest'], share: 0.08 },
@@ -119,6 +138,12 @@ export const materials = () => (kit ??= {
   ceiling: lit(new THREE.MeshStandardMaterial({ color: '#f5f4f0', roughness: 1, side: THREE.DoubleSide }), 0.5),
   lamp: new THREE.MeshBasicMaterial({ color: '#fff4de' }),
 });
+/** Halls for shows are kept dark: deep red walls under a brown ceiling. */
+let dark: { wall: THREE.Material; ceiling: THREE.Material } | null = null;
+const darkHall = () => (dark ??= {
+  wall: lit(new THREE.MeshStandardMaterial({ color: '#4d1b20', roughness: 0.95, side: THREE.DoubleSide }), 0.3),
+  ceiling: lit(new THREE.MeshStandardMaterial({ color: '#2b211e', roughness: 1, side: THREE.DoubleSide }), 0.3),
+});
 
 const LIFT = { x: 1.1, back: 0.85, front: 3.05 };
 const STAIR = { long: 2.6, wide: 0.72 };
@@ -158,6 +183,22 @@ function outlineOf(pieces: Ring[][]): Outline {
   return { pieces, walls };
 }
 
+/** Rooms that go with what a place is, for places that aren't shops or restaurants. */
+export function placeKind(s: Shop | null): RoomKind | null {
+  if (!s) return null;
+  if (s.kind === 'place_of_worship') return 'church';
+  if (/^(theatre|cinema|music_venue)$/.test(s.kind)) return 'theatre';
+  if (/^(bar|pub|nightclub)$/.test(s.kind)) return 'bar';
+  if (s.kind === 'bank') return 'bank';
+  if (/^(fitness_centre|sports_centre|dance)$/.test(s.kind)) return 'gym';
+  if (/^(school|college|university)$/.test(s.kind)) return 'school';
+  if (s.kind === 'fire_station') return 'firehouse';
+  if (s.kind === 'library') return 'library';
+  if (/^(museum|gallery|arts_centre)$/.test(s.kind)) return 'gallery';
+  if (/^(hotel|motel|hostel|police|courthouse|townhall|hospital|dentist|veterinary|community_centre|conference_centre|events_venue|post_office|parking)$/.test(s.kind)) return 'lobby';
+  return null;
+}
+
 /** The inside of a real building: its true footprint and height, with stairs and a lift through the middle. */
 export class Interior {
   object = new THREE.Group();
@@ -189,8 +230,12 @@ export class Interior {
     this.name = shop?.name ?? solid.building.name ?? 'This building';
     const top = Math.max(solid.top, ...parts.map((p) => p.top));
     const tall = Math.max(2.9, top - ground);
-    this.storeys = Math.max(1, Math.min(90, Math.round(tall / 3.7)));
-    this.storeyHeight = tall / this.storeys;
+    // Churches and theatres are one great room, open to the roof.
+    const hall = placeKind(shop);
+    const open = hall === 'church' || (hall === 'theatre' && tall < 32);
+    this.storeys = open ? 1 : Math.max(1, Math.min(90, Math.round(tall / 3.7)));
+    // A steeple doesn't make the room below it any taller.
+    this.storeyHeight = open ? Math.min(tall, 18) : tall / this.storeys;
     this.base = this.height = ground + 0.14;
     // Parts that start higher up still stand on something, so their floor plan carries on down.
     const piecesAt = (up: number): Ring[][] => parts.filter((s) => up < s.top && (up > s.bottom || s.building.base > 0)).map((s) => {
@@ -267,6 +312,10 @@ export class Interior {
   kindAt(storey: number): RoomKind {
     const { name = '', facade, height } = this.building;
     if (storey === 0 && this.setting) return 'food';
+    const own = placeKind(this.shop);
+    // A place with the building to itself carries on upstairs.
+    if (own && (storey === 0 || (this.shop!.building && /^(school|gym|library|gallery)$/.test(own)))) return own;
+    if (storey > 0 && this.shop?.building && /^(hotel|motel|hostel)$/.test(this.shop.kind)) return 'hotel';
     if (storey === 0 && this.shop) return isFood(this.shop) ? 'food' : /^(clothes|shoes|boutique|department_store|jewelry|bag|fashion|tailor)$/.test(this.shop.sells ?? '') ? 'clothes' : /books/.test(this.shop.sells ?? '') ? 'library' : /art/.test(this.shop.sells ?? '') ? 'gallery' : /bank|theatre|cinema/.test(this.shop.kind) ? 'lobby' : 'shop';
     if (/macy|department store|\bmall\b|shopping|san francisco centre/i.test(name)) return storey % 3 === 2 ? 'shop' : 'clothes';
     if (storey === 0) return 'lobby';
@@ -444,7 +493,7 @@ export class Interior {
     const { pieces, walls: outside } = plan0;
     const kind = this.kindAt(k);
     const setting = k === 0 ? this.setting : undefined;
-    const finish = setting && finishOf(setting);
+    const finish = setting ? finishOf(setting) : kind === 'theatre' ? { ...darkHall(), floor: floorOf('carpet') } : undefined;
     const own = (g: THREE.BufferGeometry, material: THREE.Material, shadow = false) => {
       const mesh = new THREE.Mesh(g, material);
       mesh.userData.own = true;
@@ -464,7 +513,8 @@ export class Interior {
 
     // Outside walls, with windows you can really look out of.
     const glassy = kind === 'office' || this.building.facade === 'glass' || (k === 0 && kind !== 'home');
-    const [sill, head] = glassy ? [setting ? 0.4 : 0.12, Math.min(H - 0.35, 3.4)] : [0.85, Math.min(H - 0.5, 2.5)];
+    // Theatres have no windows, and churches have tall ones, set high.
+    const [sill, head] = kind === 'theatre' ? [2.35, 2.35] : kind === 'church' && H > 4.5 ? [2.35, Math.min(H - 1, 8.5)] : glassy ? [setting ? 0.4 : 0.12, Math.min(H - 0.35, 3.4)] : [0.85, Math.min(H - 0.5, 2.5)];
     const walls: THREE.BufferGeometry[] = [];
     const panes: THREE.BufferGeometry[] = [];
     for (const [a, b] of outside) {
@@ -484,9 +534,10 @@ export class Interior {
       };
       run(0, sill, 0.24, true);
       run(head, H - 0.14, 0.24, false);
-      const bay = setting ? 3 : glassy ? 1.6 : 2.6;
+      if (sill === head) continue;
+      const bay = setting ? 3 : kind === 'church' ? 4.4 : glassy ? 1.6 : 2.6;
       const n = Math.max(1, Math.round(long / bay));
-      const pier = setting ? 0.32 : glassy ? 0.05 : Math.min(0.55, long / n / 4);
+      const pier = setting ? 0.32 : kind === 'church' ? Math.min(1.35, long / n / 3) : glassy ? 0.05 : Math.min(0.55, long / n / 4);
       for (let j = 0; j <= n; j++) {
         const x = (j / n) * long;
         if (gap && x > gap[0] && x < gap[1]) continue;
@@ -537,7 +588,7 @@ export class Interior {
     const people: Someone[] = [];
     const plan = LAYOUT[kind];
     const total = plan.items.reduce((s, [, w]) => s + w, 0);
-    const turn = this.core?.angle ?? Math.atan2(this.inward[1], this.inward[0]);
+    const turn = plan.focus ? Math.atan2(this.inward[1], this.inward[0]) : (this.core?.angle ?? Math.atan2(this.inward[1], this.inward[0]));
     const put = new Map<string, { e: number; n: number; turn: number; up?: number }[]>();
     const lamps: Point[] = [];
     const xs = pieces.flatMap((r) => r[0].map((p) => p[0]));
@@ -577,25 +628,57 @@ export class Interior {
       for (const p of setting.people) if (!inWay(...p.at, 0.3) && !gone.some((g) => Math.hypot(g[0] - p.at[0], g[1] - p.at[1]) < 1.3)) seat(p.role, p.at, p.turn, p.sit, p.up, p.says);
       lamps.push(...setting.lamps);
     }
+    // What the room faces goes as far in from the door as it will fit.
+    let front: { at: Point; deep: number; wide: number } | null = null;
+    if (plan.focus && !setting) {
+      const { name, deep, wide, who } = plan.focus;
+      const [ix, iy] = this.inward;
+      const spot = (d: number, s: number): Point => [this.door[0] + ix * d - iy * s, this.door[1] + iy * d + ix * s];
+      search: for (let d = span * 2; d > deep + 2.6; d -= 0.5) for (const s of [0, 1, -1, 2, -2, 3.5, -3.5, 5, -5, 7, -7, 9, -9]) {
+        if (![-1, 0, 1].every((u) => [-1, 0, 1].every((v) => {
+          const p = spot(d + u * deep, s + v * wide);
+          return this.inRing(plan0, ...p, 0.15) && !(this.core && nearPath(...p));
+        }))) continue;
+        const at = spot(d, s);
+        front = { at, deep, wide };
+        put.set(name, [{ e: at[0], n: at[1], turn: turn + Math.PI }]);
+        for (let v = -wide; v <= wide; v += 0.7) for (let u = -deep + 0.6; u <= deep; u += 0.8) if (name !== 'bar' || u < 0.9) things.push({ x: at[0] + ix * u - iy * v, y: at[1] + iy * u + ix * v, r: 0.62 });
+        if (who) {
+          const back = name === 'engine' ? [-deep - 0.8, wide] : name === 'stage' ? [0, 0] : [name === 'board' ? -0.1 : 0.85, name === 'board' ? 1.4 : 0];
+          seat(who, [at[0] + ix * back[0] - iy * back[1], at[1] + iy * back[0] + ix * back[1]], turn + Math.PI, false, name === 'stage' ? 0.9 : 0);
+        }
+        break search;
+      }
+    }
+    const rows = /^(church|theatre|school)$/.test(kind);
+    const most = rows ? 420 : 110;
     let index = 0;
     if (!setting) for (let u = -span; u < span; u += plan.across) for (let v = -span; v < span; v += plan.along) {
       const p: Point = [cx + Math.cos(turn) * u - Math.sin(turn) * v, cy + Math.sin(turn) * u + Math.cos(turn) * v];
       index++;
       if ((index + k) % 2 === 0 && this.inRing(plan0, ...p, 0.9) && lamps.length < 90) lamps.push(p);
-      if (!this.inRing(plan0, ...p, 1.35) || nearPath(...p) || things.length > 110) continue;
+      if (!this.inRing(plan0, ...p, 1.35) || nearPath(...p) || things.length > most) continue;
+      if (rows || front) {
+        // Keep an aisle up the middle, and clear floor round whatever the room faces.
+        const [x, y] = front ? [front.at[0] - p[0], front.at[1] - p[1]] : [this.door[0] - p[0], this.door[1] - p[1]];
+        const [far, side] = [x * this.inward[0] + y * this.inward[1], x * this.inward[1] - y * this.inward[0]];
+        if (rows && Math.abs(side) < 1.75) continue;
+        if (front && far < front.deep + (rows ? 1.6 : 1.3) && (rows || Math.abs(side) < front.wide + 1.4)) continue;
+      }
       let roll = hash(index * 2.3 + seedOf) * total;
       const name = plan.items.find(([, w]) => (roll -= w) < 0)![0];
-      if (hash(index * 7.1 + seedOf) > 0.88) continue;
+      if (!rows && hash(index * 7.1 + seedOf) > 0.88) continue;
       put.set(name, [...(put.get(name) ?? []), { e: p[0], n: p[1], turn }]);
       things.push({ x: p[0], y: p[1], r: name === 'plant' ? 0.45 : 0.95 });
       if (hash(index * 4.4 + seedOf) > plan.share || people.length > 26) continue;
       const who = plan.people[Math.floor(hash(index * 9.7) * plan.people.length)];
-      if (name === 'dining') seat(who === 'waiter' ? 'diner' : who, [p[0] + Math.cos(turn) * 0.72, p[1] + Math.sin(turn) * 0.72], turn + Math.PI, true);
+      if (name === 'pew' || name === 'seats') seat(who, [p[0] + Math.sin(turn) * 0.28, p[1] - Math.cos(turn) * 0.28], turn, true);
+      else if (name === 'dining') seat(who === 'waiter' ? 'diner' : who, [p[0] + Math.cos(turn) * 0.72, p[1] + Math.sin(turn) * 0.72], turn + Math.PI, true);
       else if (name === 'desk') seat(who, [p[0] - Math.cos(turn) * 0.72, p[1] - Math.sin(turn) * 0.72], turn, true);
       else seat(who, [p[0] - Math.sin(turn) * 1.25, p[1] + Math.cos(turn) * 1.25], turn + hash(index) * 6, false);
     }
     // Someone behind the counter, just to the side of the way in.
-    if (k === 0 && kind !== 'home' && !setting) {
+    if (k === 0 && kind !== 'home' && !setting && !front && !rows) {
       for (const side of [1, -1]) {
         const p: Point = [this.door[0] + this.inward[0] * 5 - this.inward[1] * side * 2.9, this.door[1] + this.inward[1] * 5 + this.inward[0] * side * 2.9];
         if (!this.inRing(plan0, ...p, 1.7) || (this.core && nearPath(p[0], p[1]))) continue;

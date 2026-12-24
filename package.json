@@ -19,7 +19,8 @@
     "around": "node scripts/import-around.ts",
     "records": "node scripts/import-sf-records.ts",
     "trees": "node scripts/import-sf-trees.ts",
-    "details": "node scripts/import-details.ts"
+    "details": "node scripts/import-details.ts",
+    "places": "node scripts/import-places.ts"
   },
   "dependencies": {
     "@fontsource-variable/gabarito": "^5.3.1",

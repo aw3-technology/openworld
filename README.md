@@ -18,6 +18,7 @@ npm run dev
 | `npm run dev` | Checks the world, then serves the site locally |
 | `npm run import -- …` | Builds a place from OpenStreetMap |
 | `npm run details -- --id …` | Adds street furniture, shops and transit to a place |
+| `npm run places -- --id …` | Adds theatres, churches, hotels and shops that have a building to themselves |
 | `npm run trees -- --id …` | San Francisco only: adds every city street tree with its species |
 | `npm run records -- --id …` | San Francisco only: adds measured heights, build years, uses and landmarks |
 | `npm run world` | Checks every place and prepares it for the site |

@@ -123,6 +123,12 @@ export interface Shop {
   /** The way the shopfront faces, in degrees clockwise from north. */
   turn: number;
   width: number;
+  /** The building it fills, for places that have one to themselves. */
+  building?: string;
+  /** How tall that building is, in metres. */
+  height?: number;
+  /** Made by hand, with its own sign. */
+  signed?: boolean;
 }
 /** Street life from details.json. A place works without it. */
 export interface Details {

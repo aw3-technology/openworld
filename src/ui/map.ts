@@ -193,10 +193,10 @@ export function gazetteer(f: Features, details: Details | null): Found[] {
   const add = (name: string | undefined, kind: string, at: Point) => {
     if (name && !seen.has(name)) seen.set(name, { name, kind, at });
   };
+  for (const s of details?.shops ?? []) add(s.name, s.kind.replaceAll('_', ' ').replace(/^./, (l) => l.toUpperCase()), s.at);
   for (const b of f.buildings) add(b.name, 'Building', b.rings[0][0]);
   for (const r of f.roads) add(r.name, 'Street', r.points[Math.floor(r.points.length / 2)]);
   for (const b of f.bridges ?? []) add(b.name, 'Bridge', [b.points[0][0], b.points[0][1]]);
-  for (const s of details?.shops ?? []) add(s.name, s.kind.replaceAll('_', ' ').replace(/^./, (l) => l.toUpperCase()), s.at);
   return [...seen.values()];
 }
 

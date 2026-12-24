@@ -329,7 +329,7 @@ export class PlaceScene {
         // Buildings laid out by hand have real doors, so you need to be at one.
         const plan = HALLS.find((h) => h.ids.includes(solid.building.id));
         if (plan) return nearDoor(plan, east, north) < 9 ? { solid, shop: null } : null;
-        const shop = this.shops.map((s) => ({ s, d: Math.hypot(s.at[0] - east, s.at[1] - north) })).filter((x) => x.d < Math.max(3.4, x.s.width / 2 + 1.5)).sort((a, b) => a.d - b.d)[0]?.s ?? null;
+        const shop = this.shops.map((s) => ({ s, d: Math.hypot(s.at[0] - east, s.at[1] - north) })).filter((x) => x.d < Math.max(3.4, x.s.width / 2 + 1.5)).sort((a, b) => a.d - b.d)[0]?.s ?? this.shops.find((s) => s.building === solid.building.id) ?? null;
         return { solid, shop };
       }
     }
@@ -357,7 +357,7 @@ export class PlaceScene {
     const ring = solid.building.rings[0];
     const parts = this.solids.list.filter((s) => s === solid || (s.box[0] < solid.box[2] && s.box[2] > solid.box[0] && s.box[1] < solid.box[3] && s.box[3] > solid.box[1] && ((!!s.building.name && s.building.name === solid.building.name) || contains(ring, ...middle(s.building.rings[0])) || contains(s.building.rings[0], ...middle(ring)))) || (!!s.building.name && s.building.name === solid.building.name && Math.hypot(s.box[0] - solid.box[0], s.box[1] - solid.box[1]) < 90));
     const plan = HALLS.find((h) => h.ids.includes(solid.building.id));
-    const inside = plan ? new Hall(plan, solid.building, from, this.under(plan)) : new Interior(solid, parts, from, this.floor(...from), shop);
+    const inside = plan ? new Hall(plan, solid.building, from, this.under(plan)) : new Interior(solid, parts, from, this.beneath(solid, parts, from), shop);
     const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
     this.hide(gone, this.hidden);
     this.trim?.open(gone);
@@ -372,6 +372,19 @@ export class PlaceScene {
     let top = -Infinity;
     for (let x = -w; x <= w; x += w / 24) for (let z = -h; z <= h; z += h / 8) top = Math.max(top, this.floor(...walk.world([x, z])));
     return top;
+  }
+  /** The same for every other building, while leaving it at least one floor. */
+  private beneath(solid: Solid, parts: Solid[], from: [number, number]): number {
+    let top = this.floor(...from);
+    for (const { box: [w, s, e, n], building } of parts) {
+      if (building.base > 0) continue;
+      for (let i = 0; i <= 14; i++) for (let j = 0; j <= 14; j++) {
+        const p: [number, number] = [w + ((e - w) * i) / 14, s + ((n - s) * j) / 14];
+        if (contains(building.rings[0], ...p)) top = Math.max(top, this.floor(...p));
+      }
+      for (const p of building.rings[0]) top = Math.max(top, this.floor(...p));
+    }
+    return Math.max(this.floor(...from), Math.min(top, Math.max(solid.top, ...parts.map((p) => p.top)) - 3));
   }
   leave(inside: Indoors) {
     inside.dispose();
