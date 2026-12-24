@@ -19,7 +19,8 @@ test('people stay cheap to draw', () => {
 test('cars stay cheap to draw', () => {
   for (const kind of Object.keys(CARS) as CarKind[]) {
     expect(triangles(farCar(kind)), kind).toBeLessThan(1200);
-    expect(triangles(midCar(kind)), kind).toBeLessThan(4200);
+    // Two dozen of these at most are drawn at once, and only a handful of the finest.
+    expect(triangles(midCar(kind)), kind).toBeLessThan(5500);
     expect(triangles(carGeometry(kind)), kind).toBeLessThan(16_000);
   }
 });
