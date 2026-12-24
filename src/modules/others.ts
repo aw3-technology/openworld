@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Visitor } from '../net/shared.ts';
 import { moverMaterial } from '../scene/shapes.ts';
-import { figureGeometry, seated } from './figures.ts';
+import { figureGeometry } from './figures.ts';
+import { type Pose, Rider } from './rider.ts';
 import { buildModel, GARAGE, modelOf } from './garage.ts';
 import type { Layer } from './layer.ts';
 
@@ -50,7 +51,9 @@ interface Guest {
   vehicle: ReturnType<typeof buildModel> | null;
   key: string;
   stride: { value: number };
-  sit: { value: number };
+  rider: Rider | null;
+  pose?: Pose;
+  rolled: number;
   to: Visitor;
   speed: number;
   bubble: THREE.Sprite | null;
@@ -82,7 +85,7 @@ export class Others implements Layer {
     for (const v of list) {
       let g = this.guests.get(v.id);
       if (!g) {
-        g = { body: new THREE.Group(), person: new THREE.Mesh(), vehicle: null, key: '', stride: { value: 0 }, sit: { value: 0 }, to: v, speed: 0, bubble: null, until: 0, high: 2 };
+        g = { body: new THREE.Group(), person: new THREE.Mesh(), vehicle: null, key: '', stride: { value: 0 }, rider: null, rolled: 0, to: v, speed: 0, bubble: null, until: 0, high: 2 };
         g.body.position.set(v.east, this.base(v) + v.up, -v.north);
         this.guests.set(v.id, g);
         this.object.add(g.body);
@@ -108,12 +111,17 @@ export class Others implements Layer {
     if (!v) return;
     const c = new THREE.Color(v.look.coat);
     const model = v.model && GARAGE.some((m) => m.id === v.model) ? modelOf(v.model) : null;
-    g.sit.value = model?.rider?.sit ?? 0;
     const shape = figureGeometry({ ...v.look, legs: v.look.legs === 'trousers' ? undefined : v.look.legs, broad: 1 }, 0.026);
-    g.person = new THREE.Mesh(model?.rider?.sit ? seated(shape) : shape, moverMaterial({ value: 0 }, { value: new THREE.Vector4(c.r, c.g, c.b, v.look.skin) }, g.stride, { value: 0 }, { value: v.look.trousers }));
+    g.person = new THREE.Mesh(shape, moverMaterial({ value: 0 }, { value: new THREE.Vector4(c.r, c.g, c.b, v.look.skin) }, g.stride, { value: 0 }, { value: v.look.trousers }));
     g.person.castShadow = true;
     g.person.visible = !model || model.rider !== null;
-    if (model?.rider) g.person.position.set(-model.rider.back, model.rider.up + (model.rider.sit ? 0.38 : 0), 0);
+    g.rider = null;
+    if (model?.rider) {
+      g.person.userData.trim = moverMaterial({ value: 0 }, '#ffffff', { value: 0 });
+      g.rider = new Rider();
+      g.rider.dress(g.person);
+      g.pose = model.rider;
+    }
     g.body.add(g.person);
     g.vehicle = null;
     if (model) {
@@ -162,6 +170,12 @@ export class Others implements Layer {
       const off = want - g.body.rotation.y;
       g.body.rotation.y += Math.atan2(Math.sin(off), Math.cos(off)) * Math.min(1, dt * 6);
       g.vehicle?.turn(now / 1000);
+      if (g.rider && g.pose) {
+        g.rolled += step;
+        const turn = g.rolled / 0.85;
+        g.vehicle?.pose?.(g.rolled, 0, turn);
+        g.rider.sit(g.pose, { turn, speed: step / Math.max(dt, 0.001), time: now / 1000 });
+      }
       if (g.bubble && now > g.until) {
         drop(g.bubble);
         g.bubble = null;
