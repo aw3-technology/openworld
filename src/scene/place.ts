@@ -959,7 +959,7 @@ export class PlaceScene {
         if (n >= pools[which].instanceMatrix.count) return;
         const [de, dn] = [Math.cos(p.angle), Math.sin(p.angle)];
         const rise = !driving || p.up !== undefined ? 0 : (this.ground(p.east + de, p.north + dn) - this.ground(p.east - de, p.north - dn)) / 2;
-        this.pose.position.set(p.east, p.up !== undefined || driving ? up + y : up + (this.pavement(p.east, p.north) ? PAVEMENT_Y : 0.1), -p.north);
+        this.pose.position.set(p.east, p.up !== undefined || driving ? up + y : this.floor(p.east, p.north), -p.north);
         this.pose.rotation.set(0, p.angle, driving ? Math.atan(rise) : 0, 'YXZ');
         this.pose.scale.setScalar(Math.max(0.001, p.scale) * (driving ? 1 : 0.92 + hash(l.seed + i * 3) * 0.16));
         this.pose.updateMatrix();
