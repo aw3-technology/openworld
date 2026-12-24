@@ -58,20 +58,19 @@ const clockText = (place: Place, time: Date) =>
   clock(place.timezone, undefined, 'numeric').format(time);
 
 const buildAway = async (place: Place, features: Features, terrain: Terrain, details: Details | null): Promise<City> => {
-  const half = <T>(half: 'houses' | 'streets') => new Promise<T>((done, fail) => {
+  const build = <T>(part: 'houses' | 'more houses' | 'roads' | 'kerbs') => new Promise<T>((done, fail) => {
+    // It closes itself, once it has also kept a copy for next time.
     const worker = new Worker(new URL('./scene/build.worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (e) => {
-      worker.terminate();
-      done(e.data);
-    };
+    const failed = (why: string) => fail(new Error(`The city couldn’t be built: ${why}`));
+    worker.onmessage = ({ data }) => (data.failed ? failed(data.failed) : done(data));
     worker.onerror = (e) => {
       worker.terminate();
-      fail(new Error(`The city couldn’t be built: ${e.message}`));
+      failed(e.message);
     };
-    worker.postMessage({ half, place, features, terrain, props: details?.props });
+    worker.postMessage({ part, place, features, terrain, props: details?.props });
   });
-  const [houses, streets] = await Promise.all([half<Pick<City, 'buildings'>>('houses'), half<Omit<City, 'buildings'>>('streets')]);
-  return { ...houses, ...streets };
+  const [houses, more, roads, kerbs] = await Promise.all([build<Pick<City, 'buildings'>>('houses'), build<Pick<City, 'buildings'>>('more houses'), build<Pick<City, 'ground' | 'edges'>>('roads'), build<Omit<City, 'buildings'>>('kerbs')]);
+  return { ...kerbs, buildings: [...houses.buildings, ...more.buildings], ground: [...roads.ground, ...kerbs.ground], edges: [...roads.edges, ...kerbs.edges] };
 };
 
 /** Soft shade in corners, and lights that glow after dark. Phones skip both to stay smooth. */

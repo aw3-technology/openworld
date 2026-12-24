@@ -3,8 +3,8 @@ import { brotliCompressSync, constants } from 'node:zlib';
 import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
-import { compact } from '../src/scene/build.ts';
 import { type CarKind, CARS, carGeometry, farCar, midCar } from '../src/modules/cars.ts';
+import { buildHouses, compact } from '../src/scene/build.ts';
 
 /** There can be hundreds of these on screen, so a few extra triangles each add up fast. */
 const triangles = (g: BufferGeometry) => (g.index ?? g.getAttribute('position')).count / 3;
@@ -43,3 +43,10 @@ test('sharing corners changes nothing you can see', () => {
   const back = [...s.index.array].flatMap((i) => [...s.position.array.slice(i * 3, i * 3 + 3), s.kind.array[i]]);
   expect(back).toEqual([...kind].flatMap((k, i) => [...position.slice(i * 3, i * 3 + 3), k]));
 });
+
+test('a district built in parts has every building once', () => {
+  const load = (f: string) => JSON.parse(readFileSync(`world/places/golden-gate/${f}.json`, 'utf8'));
+  const [place, features, terrain] = [load('place'), load('features'), load('terrain')];
+  const seen = ([0, 1] as const).flatMap((half) => buildHouses(place, features, terrain, half).buildings.flatMap((b) => b.owners.map((o) => o.index)));
+  expect(seen.sort((a, b) => a - b)).toEqual(features.buildings.map((_: unknown, i: number) => i));
+}, 60_000);

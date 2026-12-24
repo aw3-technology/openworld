@@ -1,4 +1,5 @@
 /** Checks every place in world/places and publishes them, with an index, to public/world. */
+import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Place } from '../src/geo/types.ts';
 import { validatePlace } from '../src/geo/validate.ts';
@@ -24,7 +25,11 @@ for (const entry of readdirSync(from, { withFileTypes: true })) {
     if (statSync(file).size > 12_000_000) problems.push('features.json must be under 12 MB');
     for (const p of problems) console.error(`${entry.name}: ${p}`);
     if (problems.length) failed = true;
-    else places.push(place);
+    else {
+      const all = createHash('sha256');
+      for (const f of readdirSync(dir).sort()) if (f.endsWith('.json')) all.update(f).update(readFileSync(new URL(f, dir)));
+      places.push({ ...place, made: all.digest('hex').slice(0, 12) });
+    }
   } catch (e) {
     console.error(`${entry.name}: ${(e as Error).message}`);
     failed = true;

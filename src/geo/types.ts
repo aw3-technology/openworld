@@ -21,6 +21,8 @@ export interface Place {
   builders: string[];
   license: string;
   sources: string[];
+  /** Changes whenever any of the place's files do. Filled in when the world is published. */
+  made?: string;
 }
 
 /** Punched windows, curtain wall, long bands of glass, or a workshop's big steel windows. */

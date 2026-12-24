@@ -749,10 +749,11 @@ export class PlaceScene {
           normal = normalize((viewMatrix * vec4(lift, 0.0)).xyz);`);
     };
     const meshes = this.city.ground.map((g) => new THREE.Mesh(unpack(g), material));
-    const sides = new THREE.Mesh(unpack(this.city.edges), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
-    for (const m of [sides, water, blank, ...meshes]) m.receiveShadow = true;
-    for (const m of [sides, ...meshes]) still(m);
-    this.scene.add(blank, water, sides, ...meshes);
+    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    const sides = this.city.edges.map((g) => new THREE.Mesh(unpack(g), stone));
+    for (const m of [...sides, water, blank, ...meshes]) m.receiveShadow = true;
+    for (const m of [...sides, ...meshes]) still(m);
+    this.scene.add(blank, water, ...sides, ...meshes);
     if (!land) this.scene.add(bank);
   }
 
