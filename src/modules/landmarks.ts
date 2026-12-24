@@ -3,6 +3,8 @@ import type { Features, Place, Point } from '../geo/types.ts';
 import { facadeMaterial, type FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
 import { merge, piece } from '../scene/shapes.ts';
+import { FERRY_ALONG, FERRY_ORIGIN, pierced } from './ferry.ts';
+import { ALONG, HILLSTONE, hillstone, ORIGIN } from './hillstone.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
 
@@ -108,7 +110,8 @@ interface Tools {
   put(g: Geo[] | THREE.Object3D, at: Point, along: Point, up?: number): THREE.Object3D;
 }
 
-const SAND = '#c9c3b0';
+/** The Ferry Building was repainted a warm grey in 2024. */
+const GREY = '#bcb8ac';
 
 function dial(night: { value: number }): THREE.MeshStandardMaterial {
   const c = document.createElement('canvas');
@@ -167,40 +170,97 @@ function letters(text: string, width: number, height: number, night: { value: nu
 
 function ferryBuilding({ put, site }: Tools): Made {
   const group = new THREE.Group();
-  // The city side runs along this line, with the tower standing out in the middle.
-  const u: Point = [0.591, -0.806];
+  const u = FERRY_ALONG;
   const base = 0.15;
-  const tiers: Opening[] = [{ width: 4.5, from: 0.2, to: 4.9 }, { width: 4.1, from: 6.6, to: 12.9, arched: true }];
-  const wing = (length: number, bays: number) => [...arcade(length, 15, bays, tiers, SAND), ...cornice(length, 5.6, 0.75, SAND, 0.7), ...cornice(length, 15, 0.7, SAND, 1.15)];
-  group.add(put(wing(78.3, 12), [302.95, 250.75], u, base), put(wing(79, 12), [375.1, 152.6], u, base));
-  group.add(put([...arcade(43.2, 17.5, 5, [{ width: 5.6, from: 0.2, to: 5.2 }, { width: 5.4, from: 6.8, to: 15.2, arched: true }], SAND, { depth: 1.2 }), ...cornice(43.2, 5.7, 1.1, SAND, 0.8), ...cornice(43.2, 17.5, 1, SAND, 1.4), box(43.2, 1.2, 1, 0, 19.4, 0.5, SAND)], [331.8, 196.55], u, base));
-  // The water side.
-  group.add(put([...arcade(201, 15, 31, tiers, SAND), ...cornice(201, 15, 0.7, SAND, 1.15)], [377.6, 229], [-u[0], -u[1]], base));
-  // The long skylight over the market hall.
-  const ribs = Array.from({ length: 41 }, (_, i) => gable(0.25, 13.4, 4.4, 19.25, '#7d8488').translate(-94 + i * 4.7, 0, 0));
-  group.add(put([box(192, 3, 12.6, 0, 17.6, 0, '#b7b1a0'), gable(190, 13, 4.2, 19.1, '#9fb4bf', 0.8), ...ribs], [358.6, 215.1], u, base));
-  for (const [out, at] of [[1, [330.9, 195.9]], [-1, [377.9, 229.2]]] as [number, Point][]) {
-    const sign = letters('PORT OF SAN FRANCISCO', 34, 2.6, site.night);
-    group.add(put(sign, at, [u[0] * out, u[1] * out], out > 0 ? 22 : 18.4));
+  // Everything but the tower is laid out on the building's own plan: x along it, z towards the city.
+  const G: Geo[] = [];
+  const at = (list: Geo[], x: number, z: number, turn = 0) => G.push(...list.map((g) => g.rotateY(turn).translate(x, 0, z)));
+  // A low arch and a tall one in every bay of the wings, and round the ends.
+  const wall = (length: number, bays: number) => [
+    ...arcade(length, 15, bays, [{ width: 3, from: 0.25, to: 4.5, arched: true }, { width: 2.9, from: 6.9, to: 12.7, arched: true }], GREY, { glow: '#8a6428' }),
+    ...cornice(length, 5.5, 0.7, GREY, 0.6), ...cornice(length, 14.2, 0.7, GREY, 1), box(length, 1.1, 0.5, 0, 15.7, 0.5, GREY),
+    ...Array.from({ length: bays + 1 }, (_, k) => box(0.55, 7.6, 0.3, (k / bays - 0.5) * length, 10.2, 0.9, GREY)),
+  ];
+  at(wall(78.1, 18), -61.55, 23.7);
+  at(wall(79.9, 18), 60.65, 23.7);
+  for (const s of [-1, 1]) at(wall(47.4, 10), s * 100.5, 0.1, (s * PI) / 2);
+  // The way in: three wide bays with fan windows, two narrow ones, and pairs of columns between.
+  const [wide, narrow] = [[-8.9, 0, 8.9], [-16.8, 16.8]];
+  const portico: Geo[] = [
+    piece(pierced(-21.6, 21.6, 0, 15.2, [
+      ...wide.flatMap((x) => [{ x, wide: 5.8, from: 0.05, to: 5.6 }, { x, wide: 6.4, from: 7.1, to: 12.4, arched: true }]),
+      ...narrow.flatMap((x) => [{ x, wide: 4.2, from: 0.05, to: 6.2, arched: true }, ...[-1.5, 0, 1.5].map((d) => ({ x: x + d, wide: 1, from: 9.6, to: 11.4 }))]),
+    ], 1.2), { color: GREY }),
+    piece(new THREE.PlaneGeometry(43, 8).translate(0, 10.6, 0.12), { color: '#26323c', shine: 0.75, glow: '#8a6428' }),
+    piece(new THREE.PlaneGeometry(43, 6.4).translate(0, 3.2, 0.12), { color: '#3a3328', shine: 0.5, glow: '#c08a3c' }),
+    ...cornice(43.2, 6.2, 0.6, GREY, 0.6), ...cornice(43.2, 14.6, 0.6, GREY, 1.4), box(43.2, 1.9, 1, 0, 16.6, 0.2, GREY), ...cornice(43.2, 17.4, 0.3, GREY, 0.5),
+  ];
+  for (const x of wide) {
+    for (let k = 1; k < 8; k++) { const a = (k / 8) * PI; portico.push(box(0.09, 3.2, 0.12, 0, 1.6, 0, '#d9d5c9').rotateZ(a - PI / 2).translate(x, 9.2, 0.35)); }
+    for (const r of [1.15, 2.2]) portico.push(piece(new THREE.TorusGeometry(r, 0.06, 4, 18, PI).translate(x, 9.2, 0.35), { color: '#d9d5c9' }));
+    portico.push(box(6.4, 0.16, 0.2, x, 9.2, 0.35, '#d9d5c9'), ...[-2.1, -1.05, 0, 1.05, 2.1].map((d) => box(0.09, 2.1, 0.12, x + d, 8.15, 0.35, '#d9d5c9')));
+    portico.push(piece(new THREE.TorusGeometry(3.4, 0.24, 6, 24, PI).translate(x, 9.2, 0.6), { color: GREY }), box(0.8, 1.2, 0.5, x, 12.9, 0.75, GREY));
+    for (const d of [-2.2, -0.75, 0.75, 2.2]) portico.push(box(0.1, 5.2, 0.12, x + d, 2.6, 0.3, '#2f3234'));
   }
+  for (const x of [-20.6, -13.35, -4.45, 4.45, 13.35, 20.6]) {
+    portico.push(box(2.5, 1.5, 1.3, x, 0.75, 0.9, GREY), box(2.5, 0.9, 1.2, x, 14.1, 0.9, GREY));
+    for (const d of [-0.62, 0.62]) portico.push(drum(0.56, 0.48, 11.4, x + d, 7.2, 1, GREY, 14), box(1.15, 0.7, 1.15, x + d, 13.2, 1, GREY), box(1.15, 0.3, 1.15, x + d, 1.6, 1, GREY));
+  }
+  for (const s of [-1, 1]) portico.push(box(0.6, 17, 8.6, s * 21.4, 8.5, -4.4, GREY));
+  portico.push(box(43, 0.4, 8.6, 0, 16.9, -4.4, '#8b887f'));
+  at(portico, -0.9, 32.6);
+  // The water side is newer: a wall of glass, a green band, and a half-round window in every bay.
+  at([...arcade(201, 15, 26, [{ width: 6.9, from: 0.2, to: 4.4 }, { width: 7.1, from: 5.6, to: 8.3 }, { width: 6.6, from: 9.5, to: 13.2, arched: true }], GREY, { glass: '#3d5854', glow: '#7d6230' }), ...cornice(201, 14.2, 0.7, GREY, 0.8), box(201, 1, 0.5, 0, 15.6, 0.5, GREY), box(196, 0.25, 3, 0, 4.9, 2, '#4a4f50', 0.3), ...Array.from({ length: 27 }, (_, k) => box(0.14, 4.8, 0.14, -100.5 + k * 7.73, 2.4, 3.3, '#4a4f50', 0.3))], 0, -23.5, PI);
+  // Doors at the ends of the passages.
+  const door = [box(3.4, 3.5, 0.25, 0, 1.75, 0, '#2f3f38', 0.3), ...[-0.78, 0.78].map((x) => box(1.35, 2.7, 0.3, x, 1.5, 0, '#6b5a38', 0.7, '#e0a550'))];
+  const doors = () => door.map((g) => g.clone());
+  for (const x of [-70, 70]) { at(doors(), x, 24.6); at(doors(), x, -24.4, PI); }
+  at(doors(), 0, -24.4, PI);
+  for (const s of [-1, 1]) at(doors(), s * 101.4, 8, (s * PI) / 2);
+  // The roofs: the long one over the nave with glass along the top, and a lower one towards the water.
+  const roof = '#4a4a48';
+  at([box(200, 2.2, 13.6, 0, 17.1, 0, '#b5b0a2'), gable(200.4, 14.6, 3.9, 18.2, roof), gable(188, 4.4, 1.5, 21.4, '#8fa9ad', 0.8), ...Array.from({ length: 48 }, (_, i) => gable(0.16, 4.6, 1.6, 21.4, '#5f6668').translate(-94 + i * 4, 0, 0)),
+    ...[-1, 1].flatMap((s) => Array.from({ length: 92 }, (_, i) => box(1.4, 1, 0.12, -99 + i * 2.17, 17.3, s * 6.82, '#2c363c', 0.6, '#a8772f')))], 0, 8);
+  at([gable(200.4, 22, 2.6, 16.1, roof)], 0, -10.6);
+  // Flags along the front.
+  const flags = ['#b5313a', '#2f5f9a', '#e8e2d2', '#d08a3a', '#3f7f5a', '#7a4f9a'];
+  [-96, -77, -58, -39, -20, -7, 5, 18, 38, 57, 76, 95].forEach((x, i) => {
+    const z = Math.abs(x) < 21 ? 32 : 24;
+    at([drum(0.09, 0.05, 6.4, 0, 19.4, 0, '#dfe1e0', 6, 0.4), box(2.3, 1.4, 0.04, 1.2, 21.7, 0, flags[i % 6]), box(2.3, 0.4, 0.05, 1.2, 21.7, 0, '#f1ede2')], x, z);
+  });
+  // One sign, meant to be read from the water. From the city it's back to front.
+  const frame: Geo[] = [];
+  for (const [text, x, long] of [['PORT OF', 24, 19], ['SAN FRANCISCO', -26, 36]] as [string, number, number][]) {
+    const sign = letters(text, long, 3.4, site.night);
+    (sign.material as THREE.Material).side = THREE.DoubleSide;
+    sign.position.set(x, 25.4, -4);
+    sign.rotation.y = PI;
+    group.add(sign);
+    for (const y of [23.6, 27.2]) frame.push(box(long + 1, 0.12, 0.12, x, y, -3.8, '#3a3d3e'));
+    for (let d = -long / 2; d <= long / 2 + 0.01; d += long / 8) frame.push(box(0.12, 10, 0.12, x + d, 22.4, -3.8, '#3a3d3e'));
+  }
+  G.push(...frame);
+  const plan = put(G, FERRY_ORIGIN, u, base);
+  for (const sign of [...group.children]) plan.add(sign);
+  group.add(plan);
 
   // The tower, after the one in Seville.
   const T: Geo[] = [];
   const side = 11.6;
   const h = side / 2;
-  T.push(box(side - 1.2, 43.5, side - 1.2, 0, 21.75, 0, SAND));
+  T.push(box(side - 1.2, 43.5, side - 1.2, 0, 21.75, 0, GREY));
   T.push(...around([
-    box(2, 43.5, 0.7, -h + 1, 21.75, h - 0.35, SAND), box(2, 43.5, 0.7, h - 1, 21.75, h - 0.35, SAND),
-    ...[-1.9, 0, 1.9].flatMap((x) => [box(0.75, 9.5, 0.2, x, 25.5, h - 0.55, '#2a333b', 0.6, '#5a431f'), box(0.35, 11, 0.45, x + 0.95, 25.5, h - 0.45, SAND)]),
-    box(side - 3, 0.5, 0.6, 0, 20, h - 0.4, SAND), box(side - 3, 0.5, 0.6, 0, 31.4, h - 0.4, SAND),
-    piece(new THREE.TorusGeometry(3.55, 0.32, 8, 44).translate(0, 37, h), { color: SAND }),
+    box(2, 43.5, 0.7, -h + 1, 21.75, h - 0.35, GREY), box(2, 43.5, 0.7, h - 1, 21.75, h - 0.35, GREY),
+    ...[-1.9, 0, 1.9].flatMap((x) => [box(0.75, 9.5, 0.2, x, 25.5, h - 0.55, '#2a333b', 0.6, '#5a431f'), box(0.35, 11, 0.45, x + 0.95, 25.5, h - 0.45, GREY)]),
+    box(side - 3, 0.5, 0.6, 0, 20, h - 0.4, GREY), box(side - 3, 0.5, 0.6, 0, 31.4, h - 0.4, GREY),
+    piece(new THREE.TorusGeometry(3.55, 0.32, 8, 44).translate(0, 37, h), { color: GREY }),
   ]));
-  T.push(...collar(h, 42.4, SAND, 1.5));
-  const loggia = (half: number, y: number, high: number, open: number) => [box((half - 0.9) * 2, high, (half - 0.9) * 2, 0, y + high / 2, 0, '#8a8577'), ...around(arcade(half * 2, high, open, [{ width: (half * 2) / open - 0.8, from: 0.9, to: high - 0.8, arched: true }], SAND, { depth: 0.55, glass: '#3a3a36', glow: '#a8752c' }).map((g) => g.translate(0, y, half - 0.55)))];
-  T.push(...loggia(5.2, 43.8, 6.6, 3), ...collar(5.2, 50.2, SAND, 1.1), box(9.6, 3, 9.6, 0, 52.6, 0, SAND), ...collar(4.8, 54, SAND, 0.8));
-  T.push(...loggia(3.9, 54.8, 5.4, 3), ...collar(3.9, 60, SAND, 0.9));
-  T.push(drum(2.6, 2.6, 6, 0, 63.8, 0, '#8a8577', 20), ...Array.from({ length: 8 }, (_, i) => drum(0.34, 0.3, 5.4, Math.cos((i / 8) * PI * 2) * 3, 63.6, Math.sin((i / 8) * PI * 2) * 3, SAND, 10)), ...collar(3.1, 66.4, SAND, 0.7, 20));
-  T.push(piece(new THREE.SphereGeometry(2.7, 24, 12, 0, PI * 2, 0, PI / 2).translate(0, 67.2, 0), { color: '#9aa39b' }), drum(0.7, 0.5, 2, 0, 70.6, 0, SAND, 12), drum(0.12, 0.05, 12, 0, 77, 0, '#d9dde0', 8, 0.5), piece(new THREE.SphereGeometry(0.28, 12, 8).translate(0, 83.1, 0), { color: '#d8b04a', shine: 0.8 }), box(0.04, 1.6, 2.8, 0, 81.6, 1.45, '#b5313a'));
+  T.push(...collar(h, 42.4, GREY, 1.5));
+  const loggia = (half: number, y: number, high: number, open: number) => [box((half - 0.9) * 2, high, (half - 0.9) * 2, 0, y + high / 2, 0, '#8a8577'), ...around(arcade(half * 2, high, open, [{ width: (half * 2) / open - 0.8, from: 0.9, to: high - 0.8, arched: true }], GREY, { depth: 0.55, glass: '#3a3a36', glow: '#a8752c' }).map((g) => g.translate(0, y, half - 0.55)))];
+  T.push(...loggia(5.2, 43.8, 6.6, 3), ...collar(5.2, 50.2, GREY, 1.1), box(9.6, 3, 9.6, 0, 52.6, 0, GREY), ...collar(4.8, 54, GREY, 0.8));
+  T.push(...loggia(3.9, 54.8, 5.4, 3), ...collar(3.9, 60, GREY, 0.9));
+  T.push(drum(2.6, 2.6, 6, 0, 63.8, 0, '#8a8577', 20), ...Array.from({ length: 8 }, (_, i) => drum(0.34, 0.3, 5.4, Math.cos((i / 8) * PI * 2) * 3, 63.6, Math.sin((i / 8) * PI * 2) * 3, GREY, 10)), ...collar(3.1, 66.4, GREY, 0.7, 20));
+  T.push(piece(new THREE.SphereGeometry(2.7, 24, 12, 0, PI * 2, 0, PI / 2).translate(0, 67.2, 0), { color: '#9aa39b' }), drum(0.7, 0.5, 2, 0, 70.6, 0, GREY, 12), drum(0.12, 0.05, 12, 0, 77, 0, '#d9dde0', 8, 0.5), piece(new THREE.SphereGeometry(0.28, 12, 8).translate(0, 83.1, 0), { color: '#d8b04a', shine: 0.8 }), box(0.04, 1.6, 2.8, 0, 81.6, 1.45, '#b5313a'));
   const tower = put(T, [343.15, 204.5], u, base);
   const face = dial(site.night);
   const black = new THREE.MeshStandardMaterial({ color: '#16181a', roughness: 0.4 });
@@ -503,8 +563,13 @@ function wharfSign({ put, site }: Tools): Made {
   return { object };
 }
 
+function hillstoneRestaurant({ put, site, stone }: Tools): Made {
+  const { object, update } = hillstone(stone, site.night);
+  return { object: put(object, ORIGIN, ALONG), instead: [HILLSTONE], update };
+}
+
 const PLACES: Record<string, ((t: Tools) => Made)[]> = {
-  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, graceCathedral, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign],
+  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, graceCathedral, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant],
 };
 
 /** Buildings and monuments made by hand, because the map alone can't describe them. */

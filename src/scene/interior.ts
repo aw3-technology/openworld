@@ -4,12 +4,35 @@ import { contains } from '../geo/geometry.ts';
 import type { Building, Point, Ring, Shop } from '../geo/types.ts';
 import { figureGeometry, seated } from '../modules/figures.ts';
 import { cafeTable, isFood, withCoat, type Someone } from '../modules/folk.ts';
+import { HILLSTONE, hillstoneRoom } from '../modules/hillstone.ts';
 import { ROLES } from '../modules/roles.ts';
 import { hash } from '../sim/movers.ts';
 import { merge, moverMaterial, piece } from './shapes.ts';
 import type { Solid } from './solids.ts';
 
 export type RoomKind = 'lobby' | 'office' | 'home' | 'hotel' | 'clothes' | 'shop' | 'food' | 'library' | 'gallery';
+/** A room laid out by hand instead of filled in by the rules below. Everything is placed where it really goes on the map. */
+export interface Setting {
+  floor: string;
+  /** Colours the floor. */
+  tint: string;
+  ceiling: string;
+  wall: () => THREE.MeshStandardMaterial;
+  furniture: Record<string, () => THREE.BufferGeometry>;
+  /** `blocks` are circles you can't walk through. */
+  items: { name: string; at: Point; turn: number; blocks: { x: number; y: number; r: number }[] }[];
+  people: { role: string; at: Point; turn: number; sit: boolean; up: number; says?: string[] }[];
+  /** Hanging lamps. */
+  lamps: Point[];
+}
+const SETTINGS: Record<string, Setting> = { [HILLSTONE]: hillstoneRoom };
+interface Finish { floor: THREE.Material; wall: THREE.Material; ceiling: THREE.Material }
+const finishes = new Map<Setting, Finish>();
+const finishOf = (s: Setting): Finish => finishes.get(s) ?? finishes.set(s, {
+  floor: lit(new THREE.MeshStandardMaterial({ map: floorTexture(s.floor), color: s.tint, roughness: 0.38, side: THREE.DoubleSide }), 0.3),
+  wall: s.wall(),
+  ceiling: lit(new THREE.MeshStandardMaterial({ color: s.ceiling, roughness: 1, side: THREE.DoubleSide }), 0.3),
+}).get(s)!;
 const COAT_COLORS = ['#a63d33', '#2f4b73', '#e8e4da', '#26282c', '#4f7355', '#c99a3b', '#7d5a86', '#d58a9a'];
 
 // Furniture, each piece built once. Everything faces +x and stands on the floor.
@@ -34,7 +57,7 @@ const FURNITURE: Record<string, () => THREE.BufferGeometry> = {
   art: () => merge([box(0.6, 0.9, 0.6, 0, 0.45, 0, '#f1efe9'), piece(new THREE.TorusKnotGeometry(0.22, 0.07, 48, 8).translate(0, 1.25, 0), { color: '#a87636', shine: 0.9 })]),
 };
 const made = new Map<string, THREE.BufferGeometry>();
-const furniture = (name: string) => made.get(name) ?? made.set(name, FURNITURE[name]()).get(name)!;
+const furniture = (name: string, from = FURNITURE) => made.get(name) ?? made.set(name, from[name]()).get(name)!;
 
 /** What goes in each kind of room, and how closely. `edge` items stand against the walls. */
 const LAYOUT: Record<RoomKind, { items: [string, number][]; across: number; along: number; floor: string; people: string[]; share: number }> = {
@@ -49,7 +72,7 @@ const LAYOUT: Record<RoomKind, { items: [string, number][]; across: number; alon
   gallery: { items: [['art', 4], ['plant', 1]], across: 4.5, along: 4.5, floor: 'stone', people: ['guest', 'diner'], share: 0.25 },
 };
 
-function floorTexture(kind: string): THREE.CanvasTexture {
+export function floorTexture(kind: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
@@ -77,7 +100,7 @@ function floorTexture(kind: string): THREE.CanvasTexture {
 }
 const floors = new Map<string, THREE.Material>();
 /** Rooms have lamps, so they never go as dark as the street. */
-function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42): T {
+export function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42): T {
   const before = m.onBeforeCompile;
   const key = m.customProgramCacheKey?.() ?? '';
   m.customProgramCacheKey = () => `${key}-lit${own}`;
@@ -89,7 +112,7 @@ function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42): T {
 }
 const floorOf = (kind: string) => floors.get(kind) ?? floors.set(kind, lit(new THREE.MeshStandardMaterial({ map: floorTexture(kind), roughness: kind === 'carpet' ? 0.98 : 0.38, side: THREE.DoubleSide }))).get(kind)!;
 let kit: { wall: THREE.Material; things: THREE.Material; glass: THREE.Material; ceiling: THREE.Material; lamp: THREE.Material } | null = null;
-const materials = () => (kit ??= {
+export const materials = () => (kit ??= {
   wall: lit(new THREE.MeshStandardMaterial({ color: '#efece5', roughness: 0.9, side: THREE.DoubleSide })),
   things: lit(moverMaterial({ value: 0.35 }), 0.36),
   glass: new THREE.MeshStandardMaterial({ color: '#cfe0e6', roughness: 0.05, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide }),
@@ -152,6 +175,7 @@ export class Interior {
   private rooms = new Map<number, Room>();
   private outline: (up: number) => Outline;
   private shop: Shop | null;
+  private setting: Setting | undefined;
   private flight: number | null = null;
   private cabin = new THREE.Group();
   private doors = new THREE.Group();
@@ -161,6 +185,7 @@ export class Interior {
   constructor(solid: Solid, parts: Solid[], from: Point, ground: number, shop: Shop | null) {
     this.building = solid.building;
     this.shop = shop;
+    this.setting = SETTINGS[solid.building.id];
     this.name = shop?.name ?? solid.building.name ?? 'This building';
     const top = Math.max(solid.top, ...parts.map((p) => p.top));
     const tall = Math.max(2.9, top - ground);
@@ -241,6 +266,7 @@ export class Interior {
   /** The kind of room on each floor. Shops and cafés are the real ones; offices and homes are a fair guess. */
   kindAt(storey: number): RoomKind {
     const { name = '', facade, height } = this.building;
+    if (storey === 0 && this.setting) return 'food';
     if (storey === 0 && this.shop) return isFood(this.shop) ? 'food' : /^(clothes|shoes|boutique|department_store|jewelry|bag|fashion|tailor)$/.test(this.shop.sells ?? '') ? 'clothes' : /books/.test(this.shop.sells ?? '') ? 'library' : /art/.test(this.shop.sells ?? '') ? 'gallery' : /bank|theatre|cinema/.test(this.shop.kind) ? 'lobby' : 'shop';
     if (/macy|department store|\bmall\b|shopping|san francisco centre/i.test(name)) return storey % 3 === 2 ? 'shop' : 'clothes';
     if (storey === 0) return 'lobby';
@@ -251,6 +277,9 @@ export class Interior {
     if (this.building.use === 'office') return 'office';
     if (this.building.use === 'home' || this.building.use === 'flats') return 'home';
     return facade === 'glass' || facade === 'bands' || height > 45 ? 'office' : 'home';
+  }
+  floorName(k: number) {
+    return k ? String(k + 1) : 'Lobby';
   }
   get storey() {
     return THREE.MathUtils.clamp(Math.round((this.height - this.base) / this.storeyHeight), 0, this.storeys - 1);
@@ -414,6 +443,8 @@ export class Interior {
     const plan0 = this.outline(low + H / 2);
     const { pieces, walls: outside } = plan0;
     const kind = this.kindAt(k);
+    const setting = k === 0 ? this.setting : undefined;
+    const finish = setting && finishOf(setting);
     const own = (g: THREE.BufferGeometry, material: THREE.Material, shadow = false) => {
       const mesh = new THREE.Mesh(g, material);
       mesh.userData.own = true;
@@ -428,12 +459,12 @@ export class Interior {
       if (hole && within([rings], ...this.core!.at)) s.holes.push(new THREE.Path([[-STAIR.long, -STAIR.wide], [STAIR.long, -STAIR.wide], [STAIR.long, STAIR.wide], [-STAIR.long, STAIR.wide]].map(([x, y]) => new THREE.Vector2(...this.world(x, y)))));
       return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
     }));
-    own(slab(k > 0 && !!this.core), floorOf(LAYOUT[kind].floor));
-    own(slab(k < this.storeys - 1 && !!this.core).translate(0, H - 0.14, 0), m.ceiling, true);
+    own(slab(k > 0 && !!this.core), finish?.floor ?? floorOf(LAYOUT[kind].floor));
+    own(slab(k < this.storeys - 1 && !!this.core).translate(0, H - 0.14, 0), finish?.ceiling ?? m.ceiling, true);
 
     // Outside walls, with windows you can really look out of.
     const glassy = kind === 'office' || this.building.facade === 'glass' || (k === 0 && kind !== 'home');
-    const [sill, head] = glassy ? [0.12, Math.min(H - 0.35, 3.4)] : [0.85, Math.min(H - 0.5, 2.5)];
+    const [sill, head] = glassy ? [setting ? 0.4 : 0.12, Math.min(H - 0.35, 3.4)] : [0.85, Math.min(H - 0.5, 2.5)];
     const walls: THREE.BufferGeometry[] = [];
     const panes: THREE.BufferGeometry[] = [];
     for (const [a, b] of outside) {
@@ -453,9 +484,9 @@ export class Interior {
       };
       run(0, sill, 0.24, true);
       run(head, H - 0.14, 0.24, false);
-      const bay = glassy ? 1.6 : 2.6;
+      const bay = setting ? 3 : glassy ? 1.6 : 2.6;
       const n = Math.max(1, Math.round(long / bay));
-      const pier = glassy ? 0.05 : Math.min(0.55, long / n / 4);
+      const pier = setting ? 0.32 : glassy ? 0.05 : Math.min(0.55, long / n / 4);
       for (let j = 0; j <= n; j++) {
         const x = (j / n) * long;
         if (gap && x > gap[0] && x < gap[1]) continue;
@@ -497,7 +528,7 @@ export class Interior {
       }
     }
     const boxes = (list: THREE.BufferGeometry[]) => merge(list.map((g) => { for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n); return g; }));
-    own(boxes(walls), m.wall, true);
+    own(boxes(walls), finish?.wall ?? m.wall, true);
     if (steps.length) own(merge(steps), m.things);
     if (panes.length) own(boxes(panes), m.glass);
 
@@ -507,7 +538,7 @@ export class Interior {
     const plan = LAYOUT[kind];
     const total = plan.items.reduce((s, [, w]) => s + w, 0);
     const turn = this.core?.angle ?? Math.atan2(this.inward[1], this.inward[0]);
-    const put = new Map<string, { e: number; n: number; turn: number }[]>();
+    const put = new Map<string, { e: number; n: number; turn: number; up?: number }[]>();
     const lamps: Point[] = [];
     const xs = pieces.flatMap((r) => r[0].map((p) => p[0]));
     const ys = pieces.flatMap((r) => r[0].map((p) => p[1]));
@@ -522,13 +553,32 @@ export class Interior {
       const [u, v] = this.local(e, n);
       return Math.abs(u) < 4.6 && v > -2 && v < (this.core.lift ? 5.6 : 2);
     };
-    const seat = (role: string, at: Point, way: number, sit: boolean) => {
-      people.push({ role: ROLES[role], seed: seedOf + people.length * 5.3, at, place: this.name });
+    const seat = (role: string, at: Point, way: number, sit: boolean, up = 0, lines = ROLES[role].lines) => {
+      people.push({ role: lines === ROLES[role].lines ? ROLES[role] : { ...ROLES[role], lines }, seed: seedOf + people.length * 5.3, at, place: this.name });
       const name = `person,${role},${sit}`;
-      put.set(name, [...(put.get(name) ?? []), { e: at[0], n: at[1], turn: way }]);
+      put.set(name, [...(put.get(name) ?? []), { e: at[0], n: at[1], turn: way, up }]);
     };
+    if (setting) {
+      // Leave the way in clear, wherever that turned out to be.
+      const inWay = (e: number, n: number, r: number) => {
+        const [x, y] = [e - this.door[0], n - this.door[1]];
+        const deep = x * this.inward[0] + y * this.inward[1];
+        return deep < 1.8 + r && Math.abs(x * this.inward[1] - y * this.inward[0]) < 0.7 + r;
+      };
+      const gone: Point[] = [];
+      for (const { name, at, turn: way, blocks } of setting.items) {
+        if (blocks.some((b) => inWay(b.x, b.y, b.r))) {
+          gone.push(at);
+          continue;
+        }
+        put.set(name, [...(put.get(name) ?? []), { e: at[0], n: at[1], turn: way }]);
+        things.push(...blocks);
+      }
+      for (const p of setting.people) if (!inWay(...p.at, 0.3) && !gone.some((g) => Math.hypot(g[0] - p.at[0], g[1] - p.at[1]) < 1.3)) seat(p.role, p.at, p.turn, p.sit, p.up, p.says);
+      lamps.push(...setting.lamps);
+    }
     let index = 0;
-    for (let u = -span; u < span; u += plan.across) for (let v = -span; v < span; v += plan.along) {
+    if (!setting) for (let u = -span; u < span; u += plan.across) for (let v = -span; v < span; v += plan.along) {
       const p: Point = [cx + Math.cos(turn) * u - Math.sin(turn) * v, cy + Math.sin(turn) * u + Math.cos(turn) * v];
       index++;
       if ((index + k) % 2 === 0 && this.inRing(plan0, ...p, 0.9) && lamps.length < 90) lamps.push(p);
@@ -545,7 +595,7 @@ export class Interior {
       else seat(who, [p[0] - Math.sin(turn) * 1.25, p[1] + Math.cos(turn) * 1.25], turn + hash(index) * 6, false);
     }
     // Someone behind the counter, just to the side of the way in.
-    if (k === 0 && kind !== 'home') {
+    if (k === 0 && kind !== 'home' && !setting) {
       for (const side of [1, -1]) {
         const p: Point = [this.door[0] + this.inward[0] * 5 - this.inward[1] * side * 2.9, this.door[1] + this.inward[1] * 5 + this.inward[0] * side * 2.9];
         if (!this.inRing(plan0, ...p, 1.7) || (this.core && nearPath(p[0], p[1]))) continue;
@@ -562,10 +612,10 @@ export class Interior {
     for (const [name, spots] of put) {
       if (!spots.length) continue;
       const [, who, sit] = name.split(',');
-      const g = who ? withCoat(sit === 'true' ? seated(body(who)) : body(who).clone(), spots.length) : furniture(name);
+      const g = who ? withCoat(sit === 'true' ? seated(body(who)) : body(who).clone(), spots.length) : furniture(name, setting?.furniture);
       const mesh = new THREE.InstancedMesh(g, m.things, spots.length);
       spots.forEach((s, i) => {
-        o.position.set(s.e, 0.01, -s.n);
+        o.position.set(s.e, 0.01 + (s.up ?? 0), -s.n);
         o.rotation.y = s.turn;
         o.updateMatrix();
         mesh.setMatrixAt(i, o.matrix);
@@ -581,9 +631,9 @@ export class Interior {
       group.add(mesh);
     }
     if (lamps.length) {
-      const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.03, 0.3), m.lamp, lamps.length);
+      const mesh = new THREE.InstancedMesh(setting ? mergeGeometries([new THREE.CylinderGeometry(0.1, 0.17, 0.2, 14), new THREE.CylinderGeometry(0.006, 0.006, H - 2.99, 4).translate(0, (H - 2.89) / 2 + 0.05, 0)]) : new THREE.BoxGeometry(1.2, 0.03, 0.3), m.lamp, lamps.length);
       lamps.forEach(([e, n], i) => {
-        o.position.set(e, H - 0.17, -n);
+        o.position.set(e, setting ? 2.75 : H - 0.17, -n);
         o.rotation.y = turn;
         o.updateMatrix();
         mesh.setMatrixAt(i, o.matrix);
@@ -600,4 +650,4 @@ export class Interior {
   }
 }
 const bodies = new Map<string, THREE.BufferGeometry>();
-const body = (role: string) => bodies.get(role) ?? bodies.set(role, figureGeometry(ROLES[role].figure, 0.026)).get(role)!;
+export const body = (role: string) => bodies.get(role) ?? bodies.set(role, figureGeometry(ROLES[role].figure, 0.026)).get(role)!;

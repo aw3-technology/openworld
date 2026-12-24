@@ -547,7 +547,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     const { inside } = walker;
     if (!inside) return;
     $('lift-floors').replaceChildren(...Array.from({ length: inside.storeys }, (_, k) => inside.storeys - 1 - k).map((k) => {
-      const b = button(k ? String(k + 1) : 'Lobby', () => (levels.close(), inside.call(k)), 'button quiet');
+      const b = button(inside.floorName(k), () => (levels.close(), inside.call(k)), 'button quiet');
       b.disabled = k === inside.storey;
       return b;
     }));

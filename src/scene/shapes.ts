@@ -5,8 +5,12 @@ export function paint(g: THREE.BufferGeometry, color: string, shade = 1): THREE.
   const c = new THREE.Color(color).multiplyScalar(shade);
   const n = g.getAttribute('position').count;
   const data = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) c.toArray(data, i * 3);
-  g.setAttribute('color', new THREE.Float32BufferAttribute(data, 3));
+  for (let i = 0; i < data.length; i += 3) {
+    data[i] = c.r;
+    data[i + 1] = c.g;
+    data[i + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(data, 3));
   return g;
 }
 
@@ -39,12 +43,18 @@ export function piece(g: THREE.BufferGeometry, o: Piece): THREE.BufferGeometry {
   const glow = new THREE.Color(o.glow ?? '#000000');
   const part = new Float32Array(n * 4);
   const light = new Float32Array(n * 3);
+  const [coat, swing, hinge, shine] = [o.coat ? 1 : 0, o.swing ?? 0, o.hinge ?? 0, o.shine ?? 0];
   for (let i = 0; i < n; i++) {
-    part.set([o.coat ? 1 : 0, o.swing ?? 0, o.hinge ?? 0, o.shine ?? 0], i * 4);
-    glow.toArray(light, i * 3);
+    part[i * 4] = coat;
+    part[i * 4 + 1] = swing;
+    part[i * 4 + 2] = hinge;
+    part[i * 4 + 3] = shine;
+    light[i * 3] = glow.r;
+    light[i * 3 + 1] = glow.g;
+    light[i * 3 + 2] = glow.b;
   }
-  flat.setAttribute('part', new THREE.Float32BufferAttribute(part, 4));
-  flat.setAttribute('glow', new THREE.Float32BufferAttribute(light, 3));
+  flat.setAttribute('part', new THREE.BufferAttribute(part, 4));
+  flat.setAttribute('glow', new THREE.BufferAttribute(light, 3));
   return flat;
 }
 

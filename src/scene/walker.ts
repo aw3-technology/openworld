@@ -3,7 +3,7 @@ import { buildModel, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import type { Ride } from '../modules/transit.ts';
 import type { Look } from '../ui/phone.ts';
 import type { Point, RouteKind } from '../geo/types.ts';
-import type { Interior } from './interior.ts';
+import type { Indoors } from './hall.ts';
 import type { PlaceScene } from './place.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { moverMaterial } from './shapes.ts';
@@ -65,7 +65,7 @@ export class Walker {
   ride: Ride | null = null;
   onArrive: () => void = () => {};
   /** The building you're inside, if any. */
-  inside: Interior | null = null;
+  inside: Indoors | null = null;
   private seat = new THREE.Vector3();
   private since = 10;
   /** See through your own eyes when you're on foot. */
