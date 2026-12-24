@@ -131,33 +131,47 @@ async function route(request: Request, db: Query, salt: string): Promise<Respons
     await db('insert into makers (secret, name) values ($1, $2) on conflict (secret) do update set name = excluded.name', [s, name]);
     return json({ name });
   }
-  const me = await maker();
-
   if (path === 'here') {
     const b = await read();
-    await limit(`here:${me.id}`, 60, 60);
+    const who = secret() ?? no(401, 'Choose a name first.');
     const p = place(b.place);
     const at = [number(b.east, -5000, 5000, 'East'), number(b.north, -5000, 5000, 'North'), number(b.up, -20, 2000, 'Height'), number(b.turn, -1e4, 1e4, 'Direction')];
     const model = typeof b.model === 'string' && /^[a-z-]{1,24}$/i.test(b.model) ? b.model : null;
-    await db(`insert into presence (maker, place, east, north, up, turn, way, model, look, seen) values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb, now())
-      on conflict (maker) do update set place = excluded.place, east = excluded.east, north = excluded.north, up = excluded.up, turn = excluded.turn, way = excluded.way, model = excluded.model, look = excluded.look, seen = now()`,
-      [me.id, p, ...at, oneOf(b.way, WAYS, 'That way of travelling'), model, JSON.stringify(look(b.look))]);
+    const since = number(Number(b.since ?? 0), 0, Number.MAX_SAFE_INTEGER, 'That number');
+    // Everyone online asks this every few seconds, so it's all one trip to the database.
+    const [row] = await db<{ banned: boolean; count: number | null; people: unknown[]; messages: unknown[] }>(
+      `with me as (select id, banned from makers where secret = $1),
+      used as (
+        insert into limits (key, count, until) select 'here:' || id, 1, now() + interval '60 seconds' from me where not banned
+        on conflict (key) do update set count = case when limits.until < now() then 1 else limits.count + 1 end, until = case when limits.until < now() then excluded.until else limits.until end
+        returning count),
+      shown as (
+        insert into presence (maker, place, east, north, up, turn, way, model, look, seen)
+        select me.id, $2::text, $3::real, $4::real, $5::real, $6::real, $7::text, $8::text, $9::jsonb, now() from me, used where used.count <= 60
+        on conflict (maker) do update set place = excluded.place, east = excluded.east, north = excluded.north, up = excluded.up, turn = excluded.turn, way = excluded.way, model = excluded.model, look = excluded.look, seen = now())
+      select me.banned, (select count from used) as count,
+        (select coalesce(json_agg(near), '[]') from (
+          select k.id::text, k.name, p.east, p.north, p.up, p.turn, p.way, p.model, p.look from presence p join makers k on k.id = p.maker
+          where p.place = $2 and p.seen > now() - interval '14 seconds' and p.maker <> me.id and not k.banned and abs(p.east - $3) < ${NEAR} and abs(p.north - $4) < ${NEAR}
+          order by (p.east - $3) ^ 2 + (p.north - $4) ^ 2 limit 40) near) as people,
+        (select coalesce(json_agg(heard order by heard.id::bigint), '[]') from (
+          select m.id::text, m.text, k.name as by, k.id::text as from, m.maker = me.id as mine from messages m join makers k on k.id = m.maker
+          where m.place = $2 and m.id > $10 and m.at > now() - interval '10 minutes' and not m.hidden and not k.banned and abs(m.east - $3) < ${HEAR} and abs(m.north - $4) < ${HEAR} order by m.id desc limit 30) heard) as messages
+      from me`,
+      [who, p, ...at, oneOf(b.way, WAYS, 'That way of travelling'), model, JSON.stringify(look(b.look)), since]);
+    if (!row) no(401, 'Choose a name first.');
+    if (row.banned) no(403, 'You can’t post here any more.');
+    if ((row.count ?? 0) > 60) no(429, 'That’s a lot at once. Wait a moment, then try again.');
     // Now and then, clear out what's no longer needed.
     if (Math.random() < 0.01) {
       await db(`delete from messages where at < now() - interval '24 hours' and id not in (select target from reports where kind = 'message')`);
       await db(`delete from presence where seen < now() - interval '10 minutes'`);
       await db('delete from limits where until < now()');
     }
-    const since = number(Number(b.since ?? 0), 0, Number.MAX_SAFE_INTEGER, 'That number');
-    const [people, messages] = await Promise.all([
-      db(`select k.id::text, k.name, p.east, p.north, p.up, p.turn, p.way, p.model, p.look from presence p join makers k on k.id = p.maker
-        where p.place = $1 and p.seen > now() - interval '14 seconds' and p.maker <> $2 and not k.banned and abs(p.east - $3) < ${NEAR} and abs(p.north - $4) < ${NEAR}
-        order by (p.east - $3) ^ 2 + (p.north - $4) ^ 2 limit 40`, [p, me.id, at[0], at[1]]),
-      db(`select m.id::text, m.text, k.name as by, k.id::text as from, m.maker = $2 as mine from messages m join makers k on k.id = m.maker
-        where m.place = $1 and m.id > $5 and m.at > now() - interval '10 minutes' and not m.hidden and not k.banned and abs(m.east - $3) < ${HEAR} and abs(m.north - $4) < ${HEAR} order by m.id desc limit 30`, [p, me.id, at[0], at[1], since]),
-    ]);
-    return json({ people, messages: messages.reverse() });
+    return json({ people: row.people, messages: row.messages });
   }
+  const me = await maker();
+
   if (path === 'leave') {
     await db('delete from presence where maker = $1', [me.id]);
     return json({});

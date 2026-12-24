@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { send, still } from '../scene/shapes.ts';
 import type { Layer, Moment } from './layer.ts';
 
 export interface Spot {
@@ -52,9 +53,9 @@ export class Scatter implements Layer {
       m.receiveShadow = true;
       m.frustumCulled = false;
       m.count = 0;
-      return m;
+      return still(m);
     });
-    this.object.add(...this.meshes);
+    still(this.object).add(...this.meshes);
   }
 
   /** Puts a new one down, or shows a change right away. */
@@ -103,9 +104,10 @@ export class Scatter implements Layer {
     for (const m of this.meshes) {
       m.count = near.length;
       m.visible = near.length > 0;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.geometry.attributes.coat) m.geometry.attributes.coat.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      if (!near.length) continue;
+      send(m.instanceMatrix, near.length);
+      send(m.geometry.attributes.coat as THREE.BufferAttribute | undefined, near.length);
+      send(m.instanceColor, near.length);
     }
   }
 }

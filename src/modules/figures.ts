@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { merge } from '../scene/shapes.ts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * People, sculpted from soft shapes that melt into one another and then skinned
@@ -32,11 +32,11 @@ function distance(o: Blob, x: number, y: number, z: number): number {
 
 /** Sculpting takes a while, so everything made for one district is kept for the next. */
 const kept = new Map<string, THREE.BufferGeometry>();
-function keep(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+export function keep(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
   let g = kept.get(key);
   if (!g) kept.set(key, (g = make()));
   // Visitors with their own clothes shouldn't add up for ever.
-  if (kept.size > 160) kept.delete(kept.keys().next().value!);
+  if (kept.size > 240) kept.delete(kept.keys().next().value!);
   return g.clone();
 }
 /** Wraps a mesh round the blobs (surface nets). `flat` squashes front to back. */
@@ -289,5 +289,48 @@ function sculpt(f: Figure, cell: number): THREE.BufferGeometry {
     if (f.cane && s > 0) arm.push(blob([0.1, 0.84, s * 0.2 * w], [0.16, 0.02, s * 0.22 * w], 0.013, 0.011, PLAIN, '#4d3322', 0.5));
     return [wrap(leg, cell, 0.011, 1, s, 0.9), wrap(arm, cell, 0.011, 1, -s * 0.75, 1.4)];
   });
-  return merge([wrap(head, Math.min(cell, cell * 0.72), 0.008, 1, 0, 0), wrap(torso, cell, 0.024, 0.72, 0, 0), ...limbs]);
+  // Corners stay shared, so each is only worked out once.
+  return mergeGeometries([wrap(head, Math.min(cell, cell * 0.72), 0.008, 1, 0, 0), wrap(torso, cell, 0.024, 0.72, 0, 0), ...limbs]);
+}
+
+/** The same person in about a hundred triangles, for when they're only a few pixels tall. */
+export const farFigure = (f: Figure) => keep(`far ${JSON.stringify(f)}`, () => sketch(f));
+function sketch(f: Figure): THREE.BufferGeometry {
+  const limb = (a: V, b: V, ra: number, rb: number, kind: number, { color = '#ffffff', swing = 0, hinge = 0, sides = 5, deep = 1, cuts = 1 } = {}) => {
+    const [from, to] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
+    const way = to.clone().sub(from);
+    const g = new THREE.CylinderGeometry(rb, ra, way.length(), sides, cuts, true).scale(deep, 1, 1);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize()));
+    return dress(g.translate(...from.add(to).multiplyScalar(0.5).toArray()), kind, color, swing, hinge);
+  };
+  const dress = (g: THREE.BufferGeometry, kind: number, color: string, swing = 0, hinge = 0) => {
+    const n = g.getAttribute('position').count;
+    const c = new THREE.Color(color);
+    g.deleteAttribute('uv');
+    g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+    g.setAttribute('part', new THREE.BufferAttribute(Float32Array.from({ length: n * 4 }, (_, i) => [kind, swing, hinge, 0][i % 4]), 4));
+    g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    return g;
+  };
+  const w = f.broad;
+  const long = f.top === 'coat' ? 0.7 : f.top === 'dress' ? 0.62 : 0.88;
+  const bare = f.top === 'dress' || !!f.legs;
+  const arms = f.top === 'tee' || f.top === 'dress' || f.top === 'tank' ? SKIN : COAT;
+  const vest = f.over === 'vest' ? { color: '#f26a12' } : {};
+  const parts = [
+    dress(new THREE.SphereGeometry(0.1, 6, 4).translate(0.015, 1.63, 0), SKIN, '#ffffff'),
+    limb([0, 1.42, 0], [0, 1.56, 0], 0.055, 0.05, SKIN),
+    limb([0, 1.1, 0], [0, 1.46, 0], 0.17 * w, 0.17 * w, f.over === 'vest' ? PLAIN : COAT, { sides: 7, deep: 0.66, ...vest }),
+    limb([0, long, 0], [0, 1.1, 0], long < 0.8 ? 0.2 : 0.17, 0.17 * w, f.over === 'vest' ? PLAIN : COAT, { sides: 7, deep: 0.72, ...vest }),
+  ];
+  if (f.hair !== 'bald') parts.push(dress(new THREE.SphereGeometry(f.hair === 'scarf' || f.hair === 'long' ? 0.125 : 0.112, 6, 3, 0, Math.PI * 2, 0, f.hair === 'long' || f.hair === 'scarf' ? 2.2 : 1.6).rotateZ(0.35).translate(-0.012, 1.655, 0), PLAIN, f.hairColor));
+  if (f.bag) parts.push(dress(new THREE.BoxGeometry(0.18, 0.4, 0.28).translate(-0.22, 1.2, 0), PLAIN, '#33383d'));
+  for (const s of [-1, 1]) {
+    parts.push(
+      limb([-0.01, 0.02, s * 0.085], [0, 0.92, s * 0.08], 0.05, 0.085, bare ? SKIN : LEGS, { swing: s, hinge: 0.9, cuts: 2 }),
+      limb([0.05, 0.84, s * 0.215 * w], [0, 1.44, s * 0.185 * w], 0.038, 0.06, arms, { swing: -s * 0.75, hinge: 1.4 }),
+      dress(new THREE.BoxGeometry(0.24, 0.07, 0.085).translate(0.035, 0.035, s * 0.088), PLAIN, '#d8d5cd', s, 0.9),
+    );
+  }
+  return mergeGeometries(parts);
 }

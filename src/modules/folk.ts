@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Details, Features, Point, Shop } from '../geo/types.ts';
 import { merge, moverMaterial, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
-import { figureGeometry, seated } from './figures.ts';
+import { farFigure, figureGeometry, seated } from './figures.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { ROLES, type Role } from './roles.ts';
 import { Scatter, type Spot } from './scatter.ts';
@@ -182,8 +182,8 @@ export class Folk implements Layer {
       const role = ROLES[id];
       const tint = new THREE.Color(role.coat);
       const spots = this.crowd.filter((s) => s.role.id === id && String(s.sit) === sit).map((s): Spot => ({ east: s.at[0], north: s.at[1], up: site.floor(...s.at), turn: s.turn, scale: 0.94 + hash(s.seed) * 0.12, tint, tone: hash(s.seed * 1.9) }));
-      for (const [cell, from, range, max] of few ? [[0.04, 0, 90, 40]] : [[0.021, 0, 34, 24], [0.05, 34, 190, 90]]) {
-        const g = figureGeometry(role.figure, cell);
+      for (const [cell, from, range, max] of few ? [[0.05, 0, 40, 24], [0, 40, 90, 40]] : [[0.021, 0, 20, 24], [0.05, 20, 75, 40], [0, 75, 190, 90]]) {
+        const g = cell ? figureGeometry(role.figure, cell) : farFigure(role.figure);
         const pool = new Scatter(spots, [{ geometry: withCoat(sit === 'true' ? seated(g) : g, max), material: this.material }], { from, range, max, step: 5, shadow: true });
         this.pools.push(pool);
         this.object.add(pool.object);
@@ -194,6 +194,8 @@ export class Folk implements Layer {
   }
   private material = moverMaterial({ value: 0 });
   private stalls: Scatter[] = [];
+  private asked = -Infinity;
+  private day = '';
 
   /** Whoever is close enough to talk to. */
   nearest(e: number, n: number, reach = 2.6): Someone | null {
@@ -210,7 +212,9 @@ export class Folk implements Layer {
   update(now: Moment) {
     for (const p of this.pools) p.update(now);
     if (!this.market) return;
-    const day = now.time.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/Los_Angeles' });
+    // Which day it is hardly needs asking sixty times a second.
+    if (Math.abs(now.seconds - this.asked) > 60) [this.asked, this.day] = [now.seconds, now.time.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'America/Los_Angeles' })];
+    const { day } = this;
     this.market.visible = now.hour < 14 && ((day === 'Sat' && now.hour >= 8) || (/Tue|Thu/.test(day) && now.hour >= 10));
     if (this.market.visible) for (const p of this.stalls) p.update(now);
   }

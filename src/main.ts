@@ -3,6 +3,7 @@ import './style.css';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { N8AOPass } from 'n8ao';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { EARTH_AREA_KM2, toLatLon, toLocal } from './geo/geometry.ts';
@@ -36,13 +37,25 @@ function problem(text: string) {
   $('problem').hidden = false;
 }
 
+/** Clocks are slow to set up and asked for every frame, so each is made once. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function clock(timeZone: string, language: string | undefined, hour: '2-digit' | 'numeric') {
+  const key = `${timeZone} ${hour}`;
+  let c = clocks.get(key);
+  if (!c) clocks.set(key, (c = new Intl.DateTimeFormat(language, { timeZone, hour, minute: '2-digit' })));
+  return c;
+}
+let told = { zone: '', minute: NaN, value: 0 };
 function localMinutes(place: Place, time: Date): number {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: place.timezone, hour: '2-digit', minute: '2-digit' }).formatToParts(time);
+  const minute = Math.floor(time.getTime() / 60_000);
+  if (told.minute === minute && told.zone === place.timezone) return told.value;
+  const parts = clock(place.timezone, 'en-GB', '2-digit').formatToParts(time);
   const get = (type: string) => Number(parts.find((p) => p.type === type)!.value);
-  return (get('hour') % 24) * 60 + get('minute');
+  told = { zone: place.timezone, minute, value: (get('hour') % 24) * 60 + get('minute') };
+  return told.value;
 }
 const clockText = (place: Place, time: Date) =>
-  new Intl.DateTimeFormat(undefined, { timeZone: place.timezone, hour: 'numeric', minute: '2-digit' }).format(time);
+  clock(place.timezone, undefined, 'numeric').format(time);
 
 const buildAway = async (place: Place, features: Features, terrain: Terrain, details: Details | null): Promise<City> => {
   const half = <T>(half: 'houses' | 'streets') => new Promise<T>((done, fail) => {
@@ -67,12 +80,14 @@ function afterglow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: TH
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
   const shade = new N8AOPass(scene, camera, 1, 1);
   Object.assign(shade.configuration, { aoRadius: 4, distanceFalloff: 1, intensity: 1.8, halfRes: true, gammaCorrection: false });
-  shade.setQualityMode('Medium');
+  // Stands in for the shading when that's switched off.
+  const plain = new RenderPass(scene, camera);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.55, 0.82);
   composer.addPass(shade);
+  composer.addPass(plain);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  return { composer, bloom, shade };
+  return { composer, bloom, shade, plain };
 }
 
 /** Square kilometres built. Districts overlap, so it counts squares rather than adding up circles. */
@@ -150,13 +165,21 @@ async function start() {
   renderer.autoClear = false;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Shadows are drawn about thirty times a second, whatever the screen does.
+  renderer.shadowMap.autoUpdate = false;
+  let shadowed = 0;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
   // A city's districts share one pin.
   const pinned = places.filter((p) => !p.city || p === places.find((q) => q.city === p.city));
   const globe = new Globe(pinned);
   const clouds = new Clouds();
-  await globe.load(renderer.capabilities.getMaxAnisotropy());
+  const painted = globe.load(renderer.capabilities.getMaxAnisotropy());
+  // Coming straight to a place, you won't see the globe for a while, so the place goes first.
+  if (wanted && place.id === wanted) {
+    prepare(place).catch(() => {});
+    painted.catch((e) => console.warn('The globe didn’t load.', e));
+  } else await painted;
   /** The place itself, which arrives a little after the globe. */
   let city: { world: PlaceScene; walker: Walker; glow: ReturnType<typeof afterglow>; game?: ReturnType<typeof play>; sound?: Sound; pad?: (dt: number) => void; close: () => void } | null = null;
 
@@ -242,6 +265,8 @@ async function start() {
   /** Share of full sharpness. Automatic drops it when frames come slowly. */
   let sharpness = 1;
   let fancy = true;
+  /** Soft shade in corners. It costs more than anything else but sharpness, so it's the first to go. */
+  let shaded = true;
   const quality = $<HTMLSelectElement>('quality');
   quality.value = store.get('quality', '');
   const slow = { frames: 0, spent: 0 };
@@ -253,7 +278,8 @@ async function start() {
     const fps = slow.frames / slow.spent;
     slow.frames = slow.spent = 0;
     if (fps > 34) return;
-    if (sharpness > 0.6) sharpness = Math.max(0.55, sharpness - 0.2);
+    if (shaded && city?.glow) shaded = false;
+    else if (sharpness > 0.6) sharpness = Math.max(0.55, sharpness - 0.2);
     else if (fancy) fancy = false;
     else return;
     resize();
@@ -261,6 +287,7 @@ async function start() {
   function setQuality() {
     sharpness = quality.value === 'low' ? 0.6 : 1;
     fancy = quality.value !== 'low';
+    shaded = true;
     store.set('quality', quality.value);
     quality.blur();
     resize();
@@ -272,8 +299,14 @@ async function start() {
   function resize() {
     // Frosted glass costs a blur every frame, so slower machines get plain panels.
     document.body.toggleAttribute('data-plain', !fancy);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.75 : 2) * sharpness);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, quality.value === 'high' ? 2 : 1.5) * sharpness);
     renderer.setSize(innerWidth, innerHeight, false);
+    if (city?.glow) {
+      const { shade, plain } = city.glow;
+      shade.enabled = shaded;
+      plain.enabled = !shaded;
+      shade.setQualityMode(quality.value === 'high' ? 'Medium' : 'Performance');
+    }
     city?.glow?.composer.setPixelRatio(renderer.getPixelRatio());
     city?.glow?.composer.setSize(innerWidth, innerHeight);
   }
@@ -369,6 +402,10 @@ async function start() {
       const focus = new THREE.Vector3(0, 0, 0).lerp(walker.head, smoothstep(q, 0.3, 0.9));
       world.update(time, localMinutes(place, time) / 60, weather, focus);
       world.reflectSky(renderer);
+      if (now - shadowed > 30 || calm) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowed = now;
+      }
       if (import.meta.env.DEV && debug.eye) {
         camera.position.set(...debug.eye);
         camera.near = 0.5;
@@ -377,6 +414,8 @@ async function start() {
       }
       if (glow && fancy) {
         glow.bloom.strength = lerp(0.62, 0.05, smoothstep(world.sunAltitude, -5, 7));
+        // By day it's too faint to see.
+        glow.bloom.enabled = glow.bloom.strength > 0.06;
         renderer.autoClear = true;
         glow.composer.render(dt);
         renderer.autoClear = false;
@@ -397,7 +436,7 @@ async function start() {
 
   // The city is built on another thread, so the globe keeps turning meanwhile.
   const phone = matchMedia('(pointer: coarse)').matches;
-  const surfacesReady = loadSurfaces(phone, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const surfacesReady = loadSurfaces(true, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   let walker: Walker | null = null;
   let glow: ReturnType<typeof afterglow> | undefined;
   const chosen: PlaceScene['chosen'] = { moon: null, sea: null };
@@ -435,6 +474,8 @@ async function start() {
     if (glow) {
       glow.shade.scene = world.scene;
       glow.shade.camera = world.camera;
+      glow.plain.scene = world.scene;
+      glow.plain.camera = world.camera;
     } else if (glow === undefined) glow = afterglow(renderer, world.scene, world.camera);
     place = to;
     $('place-name').textContent = $('arrive-name').textContent = place.name;
@@ -755,6 +796,8 @@ async function start() {
 
   await open(place);
   document.body.dataset.ready = '';
+  // Now there's time, swap in the sharper surfaces.
+  if (!phone && fancy) setTimeout(() => void loadSurfaces(false, Math.min(8, renderer.capabilities.getMaxAnisotropy())), 3000);
 }
 
 start().catch((e) => {

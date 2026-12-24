@@ -4,7 +4,7 @@ import { Masts } from '../modules/masts.ts';
 import { contains, Inside, toLocal } from '../geo/geometry.ts';
 import { slopeAt } from '../geo/terrain.ts';
 import type { Bridge, Building, Details, Features, Place, Shop, StreetTrees, Terrain } from '../geo/types.ts';
-import { FIGURES, figureGeometry } from '../modules/figures.ts';
+import { farFigure, type Figure, FIGURES, figureGeometry } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
 import { Beyond, type Far } from '../modules/beyond.ts';
 import { cutOut, Horizon, shoreline, sketch } from '../modules/horizon.ts';
@@ -17,14 +17,14 @@ import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
-import { CAR_KINDS, carGeometry } from '../modules/vehicles.ts';
+import { CAR_KINDS, carGeometry, farCar } from '../modules/vehicles.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, WATER_Y, type City, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
-import { merge, moverMaterial, paint } from './shapes.ts';
+import { merge, moverMaterial, paint, send, still } from './shapes.ts';
 import { Folk } from '../modules/folk.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
@@ -55,15 +55,21 @@ const steady = (l: Lane): Stream => [l, (seconds, busy, each) => {
     if (p) each(p, i);
   }
 }];
+/** Colours by name, read once. Never change what this returns. */
+const shades = new Map<string, THREE.Color>();
+const shade = (name: string) => shades.get(name) ?? shades.set(name, new THREE.Color(name)).get(name)!;
 /** Shared by every district, because you and your car go from one to the next. */
 const NIGHT = { value: 0 };
 const CAR_RANGE = 700;
 const WALKER_RANGE = 260;
 
-const MAX_CARS = 160;
-const MAX_WALKERS = 150;
-/** People nearer than this are drawn in full detail. */
-const CLOSE = 32;
+/** How finely to draw what's within `to` metres, and how many of each kind at most. Any more get the next one down. */
+const CAR_DETAIL = [{ shape: carGeometry, to: 60, max: 40 }, { shape: farCar, to: CAR_RANGE, max: 160 }];
+const WALKER_DETAIL = [
+  { shape: (f: Figure) => figureGeometry(f, 0.021), to: 20, max: 24 },
+  { shape: (f: Figure) => figureGeometry(f, 0.05), to: 70, max: 60 },
+  { shape: farFigure, to: WALKER_RANGE, max: 150 },
+];
 
 /** Buildings laid out by hand. Add one here and people can walk into it. */
 const HALLS: HallPlan[] = [FERRY];
@@ -210,14 +216,14 @@ export class PlaceScene {
     this.walkLanes = [...bridgeWalks(bridges).map(steady), ...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     yield;
     this.cars = [];
-    for (const kind of CAR_KINDS) {
-      this.cars.push(this.addInstances(carGeometry(kind), MAX_CARS));
+    for (const { shape, max } of CAR_DETAIL) for (const kind of CAR_KINDS) {
+      this.cars.push(this.addInstances(shape(kind), max));
       yield;
     }
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [];
-    for (const cell of [0.021, 0.05]) for (const figure of FIGURES) {
-      this.people.push(this.addInstances(figureGeometry(figure, cell), cell > 0.03 ? MAX_WALKERS : 24));
+    for (const { shape, max } of WALKER_DETAIL) for (const figure of FIGURES) {
+      this.people.push(this.addInstances(shape(figure), max));
       yield;
     }
     this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
@@ -261,8 +267,11 @@ export class PlaceScene {
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
 
+    // The world itself stays put. Left alone, it would make everything in it work out its place again every frame.
+    still(this.scene);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    const fine = few ? 2048 : 4096;
+    this.sun.shadow.mapSize.set(fine, fine);
     Object.assign(this.sun.shadow.camera, { left: -300, right: 300, top: 300, bottom: -300, near: 1, far: 1800 });
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.4;
@@ -458,7 +467,7 @@ export class PlaceScene {
       const mesh = new THREE.Mesh(unpack(b.shape), material);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.owners = b.owners;
-      this.scene.add(mesh);
+      this.scene.add(still(mesh));
       return mesh;
     });
   }
@@ -576,6 +585,8 @@ export class PlaceScene {
         }`,
     });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(4000, 32, 24), material);
+    // Drawn last, so none of it is worked out behind buildings.
+    dome.renderOrder = 1;
     dome.frustumCulled = false;
     // First of all, so the hills on the horizon can go over it.
     dome.renderOrder = -100;
@@ -736,6 +747,7 @@ export class PlaceScene {
     const meshes = this.city.ground.map((g) => new THREE.Mesh(unpack(g), material));
     const sides = new THREE.Mesh(unpack(this.city.edges), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
     for (const m of [sides, water, blank, ...meshes]) m.receiveShadow = true;
+    for (const m of [sides, ...meshes]) still(m);
     this.scene.add(blank, water, sides, ...meshes);
     if (!land) this.scene.add(bank);
   }
@@ -746,7 +758,7 @@ export class PlaceScene {
     const mesh = new THREE.InstancedMesh(shape, moverMaterial(this.night), max);
     mesh.castShadow = true;
     mesh.frustumCulled = false;
-    this.scene.add(mesh);
+    this.scene.add(still(mesh));
     return mesh;
   }
 
@@ -797,7 +809,7 @@ export class PlaceScene {
       pools.setMatrixAt(i, o.matrix);
     });
     poles.castShadow = true;
-    this.scene.add(poles, bulbs, pools);
+    this.scene.add(still(poles), still(bulbs), still(pools));
   }
 
   private addRain() {
@@ -918,25 +930,31 @@ export class PlaceScene {
     this.lightning = weather?.storm && hash(beat) < 0.3 ? Math.exp(-into * 5) * (0.6 + hash(beat + 0.5) * 0.4) : 0;
     this.dome.flash.value = calm ? this.lightning * 0.15 : this.lightning;
     this.heavens.update(lat, lon, time, dark * (1 - cloud * 0.92) * (1 - moonlight * 0.35), this.camera.position);
-    const mix = (a: string, b: string, t: number) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+    const mix = (a: string, b: string, t: number) => shade(a).clone().lerp(shade(b), t);
     this.dome.cloud.value = cloud;
     this.dome.drift.value = ((time.getTime() / 1000) * (2 + (weather?.wind ?? 8)) * 0.000004) % 1;
-    this.dome.cloudLight.value.copy(mix('#232c40', '#f4f7fa', day).lerp(new THREE.Color('#eba08c'), low * 0.42 * (1 - cloud * 0.5))).multiplyScalar(1 - cloud * 0.22);
+    this.dome.cloudLight.value.copy(mix('#232c40', '#f4f7fa', day).lerp(shade('#eba08c'), low * 0.42 * (1 - cloud * 0.5))).multiplyScalar(1 - cloud * 0.22);
     const grey = mix('#2a3040', '#b9c4ce', day);
     this.dome.top.value.copy(mix('#0a1330', '#3f86d6', day).lerp(grey, cloud * 0.55));
     this.dome.horizon.value.copy(
-      mix('#3d4668', '#cfe4f5', day).lerp(new THREE.Color('#e3a59a'), low * 0.5 * (1 - cloud * 0.6)).lerp(grey, cloud * 0.4),
+      mix('#3d4668', '#cfe4f5', day).lerp(shade('#e3a59a'), low * 0.5 * (1 - cloud * 0.6)).lerp(grey, cloud * 0.4),
     );
 
     // After dark the same light stands in for the moon.
     const up = s.altitude > -1;
-    this.sun.color.set(up ? '#fff3e0' : '#9db6e8').lerp(new THREE.Color('#ff9d5c'), up ? low * 0.7 : 0);
+    this.sun.color.set(up ? '#fff3e0' : '#9db6e8').lerp(shade('#ff9d5c'), up ? low * 0.7 : 0);
     this.sun.intensity = up ? 3.4 * THREE.MathUtils.smoothstep(s.altitude, -1, 9) * (1 - cloud * 0.75) * 1.25 + 0.05 : (0.1 + 0.6 * moonlight) * (1 - cloud * 0.6);
     const from = up ? dir.clone() : moon[1] > 0.05 ? new THREE.Vector3(...moon) : new THREE.Vector3(0.45, 0.75, 0.35).normalize();
     from.y = Math.max(from.y, 0.06);
-    this.sun.position.copy(focus).addScaledVector(from.normalize(), 700);
-    this.sun.target.position.copy(focus);
-    this.sky.color.copy(this.dome.top.value).lerp(new THREE.Color('#fff8ee'), 0.68);
+    from.normalize();
+    // Moving in whole shadow pixels keeps the edges of shadows from crawling as you walk.
+    const texel = 600 / this.sun.shadow.mapSize.x;
+    const across = new THREE.Vector3(0, 1, 0).cross(from).normalize();
+    const upward = from.clone().cross(across);
+    const aim = this.sun.target.position.copy(focus);
+    for (const axis of [across, upward]) aim.addScaledVector(axis, Math.round(focus.dot(axis) / texel) * texel - focus.dot(axis));
+    this.sun.position.copy(aim).addScaledVector(from, 700);
+    this.sky.color.copy(this.dome.top.value).lerp(shade('#fff8ee'), 0.68);
     this.sky.groundColor.set('#8d8a80').multiplyScalar(0.35 + day * 0.65);
     this.sky.intensity = 0.56 + day * 0.12 + this.dome.flash.value * 1.6;
     this.scene.environmentIntensity = 0.72 + day * (0.16 - cloud * 0.1);
@@ -967,29 +985,41 @@ export class PlaceScene {
   }
 
   private pose = new THREE.Object3D();
+  private view = new THREE.Frustum();
+  private lens = new THREE.Matrix4();
+  private around = new THREE.Sphere(new THREE.Vector3(), 18);
   private move(pools: THREE.InstancedMesh[], lanes: Stream[], colors: THREE.Color[], range: number, focus: THREE.Vector3, seconds: number, busy: number, y: number) {
     const counts = pools.map(() => 0);
     const driving = pools === this.cars;
+    const detail: { to: number; max: number }[] = driving ? CAR_DETAIL : WALKER_DETAIL;
+    const kinds = driving ? CAR_KINDS.length : FIGURES.length;
     if (driving) this.traffic = 0;
+    this.camera.updateMatrixWorld();
+    this.view.setFromProjectionMatrix(this.lens.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     for (const [l, all] of lanes) {
       if (Math.hypot(l.middle[0] - focus.x, l.middle[1] + focus.z) - l.reach > range) continue;
       all(seconds, busy, (p, i) => {
         const away = Math.hypot(p.east - focus.x, p.north + focus.z);
         if (away > range) return;
         if (driving && away < 70) this.traffic += 1 - away / 70;
-        const kinds = driving ? pools.length : FIGURES.length;
-        let which = Math.floor(hash(l.seed * 1.9 + i * 7) * kinds);
-        if (!driving && (away > CLOSE || counts[which] >= pools[which].instanceMatrix.count)) which += kinds;
+        const up = p.up ?? this.ground(p.east, p.north);
+        // Out of sight, with room for a shadow to reach back into view.
+        this.around.center.set(p.east, up, -p.north);
+        if (away > 40 && !this.view.intersectsSphere(this.around)) return;
+        const kind = Math.floor(hash(l.seed * 1.9 + i * 7) * kinds);
+        let level = detail.findIndex((d) => away <= d.to);
+        while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
+        const which = level * kinds + kind;
         if (driving && (this.transit?.blocks(p.east, p.north) || (this.yieldTo && Math.hypot(p.east - this.yieldTo.east, p.north - this.yieldTo.north) < this.yieldTo.reach))) return;
         const n = counts[which];
         if (n >= pools[which].instanceMatrix.count) return;
         const [de, dn] = [Math.cos(p.angle), Math.sin(p.angle)];
         const rise = !driving || p.up !== undefined ? 0 : (this.ground(p.east + de, p.north + dn) - this.ground(p.east - de, p.north - dn)) / 2;
-        this.pose.position.set(p.east, p.up !== undefined ? p.up + y : driving ? this.ground(p.east, p.north) + y : this.floor(p.east, p.north), -p.north);
+        this.pose.position.set(p.east, p.up !== undefined || driving ? up + y : this.floor(p.east, p.north), -p.north);
         this.pose.rotation.set(0, p.angle, driving ? Math.atan(rise) : 0, 'YXZ');
         this.pose.scale.setScalar(Math.max(0.001, p.scale) * (driving ? 1 : 0.92 + hash(l.seed + i * 3) * 0.16));
         this.pose.updateMatrix();
-        const c = driving && CAR_KINDS[which] === 'taxi' ? TAXI : driving && CAR_KINDS[which] === 'robotaxi' ? WHITE : colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
+        const c = driving && CAR_KINDS[kind] === 'taxi' ? TAXI : driving && CAR_KINDS[kind] === 'robotaxi' ? WHITE : colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
         const { coat, stride } = pools[which].geometry.attributes;
         coat.setXYZW(n, c.r, c.g, c.b, hash(l.seed * 5.3 + i));
         stride.setX(n, p.along);
@@ -999,7 +1029,11 @@ export class PlaceScene {
     }
     pools.forEach((mesh, i) => {
       mesh.count = counts[i];
-      mesh.instanceMatrix.needsUpdate = mesh.geometry.attributes.coat.needsUpdate = mesh.geometry.attributes.stride.needsUpdate = true;
+      mesh.visible = counts[i] > 0;
+      if (!counts[i]) return;
+      send(mesh.instanceMatrix, counts[i]);
+      send(mesh.geometry.attributes.coat as THREE.BufferAttribute, counts[i]);
+      send(mesh.geometry.attributes.stride as THREE.BufferAttribute, counts[i]);
     });
   }
 
