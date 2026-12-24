@@ -151,6 +151,42 @@ export const airliner = () => merge([
   piece(wing(6.3, 5.2, 2.0, 0.4, 4.4).rotateX(-Math.PI / 2).translate(-15.6, 4.9, 0), PAINT),
   ...[-1, 1].flatMap((s) => [piece(loft([[4.6, 0.95, 0.0, 1.9, 2], [3.4, 1.08, -0.13, 2.03, 2], [0.4, 0.7, 0.25, 1.65, 2]], 20).translate(0, 0, s * 5.7), PAINT), piece(new THREE.CircleGeometry(0.85, 20).rotateY(Math.PI / 2).translate(4.62, 0.95, s * 5.7), DARK), piece(box(0.2, 0.15, 0.2, -5.6, 3.4, s * 17.8), s > 0 ? { color: '#127a3a', glow: '#20ff70' } : { color: '#8a1713', glow: '#ff2413' })]),
 ]);
+/** A twin-engine fighter. The wheels are apart, so they can fold away. */
+export const jet = () => merge([
+  piece(loft([[8.4, 0.03, 1.52, 1.6, 2], [7.4, 0.27, 1.3, 1.82, 2], [5.8, 0.52, 1.08, 2.1, 2.1], [3.6, 0.68, 0.98, 2.3, 2.3], [1, 0.8, 0.95, 2.36, 2.5], [-3, 0.9, 1.0, 2.2, 2.6], [-6.4, 0.7, 1.15, 1.95, 2.6], [-7.3, 0.3, 1.35, 1.75, 2.4]], 28), PAINT),
+  piece(loft([[5.5, 0.1, 2.0, 2.1, 2.2], [4.7, 0.4, 1.95, 2.62, 2.2], [3.6, 0.48, 2.0, 2.92, 2.2], [2.3, 0.42, 2.05, 2.78, 2.2], [0.9, 0.12, 2.2, 2.4, 2.2]], 22), GLASS),
+  ...[-1, 1].flatMap((s) => [
+    piece(loft([[2.5, 0.42, 0.95, 1.98, 5], [1, 0.48, 0.92, 2.0, 5], [-4, 0.52, 0.98, 2.02, 3.4], [-6.9, 0.5, 1.08, 2.04, 2]], 22).translate(0, 0, s * 1.02), PAINT),
+    piece(box(0.04, 0.84, 0.66, 2.5, 1.46, s * 1.02), DARK),
+    piece(loft([[-6.6, 0.44, 1.12, 2.0, 2], [-7.9, 0.39, 1.17, 1.95, 2]], 22).translate(0, 0, s * 1.02), { color: '#4b4744', shine: 0.7 }),
+  ]),
+  ...pair(wing(4.1, 5.9, 1.5, 0.24, 3.5), -1.5, 1.62, 1.3, PAINT), ...pair(wing(2.4, 2.5, 1.0, 0.14, 1.8), -6.1, 1.5, 1.35, PAINT),
+  ...pair(wing(2.7, 2.7, 1.1, 0.16, 1.7).rotateX(0.28 - Math.PI / 2), -5.2, 1.9, 1.15, PAINT),
+  ...[-1, 1].map((s) => piece(box(0.35, 0.09, 0.09, -4.9, 1.62, s * 5.38), s > 0 ? { color: '#127a3a', glow: '#20ff70' } : { color: '#8a1713', glow: '#ff2413' })),
+]);
+const undercarriage = (nose: number, back: number, apart: number) => merge([[nose, 0], [back, apart], [back, -apart]].flatMap(([x, z]) => [
+  piece(rod([x, 1.2, z], [x, 0.34, z], 0.07), STEEL), piece(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 18).rotateX(Math.PI / 2).translate(x, 0.34, z), DARK),
+]));
+export const jetWheels = () => undercarriage(4.6, -2.2, 1.15);
+
+/** A business jet, with its engines by the tail. */
+export const privateJet = () => merge([
+  piece(loft([[9.4, 0.05, 1.5, 1.62, 2], [8.7, 0.45, 1.18, 2.02, 2], [7.4, 0.86, 0.94, 2.62, 2], [5.6, 1.1, 0.85, 3.05, 2], [-3.4, 1.1, 0.85, 3.05, 2], [-6.4, 0.78, 1.4, 3.0, 2], [-9.2, 0.15, 2.35, 2.75, 2]], 30), WHITE),
+  piece(loft([[7.75, 0.4, 2.05, 2.42, 2.4], [7.1, 0.86, 2.02, 2.76, 2.4], [6.3, 0.97, 2.14, 2.9, 2.4]], 20), GLASS),
+  ...[-1, 1].flatMap((s) => [
+    ...Array.from({ length: 7 }, (_, i) => piece(box(0.46, 0.36, 0.04, 4.6 - i * 1.15, 2.24, s * 1.07), LIT)),
+    piece(box(11.5, 0.09, 0.04, 0.6, 1.72, s * 1.075), PAINT),
+    piece(loft([[-3.3, 0.5, 1.98, 2.98, 2], [-4.1, 0.56, 1.92, 3.04, 2], [-6.4, 0.34, 2.14, 2.82, 2]], 22).translate(0, 0, s * 1.72), PAINT),
+    piece(new THREE.CircleGeometry(0.44, 20).rotateY(Math.PI / 2).translate(-3.28, 2.48, s * 1.72), DARK),
+    piece(box(1.5, 0.12, 0.7, -4.9, 2.48, s * 1.1), WHITE),
+    piece(box(0.3, 0.09, 0.09, -3.1, 1.98, s * 8.95), s > 0 ? { color: '#127a3a', glow: '#20ff70' } : { color: '#8a1713', glow: '#ff2413' }),
+  ]),
+  ...pair(wing(8.2, 3.3, 1.1, 0.3, 3.1, 0.8), 0, 1.2, 0.8, { color: '#d5d9dc', shine: 0.85 }),
+  piece(wing(2.9, 3.0, 1.9, 0.24, 2.3).rotateX(-Math.PI / 2).translate(-6.7, 2.5, 0), PAINT),
+  ...pair(wing(3.1, 1.7, 0.8, 0.14, 1.1), -9.0, 5.3, 0, WHITE),
+]);
+export const privateJetWheels = () => undercarriage(6.2, -1.2, 1.5);
+
 export const quadcopter = () => merge([
   piece(loft([[0.2, 0.05, 0.12, 0.19, 3], [0.1, 0.085, 0.09, 0.22, 3], [-0.14, 0.08, 0.09, 0.21, 3], [-0.2, 0.05, 0.12, 0.19, 3]], 16), PAINT),
   ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].flatMap(([x, z]) => [piece(rod([x * 0.08, 0.16, z * 0.05], [x * 0.24, 0.18, z * 0.24], 0.014), DARK), piece(new THREE.CylinderGeometry(0.026, 0.026, 0.06, 10).translate(x * 0.24, 0.19, z * 0.24), DARK), piece(rod([x * 0.24, 0.17, z * 0.24], [x * 0.24, 0.02, z * 0.24], 0.01), DARK)]),

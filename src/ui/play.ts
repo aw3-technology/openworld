@@ -58,7 +58,7 @@ export function play({ world, walker, place, features, details, phone, hint, go,
     if (['bike', 'drive'].includes(walker.travel) && !world.clear(...here())) walker.goTo(...here());
     sync();
     const { model } = walker;
-    if (model?.flight) hint(phone ? 'Steer with the stick. Go up and down with the arrows.' : 'Steer with W A S D. Space takes you up, C brings you down.', 8000);
+    if (model?.flight) hint(phone ? 'Steer with the stick. Go up and down with the arrows.' : `Steer with W A S D. Space takes you up, C brings you down.${model.burners ? ' Hold Shift for the afterburners.' : ''}`, 8000);
     if (model?.group === 'boat') hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster.');
   };
   garage.addEventListener('change', () => {
