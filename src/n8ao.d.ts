@@ -6,6 +6,8 @@ declare module 'n8ao' {
     camera: import('three').Camera;
     constructor(scene: Scene, camera: Camera, width?: number, height?: number);
     configuration: Record<string, unknown>;
+    /** What it draws the scene into. */
+    beautyRenderTarget: import('three').WebGLRenderTarget;
     setQualityMode(mode: 'Performance' | 'Low' | 'Medium' | 'High' | 'Ultra'): void;
   }
 }
