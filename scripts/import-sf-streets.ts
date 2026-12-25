@@ -277,7 +277,10 @@ for (const b of blocks) {
   let bike: [number, number] = [cycle('left'), cycle('right')];
   r.park = park;
   const depth = () => parkedDepth(r).reduce((s, v) => s + v, 0);
-  if (!b.measured) r.width = tenth(Math.min(30, (ahead + back + (turn ? 1 : 0)) * (fast ? 3.6 : 3.2) + depth() + (bike[0] + bike[1]) * BIKE + (fast ? 1.5 : 0)));
+  // Somebody may have measured it for the map instead.
+  const said = parseFloat(t.width ?? '');
+  if (!b.measured && said >= 2.5 && said < 40) r.width = tenth(said);
+  else if (!b.measured) r.width = tenth(Math.min(30, (ahead + back + (turn ? 1 : 0)) * (fast ? 3.6 : 3.2) + depth() + (bike[0] + bike[1]) * BIKE + (fast ? 1.5 : 0)));
   const free = () => r.width - depth() - (bike[0] + bike[1]) * BIKE;
   // Cars standing nose to the kerb need room behind them.
   if (free() < (r.oneway ? 2.9 : 4.2)) for (const x of park) x[3] = 2.2;
