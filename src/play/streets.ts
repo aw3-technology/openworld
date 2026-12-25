@@ -1,3 +1,4 @@
+import { lanesFor } from '../geo/street.ts';
 import type { Point, Road } from '../geo/types.ts';
 
 /** How you're getting there. Cars keep to streets and one-way signs; people on foot can cut through parks. */
@@ -10,11 +11,15 @@ interface Link {
   name: string;
   /** Against a one-way street. */
   against: boolean;
+  /** Metres to the right of the middle that its outside lane runs. */
+  side: number;
 }
 export interface Way {
   line: Point[];
   /** The street under each stretch of the line, one fewer than its points. */
   names: string[];
+  /** How far right of the line your lane is, for each stretch. */
+  sides: number[];
   /** False when no street goes there and the line is only a direction. */
   found: boolean;
 }
@@ -69,7 +74,7 @@ export class Streets {
         const k = this.links.length;
         const one = { long, kind: r.kind, name: r.name ?? '' };
         // A link and its way back sit side by side, so k ^ 1 is the other one.
-        this.links.push({ ...one, from: a, to: b, against: false }, { ...one, from: b, to: a, against: !!r.oneway });
+        this.links.push({ ...one, from: a, to: b, against: false, side: lanesFor(r, 1).at(-1) ?? 0 }, { ...one, from: b, to: a, against: !!r.oneway, side: lanesFor(r, -1).at(-1) ?? 0 });
         this.out[a].push(k);
         this.out[b].push(k + 1);
         const [p, q] = [this.nodes[a], this.nodes[b]];
@@ -132,8 +137,8 @@ export class Streets {
     if (!s) return null;
     const [there, back] = [this.links[s.link], this.links[s.link ^ 1]];
     const point = (l: Link) => Math.atan2(this.nodes[l.to][0] - this.nodes[l.from][0], this.nodes[l.to][1] - this.nodes[l.from][1]);
-    const way = point(there.against || (!back.against && Math.cos(point(there) - heading) < 0) ? back : there);
-    const side = there.against || back.against ? 0 : 1.9;
+    const used = there.against || (!back.against && Math.cos(point(there) - heading) < 0) ? back : there;
+    const [way, side] = [point(used), used.side];
     return { at: [s.at[0] + Math.cos(way) * side, s.at[1] - Math.sin(way) * side], heading: way, away: s.away };
   }
 
@@ -149,7 +154,7 @@ export class Streets {
 
   /** The same with street names. `heading`, in radians clockwise from north, keeps you from being sent back the way you came. */
   way(a: Point, b: Point, by: By = 'drive', heading?: number): Way {
-    const straight: Way = { line: [a, b], names: [''], found: false };
+    const straight: Way = { line: [a, b], names: [''], sides: [0], found: false };
     const [s, e] = [this.snap(a, by), this.snap(b, by)];
     if (!s || !e) return straight;
     // On two networks that don't meet, or nowhere near a street at all.
@@ -237,21 +242,28 @@ export class Streets {
     chain.reverse();
     const line: Point[] = [a];
     const names: string[] = [];
-    const add = (p: Point, name: string) => {
+    const sides: number[] = [];
+    const add = (p: Point, name: string, side: number) => {
       const was = line.at(-1)!;
       if (Math.hypot(was[0] - p[0], was[1] - p[1]) < 0.3) return;
       line.push(p);
       names.push(name);
+      sides.push(side);
     };
-    add(s.at, '');
+    add(s.at, '', 0);
     const tail = chain.at(-1)!;
     // Did the trip end on the link it began on, or on one after the last?
     const whole = chain.length === 1 && goal(tail) >= (tail === s.link ? s.t : 1 - s.t);
-    for (const k of whole ? [] : chain) add(this.nodes[this.links[k].to], this.links[k].name);
-    add(e.at, this.links[e.link].name);
-    add(b, '');
+    for (const k of whole ? [] : chain) add(this.nodes[this.links[k].to], this.links[k].name, this.links[k].side);
+    // The last stretch runs whichever way it was reached.
+    const from = line.at(-1)!;
+    const l = this.links[e.link];
+    const [p, q] = [this.nodes[l.from], this.nodes[l.to]];
+    const ahead = (q[0] - p[0]) * (e.at[0] - from[0]) + (q[1] - p[1]) * (e.at[1] - from[1]) >= 0;
+    add(e.at, l.name, this.links[ahead ? e.link : e.link ^ 1].side);
+    add(b, '', 0);
     if (line.length < 2) return straight;
-    return { line, names, found: true };
+    return { line, names, sides, found: true };
   }
 }
 

@@ -1,0 +1,8 @@
+[
+{"name":"USS Pampanito Education Office","kind":"shop","sells":"gift","at":[362.8,-1830.7],"turn":40,"width":7.5,"building":"way/1164266280","height":9},
+{"name":"USS Pampanito Admissions","kind":"shop","sells":"ticket","at":[345.6,-1815.7],"turn":220,"width":3.8,"building":"way/1164266281","height":9},
+{"name":"USS Pampanito","kind":"museum","at":[345.6,-1802.4],"turn":219,"width":14,"building":"way/165601339","height":7},
+{"name":"Scoma's","kind":"restaurant","sells":"seafood","at":[213.3,-1913.5],"turn":36,"width":4.2,"building":"way/288391506","height":5},
+{"name":"The Franciscan","kind":"restaurant","sells":"seafood","at":[508.9,-1907.9],"turn":181,"width":14,"building":"way/288472567","height":9},
+{"name":"The Chowder Hut Grill","kind":"restaurant","sells":"seafood","at":[410.6,-1932.7],"turn":273,"width":7,"building":"way/37312394","height":5}
+]

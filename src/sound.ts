@@ -163,6 +163,12 @@ export class Sound {
   }
 
   /** Whatever you're on, telling people you're there. */
+  /** The tail of a skateboard hitting the ground, or all four wheels coming down. */
+  board(down: boolean) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.tone('square', [[0, down ? 150 : 310], [0.05, down ? 70 : 120]], down ? 0.12 : 0.09, 0.09, { cut: 1400 });
+    if (down) this.tone('square', [[0, 190], [0.04, 80]], 0.08, 0.07, { cut: 1100, wait: 0.035 });
+  }
   honk() {
     const { model } = this.walker;
     if (!this.ctx || this.ctx.state !== 'running' || !model) return;
@@ -217,7 +223,7 @@ export class Sound {
     }
 
     // Landing, hitting something, and tyres that have let go.
-    const thud = walker.landed();
+    const thud = walker.thump();
     if (thud > 1.2) {
       const hard = clamp(thud / 9);
       this.puff(this.brown, 'lowpass', 160 + hard * 120, 0.25 + hard * 0.75, 0.22 + hard * 0.2, this.close);

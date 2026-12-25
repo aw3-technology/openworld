@@ -14,6 +14,7 @@ import { fromLink, readMission, Run, toLink, type Mission, type Step, type Way }
 import { cityStreets } from '../play/city-streets.ts';
 import { distance as farOff, measure, pointAt, progress, type Turn, turns } from '../play/directions.ts';
 import { type By, lengthOf, Streets, type Way as Trip } from '../play/streets.ts';
+import { Combo, TRICKS, type TrickId } from '../play/tricks.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Travel, Walker } from '../scene/walker.ts';
 import { Blaze } from '../modules/blaze.ts';
@@ -91,7 +92,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     const { model } = walker;
     if (model?.flight) hint(phone ? 'Steer with the stick. Go up and down with the arrows.' : `Steer with W A S D. Space takes you up, C brings you down.${model.burners ? ' Hold Shift for the afterburners.' : ''}`, 8000);
     if (model && ['car', 'motorcycle', 'service'].includes(model.group)) hint(phone ? 'Steer with the stick. Push it all the way to go flat out.' : 'Steer with W A S D. Hold Shift to go flat out, and Space for the handbrake.', 7000);
-    if (model && ['board', 'bike'].includes(model.group)) hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster, and press Space to hop.', 6000);
+    if (model && model.id !== 'skateboard' && ['board', 'bike'].includes(model.group)) hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster, and press Space to hop.', 6000);
+    if (model?.id === 'skateboard') hint(phone ? 'Push the stick to ride. Tap a trick to do it.' : 'Space to ollie. K kickflip, L heelflip, O pop shove-it, I 360 flip, U 360 spin. Land a few in a row for more points.', 12000);
     if (model?.group === 'boat') hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster.');
   };
   garage.addEventListener('change', () => {
@@ -99,6 +101,24 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     else go('walk');
     garage.blur();
   });
+
+  // Skateboard tricks
+
+  const combo = new Combo();
+  const tricks = $('tricks');
+  tricks.replaceChildren(...(Object.keys(TRICKS) as TrickId[]).map((id) => button(TRICKS[id].name, () => walker.pop(id), 'trick')));
+  walker.onTrick = (id) => {
+    combo.add(id);
+    const said = combo.names.slice(-4).join(' + ');
+    hint(`${combo.names.length > 4 ? '… + ' : ''}${said}. ${combo.points} points.`, 3000);
+  };
+  const skate = (dt: number) => {
+    const points = combo.update(dt, walker.airborne);
+    const best = store.get('skate', 0);
+    if (points <= best) return;
+    store.set('skate', points);
+    if (best) hint(`That’s your best run yet, with ${points} points.`, 4000);
+  };
 
   let offered: ParkedCar | null = null;
   const takeParked = () => {
@@ -151,11 +171,11 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     routedAs = walker.travel;
     [gone, strayed, drawn] = [0, 0, -Infinity];
     if (!target) way = null;
-    else if (!how) way = { line: [here(), target], names: [''], found: false };
+    else if (!how) way = { line: [here(), target], names: [''], sides: [0], found: false };
     else {
       const local = (p: Point) => Math.hypot(...p) < place.radius - 30;
       const facing = how === 'walk' ? undefined : walker.heading;
-      way = local(target) && local(here()) ? streets.way(here(), target, how, facing) : { line: [here(), target], names: [''], found: false };
+      way = local(target) && local(here()) ? streets.way(here(), target, how, facing) : { line: [here(), target], names: [''], sides: [0], found: false };
       if (!way.found && place.city) {
         if (everywhere) way = everywhere.way(here(), target, how, facing);
         else if (!asked) {
@@ -205,7 +225,12 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if (Math.abs(gone - drawn) > 5) {
       drawn = gone;
       const driving = walker.travel === 'drive';
-      guide.along(way.line, sums, gone, driving ? 1.9 : walker.travel === 'bike' ? 1.5 : 0, driving ? 15 : 9, height);
+      const { sides } = way;
+      const laneAt = (at: number) => {
+        const i = sums.findIndex((s) => s > at) - 1;
+        return i < 0 ? 0 : sides[i];
+      };
+      guide.along(way.line, sums, gone, walker.travel === 'walk' ? () => 0 : laneAt, driving ? 15 : 9, height);
     }
     let i = way.line.length - 1;
     while (i > 1 && sums[i - 1] > gone + 0.5) i--;
@@ -679,7 +704,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     }));
     levels.showModal();
   }
-  const table = dinner({ walker, hint, nearby: () => mobile.nearby(), chat: (who) => mobile.chat(who) });
+  const table = dinner({ walker, world, hint, nearby: () => mobile.nearby(), chat: (who) => mobile.chat(who) });
   let doorway: ReturnType<PlaceScene['doorway']> = null;
   const ORDERS = ['Coffee and something warm. You feel better already.', 'The special. It’s exactly what the city tastes like.', 'You sit for a minute and watch people go by.'];
   let ordered = 0;
@@ -700,6 +725,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       if (kind === 'food') return { text: 'Order something', act: () => hint(ORDERS[ordered++ % ORDERS.length]) };
       return null;
     }
+    const outside = walker.ride ? null : table.offer();
+    if (outside) return outside;
     if (who) return { text: `Talk to the ${who.role.title}`, act: () => mobile.chat(who) };
     if (offered) return { text: `Drive this ${modelOf(offered.kind).name.toLowerCase()}`, act: takeParked };
     if (doorway) {
@@ -762,6 +789,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     update(dt: number) {
       group.update();
       table.update(dt);
+      skate(dt);
       if (run?.update({ at: here(), way: walker.ride ? 'ride' : walker.travel, speed: walker.speed }, dt)) showStep();
       const step = run?.step;
       if (run && step?.do === 'go' && step.fire) {
@@ -774,6 +802,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       since = 0;
       mini.draw({ here: here(), look: walker.look, target, route }, walker.travel === 'fly' || walker.travel === 'sail' ? 330 : walker.travel === 'walk' ? 130 : 210);
       speed.hidden = !walker.model;
+      tricks.hidden = !(phone && walker.skating);
+      walker.sink = tricks.hidden ? 0 : 1.4;
       $('climb').hidden = !(phone && walker.model?.flight);
       if (walker.model) speed.textContent = `${Math.round(Math.abs(walker.speed) * 2.237)} mph`;
     },

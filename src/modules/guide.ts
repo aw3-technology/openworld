@@ -66,10 +66,10 @@ export class Guide implements Layer {
   }
 
   /**
-   * Lays arrows along a line, from `from` metres along it. `side` keeps them in your lane,
+   * Lays arrows along a line, from `from` metres along it. `sides` keeps them in your lane,
    * and `height` is how high up you are, so they stay on a bridge if that's where the road goes.
    */
-  along(line: Point[], sums: number[], from = 0, side = 0, gap = GAP, height = -Infinity) {
+  along(line: Point[], sums: number[], from = 0, sides: (at: number) => number = () => 0, gap = GAP, height = -Infinity) {
     const o = new THREE.Object3D();
     const total = sums.at(-1) ?? 0;
     let n = 0;
@@ -79,6 +79,7 @@ export class Guide implements Layer {
       const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (long < 0.5) continue;
       const [de, dn] = [(q[0] - p[0]) / long, (q[1] - p[1]) / long];
+      const side = sides(at);
       const [e, m] = [(p[0] + q[0]) / 2 + dn * side, (p[1] + q[1]) / 2 - de * side];
       const top = (a: number, b: number) => {
         const deck = this.under(a, b, height + 1);

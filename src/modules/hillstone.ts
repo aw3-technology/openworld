@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { away, type Block, contains } from '../geo/geometry.ts';
 import type { Point } from '../geo/types.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
+import { figureGeometry, seated } from './figures.ts';
 import type { Moment } from './layer.ts';
-import { dishOf, served } from './meal.ts';
+import { dishOf, type Seat, served } from './meal.ts';
+import { ROLES } from './roles.ts';
 import type { Setting } from '../scene/interior.ts';
 
 /**
@@ -22,7 +25,8 @@ export const ORIGIN: Point = [-688.1, 1362.5];
 export const ALONG: Point = [0.9905, 0.1374];
 const spotOf = ([e, n]: Point): Spot => [(e - ORIGIN[0]) * ALONG[0] + (n - ORIGIN[1]) * ALONG[1], (e - ORIGIN[0]) * ALONG[1] - (n - ORIGIN[1]) * ALONG[0]];
 const pointOf = ([x, z]: Spot): Point => [ORIGIN[0] + x * ALONG[0] + z * ALONG[1], ORIGIN[1] + x * ALONG[1] - z * ALONG[0]];
-const RING = ([[-680.2, 1392.7], [-685.1, 1385.8], [-687.3, 1387.6], [-691.6, 1386.8], [-688.1, 1362.5], [-677.2, 1364], [-675.6, 1366.5], [-672.2, 1364.2], [-672.7, 1363.4], [-672.5, 1362], [-668.5, 1358.9], [-657.2, 1360.9], [-658.2, 1367.2], [-653.4, 1374.2]] as Point[]).map(spotOf);
+const PLAN: Point[] = [[-680.2, 1392.7], [-685.1, 1385.8], [-687.3, 1387.6], [-691.6, 1386.8], [-688.1, 1362.5], [-677.2, 1364], [-675.6, 1366.5], [-672.2, 1364.2], [-672.7, 1363.4], [-672.5, 1362], [-668.5, 1358.9], [-657.2, 1360.9], [-658.2, 1367.2], [-653.4, 1374.2]];
+const RING = PLAN.map(spotOf);
 
 /** The dining room runs along the Embarcadero side: u goes north-west beside that wall, v comes in from it. */
 const [CORNER, FAR]: Point[] = [[-653.4, 1374.2], [-680.2, 1392.7]];
@@ -89,6 +93,29 @@ function neon(tall: number, words = 'HILLSTONE'): { shape: Geo; long: number } {
   return { shape: merge(parts).translate(-long / 2, 0, 0), long };
 }
 
+/** Someone in a booth, seen side on through the window: the usual figure, pressed nearly flat behind the glass. */
+function sitter(x: number, seed: number): Geo[] {
+  const role = ROLES[['diner', 'guest', 'office'][Math.floor(hash(seed * 1.3) * 3)]];
+  const coat = new THREE.Color(['#8c4a3e', '#3e5876', '#4f6b52', '#b9a98c', '#5a4a6b', '#a9713c'][Math.floor(hash(seed * 1.9) * 6)]);
+  const skin = new THREE.Color().setRGB(0.115, 0.055, 0.033).lerp(new THREE.Color().setRGB(0.64, 0.395, 0.285), hash(seed * 2.3));
+  const g = seated(figureGeometry(role.figure, 0.034, 0.02)).toNonIndexed();
+  const [p, n, color, part, glow] = ['position', 'normal', 'color', 'part', 'glow'].map((k) => g.getAttribute(k));
+  const c = new THREE.Color();
+  for (let k = 0; k < p.count; k++) {
+    // Bodies here take no colours of their own, so they're painted in, and lit from the lamp in front.
+    const kind = part.getX(k);
+    c.fromBufferAttribute(color as THREE.BufferAttribute, k);
+    if (kind > 2.5) c.setRGB(0.03, 0.032, 0.04);
+    else if (kind > 1.5) c.copy(skin);
+    else if (kind > 0.5) c.multiply(coat);
+    color.setXYZ(k, c.r, c.g, c.b);
+    c.multiplyScalar(0.1 + 0.3 * Math.max(0, n.getX(k) * 0.8 + n.getZ(k) * 0.4));
+    glow.setXYZ(k, c.r, c.g * 0.82, c.b * 0.6);
+    part.setXYZW(k, 0, 0, 0, 0);
+  }
+  const back = piece(new THREE.BoxGeometry(0.12, 0.72, 0.3).translate(-0.27, 0.8, 0), { color: LEATHER, glow: '#1d0405' });
+  return [back, g].map((o) => o.scale(1, 1, 0.09).translate(x, 0, -0.062));
+}
 export function hillstone(stone: THREE.Material, night: { value: number }): { object: THREE.Object3D; update(now: Moment): void } {
   const parts: Geo[] = [];
   const bricks: Geo[] = [];
@@ -104,13 +131,13 @@ export function hillstone(stone: THREE.Material, night: { value: number }): { ob
         const [x, w, seed] = [from + ((i + 0.5) / n) * long, long / n, from * 3.1 + i * 7.7 + long];
         const [wall, dark] = [['#4a2611', '#5c3216', '#3b1d0d'][Math.floor(hash(seed) * 3)], '#120905'];
         const list = [box(w, top - 1.45, 0.05, x, (top + 1.45) / 2, -0.12, '#5b4532', 0.9, wall), box(w, 0.62, 0.05, x, 1.14, -0.12, '#4a2f22', 0.9, '#2e160a'), box(w, 0.48, 0.05, x, 0.59, -0.12, '#33241c', 0.9, dark), tube(0.09, 0.05, x + w * 0.2, top - 0.42, -0.1, '#f7ead0', 0.09, 0, '#ffd08a')];
-        if (hash(seed + 2) < 0.55) list.push(piece(new THREE.CapsuleGeometry(0.2, 0.3, 3, 10).scale(1, 1, 0.1).translate(x - w * 0.15, 1.02, -0.09), { color: '#17110d' }), piece(new THREE.SphereGeometry(0.115, 12, 8).scale(1, 1.15, 0.1).translate(x - w * 0.15, 1.5, -0.09), { color: '#17110d' }));
+        if (hash(seed + 2) < 0.55) list.push(...sitter(x - w * 0.12, seed));
         return list;
       }).flat(),
        box(long, 0.1, 0.16, mid, top - 0.05, -0.05, BRONZE, 0.5), box(long, 0.36, 0.22, mid, 0.18, -0.08, BRONZE, 0.3),
       ...Array.from({ length: n + 1 }, (_, i) => box(0.07, top - 0.3, 0.16, from + (i / n) * long, top / 2 + 0.15, -0.05, BRONZE, 0.5)),
       // Shaded lamps on the tables just inside.
-      ...Array.from({ length: Math.floor(long / 2.4) }, (_, i) => box(0.42, 0.3, 0.03, from + 1.2 + i * 2.4, 1.22, -0.085, LAMP.color, 0, LAMP.glow)),
+      ...Array.from({ length: Math.floor(long / 2.4) }, (_, i) => [tube(0.13, 0.32, 0, 1.26, 0, LAMP.color, 0.13, 0, LAMP.glow), tube(0.08, 0.05, 0, 1.075, 0, '#2b1a10')].map((g) => g.scale(1, 1, 0.12).translate(from + 1.2 + i * 2.4, 0, -0.075))).flat(),
     ];
   };
   const slats = (from: number, to: number, low: number, high: number): Geo[] => {
@@ -222,7 +249,7 @@ const wicker = (): Geo[] => {
 };
 /** A round wooden table with chairs round it. */
 const outdoors = (x: number, z: number, seats: number, turn: number): Geo[] => [
-  tube(0.52, 0.05, 0, 0.75, 0, '#8b5a36', 0.52, 0.4), tube(0.04, 0.7, 0, 0.38, 0, '#33302b'), tube(0.26, 0.03, 0, 0.03, 0, '#33302b'), tube(0.045, 0.2, 0.2, 0.87, 0.1, '#f7f5ef', 0.045),
+  tube(0.52, 0.05, 0, 0.75, 0, '#8b5a36', 0.52, 0.4, '#2e1506'), tube(0.04, 0.7, 0, 0.38, 0, '#33302b'), tube(0.26, 0.03, 0, 0.03, 0, '#33302b'), tube(0.036, 0.1, 0.1, 0.825, 0.1, '#f3dcae', 0.042, 0.3, '#ff9a3a'),
   ...Array.from({ length: seats }, (_, k) => wicker().map((g) => g.translate(-0.86, 0, 0).rotateY((k / seats) * Math.PI * 2))).flat(),
 ].map((g) => g.rotateY(turn).translate(x, 0.1, z));
 /** A square sheet pulled up to a point in the middle and drawn in along its edges. */
@@ -253,6 +280,67 @@ function sail(half: number): Geo[] {
 
 /** The four sails on the back patio. The map has them as roofs. */
 export const SAILS = ['way/288473992', 'way/288473993', 'way/288473996'];
+const UMBRELLAS: Spot[] = [[6.4, 4], [10.2, 4.1], [0, 3.6]];
+const OLIVES: Spot[] = [[12, 5.6], [14.9, 5.7], [11.6, 1.3]];
+/** The low brick wall in front, with a gap to come in by. */
+const WALLS = [[-2.6, 12.4], [14.4, 27.5]];
+/** Sails over the back patio: u, v, half their width, how they're turned, and chairs beneath. */
+const SAILED = [[-4.5, 8.1, 1.95, 0.62, 4], [-1.95, 5, 1.95, 0, 4], [-8.4, 6.1, 1.8, 0.05, 4], [-6.1, 3.8, 1.8, 0.75, 3]];
+const HEDGE: [u: number, v: number][] = [[-0.6, 1.7], [-9.2, 2], [-10.7, 3.8], [-10.3, 7.5], [-8, 10.1]];
+/** Every table outside: where it is, how many chairs, and how it's turned. */
+const TABLES: [at: Spot, chairs: number, turn: number][] = (() => {
+  const back = (u: number, v: number, off = 0): Spot => {
+    const [x, z] = spotOf(within(u, v));
+    return [x + off, z];
+  };
+  return [
+    // Under the yellow umbrellas, then two drawn up to the fire.
+    ...UMBRELLAS.map((p): [Spot, number, number] => [p, 4, p[0]]), [[2.1, 2.6], 2, 0.4], [[4.4, 2.5], 2, 2.4],
+    // Under the sails, then out in the open.
+    ...SAILED.map(([u, v, , twist, n]): [Spot, number, number] => [back(u, v, 0.05), n, twist + 0.4]),
+    ...([[-2.2, 7.5], [-3.9, 5.4], [-1.9, 2.9], [-8.6, 8.4]] as const).map(([u, v]): [Spot, number, number] => [back(u, v), 3, u]),
+  ];
+})();
+/** The tables outside, for sitting at: free chairs, people in the others, and what's in the way. */
+export const hillstonePatio: { seats: Seat[]; people: { role: string; at: Point; turn: number }[]; blocks: Block[] } = (() => {
+  const line = (a: Spot, b: Spot, r: number): Block => ({ a: pointOf(a), b: pointOf(b), r });
+  const dot = (p: Spot, r: number) => line(p, p, r);
+  const back = HEDGE.map(([u, v]) => spotOf(within(u, v)));
+  const blocks = [
+    ...WALLS.map(([from, to]) => line([from, 6.85], [to, 6.85], 0.2)), line([-2.43, 0], [-2.43, 6.9], 0.2),
+    line([-2.1, 6.2], [3.8, 6.2], 0.4), line([4, 6.4], [12.2, 6.4], 0.3), line([14.7, 6.4], [17.7, 6.4], 0.3),
+    ...OLIVES.map((p) => dot(p, 0.4)), dot(spotOf(within(-6.4, 6.1)), 0.3),
+    ...back.slice(1).map((p, i) => line(back[i], p, 0.5)),
+    ...TABLES.map(([p]) => dot(p, 0.5)),
+  ];
+  const people: { role: string; at: Point; turn: number }[] = [];
+  const free: { table: Point; turn: number }[] = [];
+  const reach = (p: Point, turn: number, f: number, l = 0): Point => [p[0] + Math.cos(turn) * f - Math.sin(turn) * l, p[1] + Math.sin(turn) * f + Math.cos(turn) * l];
+  TABLES.forEach(([at, chairs, turned], i) => {
+    const table = pointOf(at);
+    for (let k = 0; k < chairs; k++) {
+      const turn = Math.atan2(ALONG[1], ALONG[0]) + turned + (k / chairs) * Math.PI * 2;
+      if (hash(i * 5.7 + k * 2.3) < 0.36) people.push({ role: ['diner', 'guest', 'office', 'elder'][Math.floor(hash(i * 3.1 + k) * 4)], at: reach(table, turn, -0.86), turn });
+      else free.push({ table, turn });
+    }
+  });
+  /** How much room there is around a spot. */
+  const room = (p: Point, table: Point) => Math.min(
+    contains(PLAN, ...p) ? -1 : 9,
+    ...people.map((o) => Math.hypot(o.at[0] - p[0], o.at[1] - p[1]) - 0.3),
+    ...blocks.filter((b) => b.a[0] !== table[0]).map((b) => away(b, ...p)),
+  );
+  const seats = free.map(({ table, turn }): Seat => {
+    // Whoever brings the food comes the clearest way, and never over your shoulder.
+    const ways = Array.from({ length: 24 }, (_, k) => (k / 24) * Math.PI * 2).filter((a) => Math.cos(a - turn) > -0.75).map((a) => ({ a, room: Math.min(...[1.15, 1.6, 2, 2.4, 2.8].map((r) => room(reach(table, a, r), table))) }));
+    const { a } = ways.sort((x, y) => y.room - x.room)[0];
+    return {
+      at: reach(table, turn, -0.86), turn, up: 0, top: 0.775, spots: [reach(table, turn, -0.33), reach(table, turn, -0.1, 0.3), reach(table, turn, -0.1, -0.3)],
+      drink: reach(table, turn, -0.3, -0.25), server: [reach(table, a, 2.8), reach(table, a, 1.15)],
+    };
+  });
+  return { seats, people, blocks };
+})();
 /** Both patios. They stay in sight through the windows when you're inside. */
 export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
   const parts: Geo[] = [];
@@ -280,8 +368,7 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
     parts.push(box(to - from, 0.07, 0.44, (from + to) / 2, 0.83, 6.85, '#7d5647'));
     for (let x = from + 1.4; x < to - 0.5; x += 3) parts.push(box(0.2, 0.13, 0.04, x, 0.5, 7.03, '#f7edd8', 0, '#ffe6b0'));
   };
-  wall(-2.6, 12.4);
-  wall(14.4, 27.5);
+  for (const [from, to] of WALLS) wall(from, to);
   bricks.push(plain(0.34, 0.8, 7, -2.43, 0.4, 3.4));
   parts.push(box(0.44, 0.07, 7.2, -2.43, 0.83, 3.4, '#7d5647'));
   rosemary([-2.1, 6.2], [3.8, 6.2], 0.8, 1.05);
@@ -298,9 +385,9 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
       parts.push(ball(0.06 + hash(i + x) * 0.07, x + Math.cos(a) * r, (pot ? 0.85 : 0.35) + up * 1.35, z + Math.sin(a) * r, ['#5b7350', '#6f8862', '#4c6643'][i % 3]));
     }
   };
-  for (const [x, z] of [[12, 5.6], [14.9, 5.7], [11.6, 1.3]]) olive(x, z, true);
+  for (const [x, z] of OLIVES) olive(x, z, true);
   // Yellow umbrellas on wooden poles.
-  for (const [x, z] of [[6.4, 4], [10.2, 4.1], [0, 3.6]]) {
+  for (const [x, z] of UMBRELLAS) {
     const cloth = new THREE.ConeGeometry(1.75, 0.7, 8, 1, true).translate(0, 2.62, 0);
     const under = cloth.clone().toNonIndexed();
     const p = under.getAttribute('position');
@@ -311,23 +398,19 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
     }
     under.computeVertexNormals();
     parts.push(piece(cloth.translate(x, 0, z), { color: '#eec03a', glow: '#3a2c05' }), piece(under.translate(x, 0, z), { color: '#e6b02c', glow: '#8a6410' }), tube(0.24, 0.16, x, 3.0, z, '#eec03a', 0.05), tube(0.035, 2.9, x, 1.5, z, '#9a5f33'));
-    parts.push(...outdoors(x, z, 4, x));
   }
-  // Two tables drawn up to the fire.
-  parts.push(...outdoors(2.1, 2.6, 2, 0.4), ...outdoors(4.4, 2.5, 2, 2.4));
+  for (const [[x, z], chairs, turn] of TABLES) parts.push(...outdoors(x, z, chairs, turn));
 
   // The back patio looks across the Embarcadero to the piers: sandy ground inside a rosemary hedge.
   const spot = (u: number, v: number) => spotOf(within(u, v));
   parts.push(slab([[-0.1, 1.1], [-9.4, 1.6], [-11, 3.6], [-10.7, 7.6], [-7.6, 11], [-4.6, 12.9], [-0.1, 8.4]].map(([u, v]) => spot(u, v)), 0.02, 0.07, '#cdb07c'));
-  const edge: Spot[] = [[-0.6, 1.7], [-9.2, 2], [-10.7, 3.8], [-10.3, 7.5], [-8, 10.1]];
-  for (let i = 1; i < edge.length; i++) rosemary(spot(...edge[i - 1]), spot(...edge[i]), 1, 1.05);
+  for (let i = 1; i < HEDGE.length; i++) rosemary(spot(...HEDGE[i - 1]), spot(...HEDGE[i]), 1, 1.05);
   olive(...spot(-6.4, 6.1), false);
   const turn = Math.atan2(spot(1, 0)[1] - spot(0, 0)[1], spot(1, 0)[0] - spot(0, 0)[0]);
-  for (const [u, v, half, twist, n] of [[-4.5, 8.1, 1.95, 0.62, 4], [-1.95, 5, 1.95, 0, 4], [-8.4, 6.1, 1.8, 0.05, 4], [-6.1, 3.8, 1.8, 0.75, 3]]) {
+  for (const [u, v, half, twist] of SAILED) {
     const [x, z] = spot(u, v);
-    parts.push(...sail(half).map((g) => g.rotateY(-turn + twist).translate(x, 0.05, z)), ...outdoors(x + 0.05, z, n, twist + 0.4));
+    parts.push(...sail(half).map((g) => g.rotateY(-turn + twist).translate(x, 0.05, z)));
   }
-  for (const [u, v] of [[-2.2, 7.5], [-3.9, 5.4], [-1.9, 2.9], [-8.6, 8.4]]) parts.push(...outdoors(...spot(u, v), 3, u));
   // Bollard lights along the far side of the path.
   for (let x = 1; x < 27; x += 6.5) parts.push(tube(0.085, 0.8, x, 0.4, 10.3, '#17191b', 0.085, 0.4), tube(0.08, 0.14, x, 0.87, 10.3, '#fff4dc', 0.08, 0, '#fff0cc'), tube(0.095, 0.05, x, 0.96, 10.3, '#17191b', 0.095, 0.4));
 

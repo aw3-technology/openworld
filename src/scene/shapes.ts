@@ -258,9 +258,9 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
       .replace('#include <color_fragment>', 'if (vShine > 1.5) diffuseColor.rgb = room(vSpot, normalize(vRay)) * vec3(0.44, 0.47, 0.47);\nelse { \n#include <color_fragment>\n}')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vShine > 1.5 ? 0.05 : mix(0.85, 0.15, vShine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vShine > 1.5 ? 0.0 : vShine * vShine * 0.18;')
-      // Polish glints; it shouldn't dazzle.
-      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45), vec3(0.0));\n#include <opaque_fragment>')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vShine > 1.5 ? (vRoom.z > 2.5 ? diffuseColor.rgb * vec3(1.0, 0.9, 0.72) * uNight * 0.9 : vec3(0.0)) : vGlow * uNight * 2.5;');
+      // Polish glints; it shouldn't dazzle, least of all by moonlight.
+      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45 * pow(0.12, uNight)), vec3(0.0));\n#include <opaque_fragment>')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vShine > 1.5 ? (vRoom.z > 2.5 ? diffuseColor.rgb * vec3(1.0, 0.9, 0.72) * uNight * 0.9 : vec3(0.0)) : vGlow * uNight * 1.7;');
   };
   return m;
 }

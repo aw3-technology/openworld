@@ -10,9 +10,10 @@
  * Property values, sales and exemptions are public too, but nobody needs them to draw a house,
  * so they're never downloaded.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { contains, signedArea, toLocal } from '../src/geo/geometry.ts';
+import { contains, signedArea } from '../src/geo/geometry.ts';
+import { dataset, onMap } from './sf-data.ts';
 import { USES, type Records, type Use } from '../src/geo/records.ts';
 import type { Features, Place, Point, Ring } from '../src/geo/types.ts';
 
@@ -23,46 +24,17 @@ const place: Place = JSON.parse(readFileSync(new URL('place.json', dir), 'utf8')
 const features: Features = JSON.parse(readFileSync(new URL('features.json', dir), 'utf8'));
 mkdirSync(a.keep, { recursive: true });
 
-/** A whole dataset, a page at a time, kept on disk. */
-async function dataset<T>(id: string, query: Record<string, string>): Promise<T[]> {
-  const file = `${a.keep}/sf-${id}.json`;
-  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
-  const all: T[] = [];
-  const most = 50_000;
-  for (;;) {
-    const url = new URL(`https://data.sf.gov/resource/${id}.json`);
-    for (const [k, v] of Object.entries({ ...query, $order: ':id', $limit: `${most}`, $offset: `${all.length}` })) url.searchParams.set(k, v);
-    let page: T[] | null = null;
-    for (let attempt = 1; !page; attempt++) {
-      try {
-        const res = await fetch(url, { headers: { 'User-Agent': 'openworld-importer/0.1' }, signal: AbortSignal.timeout(180_000) });
-        if (!res.ok) throw new Error(`answered ${res.status}`);
-        page = (await res.json()) as T[];
-      } catch (e) {
-        if (attempt > 4) throw new Error(`The city’s data service failed: ${(e as Error).message}`);
-        await new Promise((r) => setTimeout(r, 4000 * attempt));
-      }
-    }
-    all.push(...page);
-    console.log(`${id}: ${all.length} rows`);
-    if (page.length < most) break;
-  }
-  if (!all.length) throw new Error(`The city’s data service has nothing in ${id}. Check whether it has moved.`);
-  writeFileSync(file, JSON.stringify(all));
-  return all;
-}
-
 type Shape = { coordinates: [number, number][][][] };
 interface Print { mblr?: string; hgt_mediancm?: string; shape?: Shape }
 interface Lot { parcel_number: string; use_code?: string; year_property_built?: string; number_of_stories?: string; number_of_units?: string; the_geom?: { coordinates: [number, number] } }
 interface Listed { the_geom?: Shape; landmarkno?: string; name?: string; yearbuilt?: string; style?: string; archbuild?: string }
 
-const prints = await dataset<Print>('ynuv-fyni', { $select: 'mblr,hgt_mediancm,shape' });
-const lots = await dataset<Lot>('wv5m-vpq2', {
+const prints = await dataset<Print>(a.keep, 'ynuv-fyni', { $select: 'mblr,hgt_mediancm,shape' });
+const lots = await dataset<Lot>(a.keep, 'wv5m-vpq2', {
   $select: 'parcel_number,use_code,year_property_built,number_of_stories,number_of_units,the_geom',
   $where: 'closed_roll_year = 2025',
 });
-const listed = await dataset<Listed>('rzic-39gi', { $select: 'the_geom,landmarkno,name,yearbuilt,style,archbuild' });
+const listed = await dataset<Listed>(a.keep, 'rzic-39gi', { $select: 'the_geom,landmarkno,name,yearbuilt,style,archbuild' });
 
 /** Things filed by where they are, to find what's at a spot. */
 class Grid<T> {
@@ -82,7 +54,7 @@ class Grid<T> {
     return this.cells.get(`${Math.floor(e / this.size)},${Math.floor(n / this.size)}`) ?? [];
   }
 }
-const ringsOf = (s?: Shape): Ring[] => (s?.coordinates ?? []).map((poly) => poly[0].map(([lon, lat]) => toLocal(place.center, lat, lon)));
+const ringsOf = (s?: Shape): Ring[] => (s?.coordinates ?? []).map((poly) => poly[0].map(([lon, lat]) => onMap(place.center, lat, lon)));
 const near = (r: Ring) => r.some((p) => Math.hypot(...p) < place.radius + 80);
 
 interface Known { ring: Ring; height: number; lot: string }
@@ -98,7 +70,7 @@ const spots = new Grid<{ at: Point; lot: Lot }>();
 for (const lot of lots) {
   if (!lot.the_geom) continue;
   const [lon, lat] = lot.the_geom.coordinates;
-  const at = toLocal(place.center, lat, lon);
+  const at = onMap(place.center, lat, lon);
   if (Math.hypot(...at) < place.radius + 80) spots.add([at], { at, lot });
 }
 

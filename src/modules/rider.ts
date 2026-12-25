@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Move } from '../play/tricks.ts';
 import { merge, piece } from '../scene/shapes.ts';
 
 /**
@@ -109,14 +110,15 @@ export class Rider {
   /**
    * `turn` is how far the pedals have gone round and `steer` how far the bars are turned, in radians.
    * `push` runs from 0 to 1 through each kick, or is null when just rolling. `roll` is the lean into a bend.
+   * `move` is a skateboard trick, and `soak` how far the knees give on landing.
    */
-  sit(p: Pose, { turn = 0, steer = 0, push = null as number | null, roll = 0, speed = 0, time = 0, head = 0 }) {
+  sit(p: Pose, { turn = 0, steer = 0, push = null as number | null, roll = 0, speed = 0, time = 0, head = 0, move = null as Move | null, soak = 0 }) {
     this.on.value = 1;
     this.person?.position.set(0, 0, p.side ?? 0);
     const b = this.bones.value;
     const yaw = p.yaw ?? 0;
     // Crouch a little when going fast, and with each push.
-    const low = p.kicks ? Math.min(0.05, speed * 0.004) + (push === null ? 0 : 0.05 * Math.sin(push * Math.PI)) : 0;
+    const low = p.kicks ? Math.min(0.05, speed * 0.004) + (push === null ? 0 : 0.05 * Math.sin(push * Math.PI)) + (move?.tuck ?? 0) * 0.2 + soak * 0.16 : 0;
     const hips = v(p.hips[0], p.hips[1] - low + Math.sin(time * 9) * 0.0016 * Math.min(speed, 8), -roll * 0.05);
     const lean = p.lean + Math.min(0.12, speed * 0.005);
     const set = (m: M4, l: number) => m.makeTranslation(hips).multiply(new THREE.Matrix4().makeRotationY(-yaw)).multiply(new THREE.Matrix4().makeRotationZ(-l)).multiply(new THREE.Matrix4().makeTranslation(0, -HIP, 0));
@@ -134,6 +136,11 @@ export class Rider {
         ? v(p.crank[0] + Math.cos(turn + (s > 0 ? 0 : Math.PI)) * p.crank[2], p.crank[1] - Math.sin(turn + (s > 0 ? 0 : Math.PI)) * p.crank[2] + 0.075, s * 0.115)
         : s < 0 && p.left ? v(...p.left) : v(p.foot[0], p.foot[1], p.foot[2] * s);
       let tip = 0;
+      if (move) {
+        // Feet ride up with the nose, lift clear while the board turns, and the front one flicks it.
+        foot = foot.clone().add(v(0, Math.max(-0.05, Math.sin(move.nose) * foot.x) + move.clear, s < 0 ? move.out : 0));
+        tip = -move.nose * 0.6;
+      }
       if (s > 0 && push !== null) {
         // Down on the road, back along it, then up on to the deck again.
         const down = Math.min(1, push / 0.18, (1 - push) / 0.3);
@@ -156,7 +163,7 @@ export class Rider {
         const [gx, gy, gz] = p.grip;
         const z = gz * s;
         hand = v(gx - Math.sin(steer) * z - 0.035, gy + 0.03, z * Math.cos(steer));
-      } else hand = shoulder.clone().addScaledVector(side, s * (0.34 + roll * s * 0.1)).addScaledVector(facing, 0.1 + 0.05 * Math.sin(time * 1.7 + s)).add(v(0, -0.27 + Math.sin(time * 2.1 + s) * 0.03 - roll * s * 0.2, 0));
+      } else hand = shoulder.clone().addScaledVector(side, s * (0.34 + roll * s * 0.1)).addScaledVector(facing, 0.1 + 0.05 * Math.sin(time * 1.7 + s)).add(v(0, -0.27 + Math.sin(time * 2.1 + s) * 0.03 - roll * s * 0.2 + (move?.tuck ?? 0) * 0.3 + soak * 0.1, 0));
       const out = v(-0.45, p.lean > 0.6 ? -0.5 : -0.75, s * 0.75).applyAxisAngle(v(0, 1, 0), -yaw);
       const e = joint(shoulder, hand, S.distanceTo(E), E.distanceTo(W), out);
       b[at + 3].copy(bone([S, E, v(-1, 0, 0)], [shoulder, e.mid, out]));

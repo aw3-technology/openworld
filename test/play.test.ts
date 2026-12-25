@@ -67,7 +67,7 @@ test('cars keep to streets, one-way signs and the way they’re pointing', () =>
 
 test('directions say where to turn', () => {
   const line: Point[] = [[0, 0], [0, 100], [100, 100], [200, 104], [200, 300]];
-  const all = turns({ line, names: ['First Street', 'Second Street', 'Second Street', 'Third Street'], found: true });
+  const all = turns({ line, names: ['First Street', 'Second Street', 'Second Street', 'Third Street'], sides: [0, 0, 0, 0], found: true });
   expect(all.map((t) => t.text)).toEqual(['Turn right onto Second Street', 'Turn left onto Third Street', 'Arrive']);
   expect(all[0].at).toBeCloseTo(100);
 });

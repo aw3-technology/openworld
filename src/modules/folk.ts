@@ -17,6 +17,8 @@ export interface Someone {
 interface Stand extends Someone {
   turn: number;
   sit: boolean;
+  /** Height of their floor, where it isn't the ground. */
+  up?: number;
 }
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0.1) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color, shine });
@@ -49,7 +51,7 @@ export class Folk implements Layer {
   private market: THREE.Group | null = null;
   private grid = new Map<string, Stand[]>();
 
-  constructor(f: Features, details: Details, kerbs: Float32Array, site: Site, clear: (e: number, n: number) => boolean, few: boolean) {
+  constructor(f: Features, details: Details, kerbs: Float32Array, site: Site, clear: (e: number, n: number) => boolean, few: boolean, diners: { role: string; at: Point; turn: number; up: number; place: string }[] = []) {
     const props = new Map<string, Spot[]>();
     const put = (what: string, e: number, n: number, turn: number) => {
       if (!props.has(what)) props.set(what, []);
@@ -57,6 +59,7 @@ export class Folk implements Layer {
     };
     const stand = (role: string, e: number, n: number, turn: number, sit = false, place?: string) => this.crowd.push({ role: ROLES[role], seed: this.crowd.length * 3.1 + 7, at: [e, n], turn, sit, place });
 
+    for (const d of diners) this.crowd.push({ ...d, role: ROLES[d.role], seed: this.crowd.length * 3.1 + 7, sit: true });
     // Tables outside places that really serve food, wherever there's pavement for them.
     details.shops.forEach((s, i) => {
       const a = Math.PI / 2 - (s.turn * Math.PI) / 180;
@@ -82,7 +85,7 @@ export class Folk implements Layer {
     });
 
     // Crews digging up the kerbside, as there always are.
-    for (let i = 0; i < kerbs.length; i += 6) {
+    for (let i = 0; i < kerbs.length; i += 7) {
       if (hash(i * 0.37) > 0.013) continue;
       const [ax, ay, bx, by, nx, ny] = kerbs.subarray(i, i + 6);
       if (Math.hypot(bx - ax, by - ay) < 14) continue;
@@ -181,7 +184,7 @@ export class Folk implements Layer {
       const [id, sit] = kind.split(',');
       const role = ROLES[id];
       const tint = new THREE.Color(role.coat);
-      const spots = this.crowd.filter((s) => s.role.id === id && String(s.sit) === sit).map((s): Spot => ({ east: s.at[0], north: s.at[1], up: site.floor(...s.at), turn: s.turn, scale: 0.94 + hash(s.seed) * 0.12, tint, tone: hash(s.seed * 1.9) }));
+      const spots = this.crowd.filter((s) => s.role.id === id && String(s.sit) === sit).map((s): Spot => ({ east: s.at[0], north: s.at[1], up: s.up ?? site.floor(...s.at), turn: s.turn, scale: 0.94 + hash(s.seed) * 0.12, tint, tone: hash(s.seed * 1.9) }));
       for (const [cell, from, range, max] of few ? [[0.05, 0, 40, 24], [0, 40, 90, 40]] : [[0.021, 0, 20, 24], [0.05, 20, 75, 40], [0, 75, 190, 90]]) {
         const g = cell ? figureGeometry(role.figure, cell) : farFigure(role.figure);
         const pool = new Scatter(spots, [{ geometry: withCoat(sit === 'true' ? seated(g) : g, max), material: this.material }], { from, range, max, step: 5, shadow: true });
