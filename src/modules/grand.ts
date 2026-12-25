@@ -3,7 +3,7 @@ import type { Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
 import { box, cornice, drum, type Geo, gable, letters, type Made, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
-import { arch, balusters, buildingOf, chance, every, flag, mass, middle, pane, pillar, sides, palm } from './walls.ts';
+import { arch, balusters, buildingOf, chance, every, flag, mass, middle, pane, pillar, sides, sidesOf, palm } from './walls.ts';
 
 /** Union Square and the stores around it, the Metreon, and Temple Emanu-El. */
 const PI = Math.PI;
@@ -20,7 +20,7 @@ function sign(group: THREE.Group, text: string, wide: number, high: number, at: 
 }
 
 /** The Westin St. Francis of 1904: three grey stone wings side by side above Powell Street. */
-function stFrancis({ put, features, site }: Tools): Made {
+function* stFrancis({ put, features, site }: Tools): Generator<void, Made> {
   const main = buildingOf(features, 'way/1091967971');
   if (!main) throw new Error('The St. Francis isn’t here.');
   const ring = main.rings[0];
@@ -30,7 +30,7 @@ function stFrancis({ put, features, site }: Tools): Made {
   const top = main.height;
   const group = new THREE.Group();
   const g: Geo[] = [mass([ring], mid, -12, top, stone), mass([ring], mid, top, top + 0.6, light, 0.5)];
-  g.push(...sides(ring, mid, (len, i, at, out) => {
+  g.push(...(yield* sidesOf(ring, mid, (len, i, at, out) => {
     const low = site.ground(...at) - base;
     const w: Geo[] = [box(len + 0.3, 0.7, 0.8, 0, low + 9.6, 0.3, light), ...cornice(len + 0.4, top - 1.6, 0.4, light, 1.5), box(len, 0.4, 0.5, 0, top - 9.4, 0.2, light)];
     if (len < 3) return w;
@@ -47,7 +47,8 @@ function stFrancis({ put, features, site }: Tools): Made {
       sign(group, 'THE ST. FRANCIS', 17, 1.3, [at[0] + out[0], at[1] + out[1]], out, base + low + 8.9, site.night, '#d9b24a', '#ffdf9a');
     }
     return w;
-  }));
+  })));
+  yield;
   group.add(put(g, mid, [1, 0]));
   return { object: group, instead: [main.id] };
 }

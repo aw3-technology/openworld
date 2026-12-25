@@ -3,7 +3,7 @@ import type { Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
 import { around, box, collar, cornice, drum, type Geo, gable, lancet, letters, type Made, rose, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
-import { arch, balusters, buildingOf, chance, every, flag, mass, middle, pane, pillar, sides } from './walls.ts';
+import { arch, balusters, buildingOf, chance, every, flag, mass, middle, pane, pillar, sides, sidesOf } from './walls.ts';
 
 /** The grand hotels at the top of Nob Hill, built out from their real outlines. */
 const PI = Math.PI;
@@ -11,7 +11,7 @@ const SF = 'San Francisco';
 const HOME: [number, number] = [37.7936, -122.3975];
 
 /** The Fairmont of 1907: a granite palace with a colonnade, flags over the door, and the tower of 1961 behind. */
-function fairmont({ put, features, site }: Tools): Made {
+function* fairmont({ put, features, site }: Tools): Generator<void, Made> {
   const id = 'relation/6480431';
   const rings = buildingOf(features, id)?.rings;
   if (!rings) throw new Error('The Fairmont isn’t here.');
@@ -46,11 +46,13 @@ function fairmont({ put, features, site }: Tools): Made {
     }
     return w;
   };
-  g.push(...sides(rings[0], mid, wall(false)));
-  for (const r of rings.slice(1)) g.push(...sides(r, mid, wall(true), true));
+  g.push(...(yield* sidesOf(rings[0], mid, wall(false))));
+  yield;
+  for (const r of rings.slice(1)) g.push(...(yield* sidesOf(r, mid, wall(true), true)));
 
+  yield;
   // The front looks west across Mason Street: a deep porch where cars pull in, with flags along its roof.
-  g.push(...sides(rings[0], mid, (len, _i, at, out) => {
+  g.push(...(yield* sidesOf(rings[0], mid, (len, _i, at, out) => {
     if (out[0] > -0.8 || len < 30) return [];
     const low = site.ground(...at) - base;
     const wide = 32;
@@ -69,9 +71,11 @@ function fairmont({ put, features, site }: Tools): Made {
     name.rotation.y = Math.atan2(out[0], -out[1]);
     group.add(name);
     return p;
-  }));
+  })));
+  yield;
   group.add(put(g, mid, [1, 0]));
 
+  yield;
   // The tower: pale ribs, a glass lift up the outside, and the Crown Room on top.
   const tower = buildingOf(features, 'way/436477702');
   const instead = [id];
@@ -80,7 +84,7 @@ function fairmont({ put, features, site }: Tools): Made {
     const m = middle(ring);
     const high = tower.height;
     const t: Geo[] = [mass([ring], m, -10, high - 9, '#cfc9bb'), mass([ring], m, high - 9, high - 4.6, '#1f2a31', 0.9), mass([ring], m, high - 4.6, high - 3.4, '#e4dfd2', 1.6), mass([ring], m, high - 9.8, high - 9, '#e4dfd2', 1.5), mass([ring], m, high - 3.4, high, '#bdb7a9', -3)];
-    t.push(...sides(ring, m, (len, i) => {
+    t.push(...(yield* sidesOf(ring, m, (len, i) => {
       if (len < 3) return [];
       const w: Geo[] = [];
       const bays = every(len, 3.1, 0.6);
@@ -91,7 +95,8 @@ function fairmont({ put, features, site }: Tools): Made {
       w.push(piece(new THREE.PlaneGeometry(len + 1.2, 3.8).translate(0, high - 6.9, 0.98), { color: '#31424c', shine: 0.85, glow: '#c08a48' }));
       for (const x of every(len, 2.6, 0.2)) w.push(box(0.12, 4, 0.2, x, high - 6.9, 1, '#d6d1c4'));
       return w;
-    }));
+    })));
+    yield;
     // Lift cars climb the east face in the open.
     const east = Math.max(...ring.map((p) => p[0]));
     t.push(box(1.1, high - 4, 5, east - m[0] + 0.3, (high - 4) / 2, 0, '#aeb6b8', 0.5), box(1.6, 3, 2.3, east - m[0] + 0.7, high * 0.62, 0, '#ffe9bb', 0.6, '#ffcf80'));
@@ -102,7 +107,7 @@ function fairmont({ put, features, site }: Tools): Made {
 }
 
 /** The Mark Hopkins of 1926: a buff brick tower with a wing on either side of its forecourt, and the Top of the Mark. */
-function markHopkins({ put, features, site }: Tools): Made {
+function* markHopkins({ put, features, site }: Tools): Generator<void, Made> {
   const part = (n: number) => buildingOf(features, `way/136149${n}`);
   const [tower, left, right, hall, annex] = [2526, 2527, 2528, 2530, 2531].map(part);
   if (!tower || !left || !right) throw new Error('The Mark Hopkins isn’t here.');
@@ -140,14 +145,18 @@ function markHopkins({ put, features, site }: Tools): Made {
   const topOf = (b: typeof tower) => (b.ground ?? site.ground(...middle(b.rings[0]))) + b.height - base;
   const high = topOf(tower);
   block(left.rings[0], topOf(left), true);
+  yield;
   block(right.rings[0], topOf(right), true);
+  yield;
   block(tower.rings[0], high - 17, true);
+  yield;
   const own = tower.rings[0];
   // The Top of the Mark: a room of glass all the way round, under a stepped crown and a tiled roof.
   g.push(mass([own], mid, high - 17, high - 16.2, clay, 0.9), mass([own], mid, high - 16.2, high - 11.6, '#27333b', -0.5), mass([own], mid, high - 11.6, high - 10.4, clay, 0.7), mass([own], mid, high - 10.4, high - 6.5, brick, -2.6), mass([own], mid, high - 6.5, high - 5.8, clay, -1.9));
   g.push(...sides(own, mid, (len) => [piece(new THREE.PlaneGeometry(Math.max(0.5, len - 0.6), 4.3).translate(0, high - 13.9, -0.25), { color: '#3a4c57', shine: 0.85, glow: '#e0a050' }), ...every(len, 1.9, 0.1).map((x) => box(0.2, 4.6, 0.4, x, high - 13.9, -0.15, clay)), ...every(len, 3.2, 0.4).map((x) => piece(new THREE.ConeGeometry(0.4, 1.9, 4).rotateY(PI / 4).translate(x, high - 9.4, 0.2), { color: clay }))]));
   g.push(piece(new THREE.ConeGeometry(10.2, 6.6, 4).rotateY(PI / 4).scale(1, 1, 0.72).rotateY(Math.atan2(-0.815, -0.58)).translate(0, high - 2.6, 0), { color: '#a35a3f' }), drum(1.5, 1.3, 2.4, 0, high + 0.6, 0, clay, 8), ...flag(11, 0, high + 1.4, 0, ['#b22234', '#ffffff', '#b22234', '#ffffff', '#b22234'], 4));
 
+  yield;
   for (const b of [hall, annex]) {
     if (!b) continue;
     const ring = b.rings[0];
@@ -163,8 +172,10 @@ function markHopkins({ put, features, site }: Tools): Made {
     }));
   }
 
+  yield;
   const group = new THREE.Group();
   group.add(put(g, mid, [1, 0]));
+  yield;
   // The forecourt opens to the corner of California and Mason. A fountain, a glass porch and lamps.
   const out: Point = [-0.815, 0.58];
   const court = (d: number, s: number): Point => [mid[0] + out[0] * d - out[1] * s, mid[1] + out[1] * d + out[0] * s];

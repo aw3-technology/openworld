@@ -511,7 +511,9 @@ async function start() {
     const [ready] = await Promise.all([prepare(to), surfacesReady]);
     // While you're walking about, the work fits in between frames.
     const rest = city ? breather(9) : breather(40, moment);
-    const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far, ready.cover);
+    // An address can also put you somewhere else, so then everything is built first.
+    const start = city || at || location.hash ? undefined : to.spawn;
+    const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far, ready.cover, start);
     {
       // Shaders are made ready before the first look, which would otherwise stop everything for half a second.
       const from = at?.() ?? (city ? [0, 0] : to.spawn);
@@ -561,6 +563,7 @@ async function start() {
     } };
     resize();
     describe();
+    void world.finish(breather(2), renderer, !!glow && fancy, () => city?.world !== world).catch(console.error);
     if (import.meta.env.DEV) Object.assign(window, { openworld: { world, walker, globe, renderer, glow, debug, sound: city.sound, open, places } });
   }
 

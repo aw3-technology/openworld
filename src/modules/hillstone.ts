@@ -118,7 +118,7 @@ function sitter(x: number, seed: number): Geo[] {
   const back = piece(new THREE.BoxGeometry(0.12, 0.72, 0.3).translate(-0.27, 0.8, 0), { color: LEATHER, glow: '#1d0405' });
   return [back, g].map((o) => o.scale(1, 1, 0.09).translate(x, 0, -0.062));
 }
-export function hillstone(stone: THREE.Material, night: { value: number }): { object: THREE.Object3D; update(now: Moment): void } {
+export function* hillstone(stone: THREE.Material, night: { value: number }): Generator<void, { object: THREE.Object3D; update(now: Moment): void }> {
   const parts: Geo[] = [];
   const bricks: Geo[] = [];
   /** Moves things made along x, facing +z, onto the stretch of wall from a to b. */
@@ -165,6 +165,7 @@ export function hillstone(stone: THREE.Material, night: { value: number }): { ob
     // A metal canopy under the name, with lights in it.
     box(11.4 - chimney.to, 0.34, 1.5, (11.4 + chimney.to) / 2, HEAD + 0.15, 0.7, BRONZE, 0.45), ...[6.2, 8, 9.8].map((x) => tube(0.08, 0.02, x, HEAD - 0.03, 0.9, '#f7ead0', 0.08, 0, '#ffdf9e'))]));
 
+  yield;
   // The other sides of the main room: brick piers, glass between them and slats above.
   const side = (a: Spot, b: Spot, solid = false) => {
     const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -178,17 +179,21 @@ export function hillstone(stone: THREE.Material, night: { value: number }): { ob
     }
   };
   side(RING[3], RING[4]);
+  yield;
   side(RING[5], RING[6]);
   side(RING[6], RING[7]);
+  yield;
   side(RING[12], RING[13]);
   side(RING[13], RING[0]);
   parts.push(...onto(RING[13], RING[0], [box(LONG, 0.3, 1.1, LONG / 2, HEAD + 0.12, 0.45, BRONZE, 0.4)]));
+  yield;
   // The front door, in the corner of the terrace.
   parts.push(...onto(RING[6], RING[7], [box(1.5, 2.6, 0.16, 2.05, 1.3, 0.06, BRONZE, 0.4), box(1.2, 2.4, 0.1, 2.05, 1.2, 0.14, '#a8733f', 0.5), box(0.05, 0.9, 0.07, 1.6, 1.15, 0.24, '#c08a4a', 0.9), box(0.36, 1.2, 0.03, 2.15, 1.45, 0.2, '#2a2119', 0.9, '#7a451c'), box(2.1, 0.12, 1.1, 2.05, 2.72, 0.5, SLAT)]));
   for (const i of [0, 1, 2]) side(RING[i], RING[i + 1], true);
   const over = Math.hypot(RING[12][0] - RING[7][0], RING[12][1] - RING[7][1]);
   parts.push(...onto(RING[7], RING[12], slats(0, over, LOW + 0.2, TOP)));
 
+  yield;
   // The glass pavilion by the path, under a deep flat roof with lights in it.
   for (let i = 7; i < 12; i++) {
     const [a, b] = [RING[i], RING[i + 1]];
@@ -201,6 +206,7 @@ export function hillstone(stone: THREE.Material, night: { value: number }): { ob
   // Air handling on the roof, out of sight from the street.
   parts.push(box(2.6, 1.1, 1.8, 8, 5.2, -17, '#8d9092', 0.4), box(1.6, 0.8, 1.6, 15, 5.05, -14, '#8d9092', 0.4));
 
+  yield;
   const object = new THREE.Group();
   for (const m of [new THREE.Mesh(merge(parts), stone), new THREE.Mesh(merge(bricks), brick())]) {
     m.castShadow = m.receiveShadow = true;
@@ -344,7 +350,7 @@ export const hillstonePatio: { seats: Seat[]; people: { role: string; at: Point;
   return { seats, people, blocks };
 })();
 /** Both patios. They stay in sight through the windows when you're inside. */
-export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
+export function* hillstonePatios(stone: THREE.Material): Generator<void, THREE.Object3D> {
   const parts: Geo[] = [];
   const bricks: Geo[] = [];
   const slab = (outline: Spot[], y: number, thick: number, color: string) => piece(new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: thick, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y, 0), { color, shine: 0.05 });
@@ -378,6 +384,7 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
     const x = i < 400 ? 4 + hash(i * 1.1) * 8.2 : 14.7 + hash(i * 1.1) * 3;
     parts.push(piece(new THREE.ConeGeometry(0.024, 0.8 + hash(i) * 0.5, 3).translate(0, 0.45, 0).rotateZ((hash(i * 5.3) - 0.5) * 0.9).rotateX((hash(i * 7.7) - 0.5) * 0.7).translate(x, 0.45, 6.1 + hash(i * 2.3) * 0.6), { color: ['#5d7a35', '#48672d', '#7a9447'][i % 3] }));
   }
+  yield;
   const olive = (x: number, z: number, pot: boolean) => {
     if (pot) parts.push(tube(0.3, 0.55, x, 0.38, z, '#a5603c', 0.42), tube(0.45, 0.09, x, 0.68, z, '#b06a44'));
     parts.push(tube(0.03, 0.8, x, pot ? 0.9 : 0.5, z, '#5b4330'));
@@ -387,7 +394,11 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
       parts.push(ball(0.06 + hash(i + x) * 0.07, x + Math.cos(a) * r, (pot ? 0.85 : 0.35) + up * 1.35, z + Math.sin(a) * r, ['#5b7350', '#6f8862', '#4c6643'][i % 3]));
     }
   };
-  for (const [x, z] of OLIVES) olive(x, z, true);
+  for (const [x, z] of OLIVES) {
+    olive(x, z, true);
+    yield;
+  }
+  yield;
   // Yellow umbrellas on wooden poles.
   for (const [x, z] of UMBRELLAS) {
     const cloth = new THREE.ConeGeometry(1.75, 0.7, 8, 1, true).translate(0, 2.62, 0);
@@ -401,12 +412,18 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
     under.computeVertexNormals();
     parts.push(piece(cloth.translate(x, 0, z), { color: '#eec03a', glow: '#3a2c05' }), piece(under.translate(x, 0, z), { color: '#e6b02c', glow: '#8a6410' }), tube(0.24, 0.16, x, 3.0, z, '#eec03a', 0.05), tube(0.035, 2.9, x, 1.5, z, '#9a5f33'));
   }
+  yield;
   for (const [[x, z], chairs, turn] of TABLES) parts.push(...outdoors(x, z, chairs, turn));
 
+  yield;
   // The back patio looks across the Embarcadero to the piers: sandy ground inside a rosemary hedge.
   const spot = (u: number, v: number) => spotOf(within(u, v));
   parts.push(slab([[-0.1, 1.1], [-9.4, 1.6], [-11, 3.6], [-10.7, 7.6], [-7.6, 11], [-4.6, 12.9], [-0.1, 8.4]].map(([u, v]) => spot(u, v)), 0.02, 0.07, '#cdb07c'));
-  for (let i = 1; i < HEDGE.length; i++) rosemary(spot(...HEDGE[i - 1]), spot(...HEDGE[i]), 1, 1.05);
+  for (let i = 1; i < HEDGE.length; i++) {
+    rosemary(spot(...HEDGE[i - 1]), spot(...HEDGE[i]), 1, 1.05);
+    yield;
+  }
+  yield;
   olive(...spot(-6.4, 6.1), false);
   const turn = Math.atan2(spot(1, 0)[1] - spot(0, 0)[1], spot(1, 0)[0] - spot(0, 0)[0]);
   for (const [u, v, half, twist] of SAILED) {
@@ -416,6 +433,7 @@ export function hillstonePatios(stone: THREE.Material): THREE.Object3D {
   // Bollard lights along the far side of the path.
   for (let x = 1; x < 27; x += 6.5) parts.push(tube(0.085, 0.8, x, 0.4, 10.3, '#17191b', 0.085, 0.4), tube(0.08, 0.14, x, 0.87, 10.3, '#fff4dc', 0.08, 0, '#fff0cc'), tube(0.095, 0.05, x, 0.96, 10.3, '#17191b', 0.095, 0.4));
 
+  yield;
   const object = new THREE.Group();
   for (const m of [new THREE.Mesh(merge(parts), stone), new THREE.Mesh(merge(bricks), brick())]) {
     m.castShadow = m.receiveShadow = true;

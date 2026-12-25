@@ -14,16 +14,27 @@ export const area = (r: Point[]) => r.reduce((s, p, i) => s + p[0] * r[(i + 1) %
 export const buildingOf = (f: Features, id: string) => f.buildings.find((b) => b.id.split('#')[0] === id);
 export const ringOf = (f: Features, id: string) => buildingOf(f, id)?.rings;
 
-/** Dresses each side of an outline. What `side` makes stands along x with z facing out, or in for a courtyard. */
-export function sides(ring: Point[], mid: Point, side: (length: number, i: number, at: Point, out: Point) => Geo[], inward = false): Geo[] {
+/** Dresses each side of an outline. What `side` makes stands along x with z facing out, or in for a courtyard. Pauses after each. */
+export function* sidesOf(ring: Point[], mid: Point, side: (length: number, i: number, at: Point, out: Point) => Geo[], inward = false): Generator<void, Geo[]> {
   const r = area(ring) > 0 === !inward ? ring : [...ring].reverse();
-  return r.flatMap((p, i) => {
+  const all: Geo[] = [];
+  for (const [i, p] of r.entries()) {
     const q = r[(i + 1) % r.length];
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (len < 0.4) return [];
+    if (len < 0.4) continue;
     const at: Point = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-    return side(len, i, at, [(q[1] - p[1]) / len, (p[0] - q[0]) / len]).map((g) => g.rotateY(Math.atan2(q[1] - p[1], q[0] - p[0])).translate(at[0] - mid[0], 0, mid[1] - at[1]));
-  });
+    for (const g of side(len, i, at, [(q[1] - p[1]) / len, (p[0] - q[0]) / len])) all.push(g.rotateY(Math.atan2(q[1] - p[1], q[0] - p[0])).translate(at[0] - mid[0], 0, mid[1] - at[1]));
+    yield;
+  }
+  return all;
+}
+/** The same, all in one go. */
+export function sides(...what: Parameters<typeof sidesOf>): Geo[] {
+  const work = sidesOf(...what);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
 }
 /** Evenly spaced spots along a side. */
 export const every = (length: number, gap: number, margin = 1.5) => {

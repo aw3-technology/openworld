@@ -106,6 +106,8 @@ export interface Made {
 }
 /** Big ones pause as they go, so the page can draw in between. */
 export type Making = Made | Generator<void, Made>;
+/** Builds one, and says where it stands if that's known beforehand: its middle, and how far it reaches from there. */
+export type Make = ((t: Tools) => Making) & { spot?: { at: Point; size: number } };
 export interface Tools {
   site: Site;
   stone: THREE.Material;
@@ -423,13 +425,18 @@ function wharfSign({ put, site }: Tools): Made {
   return { object };
 }
 
-function hillstoneRestaurant({ put, site, stone }: Tools): Made {
-  const { object, update } = hillstone(stone, site.night);
+function* hillstoneRestaurant({ put, site, stone }: Tools): Generator<void, Made> {
+  const { object, update } = yield* hillstone(stone, site.night);
   return { object: put(object, ORIGIN, ALONG), instead: [HILLSTONE], update };
 }
 
-const PLACES: Record<string, ((t: Tools) => Making)[]> = {
-  'downtown-san-francisco': [ferryBuilding, coitTower, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
+function* terraces({ put, stone }: Tools): Generator<void, Made> {
+  return { object: put(yield* hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS };
+}
+
+const PIER = { at: ORIGIN, size: 60 };
+const PLACES: Record<string, Make[]> = {
+  'downtown-san-francisco': [ferryBuilding, coitTower, dragonGate, lanterns, unionSquare, wharfSign, Object.assign(hillstoneRestaurant, { spot: PIER }), Object.assign(terraces, { spot: PIER })],
 };
 
 /** Buildings and monuments made by hand, because the map alone can't describe them. */
@@ -439,16 +446,17 @@ const WAIT = Symbol('wait');
 export class Landmarks implements Layer {
   object = new THREE.Group();
   private made: Made[] = [];
-  private makes: ((t: Tools) => Making)[] | null = null;
+  private makes: Make[] | null = null;
   /** What became of each, by its place in the list. Nothing, if it stands too far out or couldn't be built. */
   private done = new Map<number, Made | null>();
   private material: THREE.Material | null = null;
+  private inside: string[] = [];
 
   /**
    * Builds them, pausing after each. `lamps` answers null until the pavements are laid. Until then, any landmark
-   * that asks about either is put aside, and built from the start on the next call.
+   * that asks about either is put aside, and built from the start on the next call. Those that `later` picks out are left alone.
    */
-  *build(place: Place, features: Features, ground: Site, facade: FacadeUniforms, lamps: () => Tools['lamps'] | null, shops: Shop[] = []): Generator<void> {
+  *build(place: Place, features: Features, ground: Site, facade: FacadeUniforms, lamps: () => Tools['lamps'] | null, shops: Shop[] = [], later?: (at: Point, size: number) => boolean): Generator<void> {
     const { id, radius } = place;
     const wait = () => {
       if (!lamps()) throw WAIT;
@@ -470,7 +478,7 @@ export class Landmarks implements Layer {
     };
     const makes = (this.makes ??= [...(PLACES[id] ?? []), ...sightsIn(place)]);
     for (const [i, make] of makes.entries()) {
-      if (this.done.has(i)) continue;
+      if (this.done.has(i) || (make.spot && later?.(make.spot.at, make.spot.size))) continue;
       try {
         const making = make({ site, stone: material, facade, features, shops, get lamps() { wait(); return lamps()!; }, put });
         const m = 'next' in making ? yield* making : making;
@@ -478,7 +486,8 @@ export class Landmarks implements Layer {
         // Some stand just beyond what's been built so far, and wait until the place grows.
         if (Math.hypot(m.object.position.x, m.object.position.z) > radius) continue;
         this.done.set(i, m);
-        this.object.add(m.object);
+        this.made.push(m);
+        this.show(m.object);
       } catch (e) {
         if (e === WAIT) continue;
         this.done.set(i, null);
@@ -486,8 +495,9 @@ export class Landmarks implements Layer {
       }
       yield;
     }
-    this.made = makes.flatMap((_, i) => this.done.get(i) ?? []);
   }
+  /** Puts a finished one on show. */
+  show = (o: THREE.Object3D) => void this.object.add(o);
   /** Buildings on the map that shouldn't be drawn. */
   get instead(): string[] {
     return this.made.flatMap((m) => m.instead ?? []);
@@ -500,7 +510,8 @@ export class Landmarks implements Layer {
     return [];
   }
   /** Hides whatever stands around these buildings, or shows everything again. */
-  open(ids: string[]) {
+  open(ids: string[] = this.inside) {
+    this.inside = ids;
     for (const m of this.made) m.object.visible = ![...(m.instead ?? []), ...(m.of ?? [])].some((i) => ids.includes(i));
   }
   update(now: Moment) {

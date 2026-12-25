@@ -82,36 +82,93 @@ export function splitOnTerrain(t: Terrain, triangle: Point[], emit: (a: Point, b
 }
 /** Whether a flat triangle lies on the ground closely enough that cutting it further would change nothing you could see. */
 function follows(t: Terrain, a: Point, b: Point, c: Point): boolean {
-  const [x, y, z] = [groundAt(t, ...a), groundAt(t, ...b), groundAt(t, ...c)];
-  for (const [i, j, k] of SPOTS) if (Math.abs(groundAt(t, a[0] * i + b[0] * j + c[0] * k, a[1] * i + b[1] * j + c[1] * k) - (x * i + y * j + z * k)) > 0.025) return false;
+  const [ax, ay, bx, by, cx, cy] = [a[0], a[1], b[0], b[1], c[0], c[1]];
+  const [x, y, z] = [groundAt(t, ax, ay), groundAt(t, bx, by), groundAt(t, cx, cy)];
+  for (let s = 0; s < SPOTS.length; s += 3) {
+    const [i, j, k] = [SPOTS[s], SPOTS[s + 1], SPOTS[s + 2]];
+    if (Math.abs(groundAt(t, ax * i + bx * j + cx * k, ay * i + by * j + cy * k) - (x * i + y * j + z * k)) > 0.025) return false;
+  }
   return true;
 }
-const SPOTS = [[0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.25, 0.75, 0], [0.75, 0.25, 0], [0, 0.25, 0.75], [0, 0.75, 0.25], [0.25, 0, 0.75], [0.75, 0, 0.25], [1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]];
-function splitOnGrid(t: Pick<Terrain, 'step' | 'size'>, triangle: Point[], emit: (a: Point, b: Point, c: Point) => void) {
-  const half = (t.size - 1) / 2;
-  const grid = triangle.map((p): Point => [p[0] / t.step + half, p[1] / t.step + half]);
-  const back = (p: Point): Point => [(p[0] - half) * t.step, (p[1] - half) * t.step];
-  const fan = (shape: Point[]) => {
-    for (let k = 2; k < shape.length; k++) {
-      const [a, b, c] = [shape[0], shape[k - 1], shape[k]];
-      if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) > 1e-7) emit(back(a), back(b), back(c));
+const SPOTS = Float64Array.from([[0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.25, 0.75, 0], [0.75, 0.25, 0], [0, 0.25, 0.75], [0, 0.75, 0.25], [0.25, 0, 0.75], [0.75, 0, 0.25], [1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]].flat());
+/** Working space for the cutter, one set for each cut going on inside another, so that nothing is made and thrown away. */
+type Desk = { grid: Float64Array; row: Float64Array; cell: Float64Array; half: Float64Array; spare: Float64Array };
+const desks: Desk[] = [];
+let deep = 0;
+const desk = (): Desk => (desks[deep] ??= { grid: new Float64Array(32), row: new Float64Array(32), cell: new Float64Array(32), half: new Float64Array(32), spare: new Float64Array(32) });
+
+/** Keeps the part of a shape of `n` corners inside one edge of square (i, j). Gives the new number of corners. */
+function keep(from: Float64Array, n: number, to: Float64Array, side: 0 | 1 | 2 | 3 | 4 | 5, i: number, j: number): number {
+  let m = 0;
+  let [ax, ay] = [from[0], from[1]];
+  let sa = reach(side, ax, ay, i, j);
+  for (let k = 1; k <= n; k++) {
+    const at = k === n ? 0 : k * 2;
+    const bx = from[at];
+    const by = from[at + 1];
+    const sb = reach(side, bx, by, i, j);
+    if (sa >= 0) {
+      to[m++] = ax;
+      to[m++] = ay;
     }
-  };
-  const span = (shape: Point[], axis: 0 | 1): [number, number] => {
-    const all = shape.map((p) => p[axis]);
-    return [Math.floor(Math.min(...all) + 1e-9), Math.ceil(Math.max(...all) - 1e-9)];
-  };
-  const [j0, j1] = span(grid, 1);
+    if (sa > 0 !== sb > 0 && sa !== 0 && sb !== 0) {
+      const t = sa / (sa - sb);
+      to[m++] = ax + (bx - ax) * t;
+      to[m++] = ay + (by - ay) * t;
+    }
+    ax = bx;
+    ay = by;
+    sa = sb;
+  }
+  return m / 2;
+}
+/** How far a point is inside one edge of square (i, j): bottom, top, left, right, then below and above its diagonal. */
+function reach(side: number, x: number, y: number, i: number, j: number): number {
+  if (side === 0) return y - j;
+  if (side === 1) return j + 1 - y;
+  if (side === 2) return x - i;
+  if (side === 3) return i + 1 - x;
+  return side === 4 ? x - i - (y - j) : -(x - i - (y - j));
+}
+function lowest(shape: Float64Array, n: number, axis: 0 | 1): number {
+  let least = Infinity;
+  for (let k = 0; k < n; k++) least = Math.min(least, shape[k * 2 + axis]);
+  return Math.floor(least + 1e-9);
+}
+function highest(shape: Float64Array, n: number, axis: 0 | 1): number {
+  let most = -Infinity;
+  for (let k = 0; k < n; k++) most = Math.max(most, shape[k * 2 + axis]);
+  return Math.ceil(most - 1e-9);
+}
+function splitOnGrid(t: Pick<Terrain, 'step' | 'size'>, triangle: Point[], emit: (a: Point, b: Point, c: Point) => void) {
+  const { step } = t;
+  const half = (t.size - 1) / 2;
+  const d = desk();
+  const { grid, spare } = d;
+  for (let k = 0; k < 3; k++) {
+    grid[k * 2] = triangle[k][0] / step + half;
+    grid[k * 2 + 1] = triangle[k][1] / step + half;
+  }
+  deep++;
+  const [j0, j1] = [lowest(grid, 3, 1), highest(grid, 3, 1)];
   for (let j = j0; j < j1; j++) {
-    const row = j1 - j0 === 1 ? grid : cut(cut(grid, (p) => p[1] - j), (p) => j + 1 - p[1]);
-    if (row.length < 3) continue;
-    const [i0, i1] = span(row, 0);
+    const row = j1 - j0 === 1 ? grid : d.row;
+    const rows = row === grid ? 3 : keep(spare, keep(grid, 3, spare, 0, 0, j), row, 1, 0, j);
+    if (rows < 3) continue;
+    const [i0, i1] = [lowest(row, rows, 0), highest(row, rows, 0)];
     for (let i = i0; i < i1; i++) {
-      const cell = i1 - i0 === 1 ? row : cut(cut(row, (p) => p[0] - i), (p) => i + 1 - p[0]);
-      if (cell.length < 3) continue;
-      const lower: Side = (p) => p[0] - i - (p[1] - j);
-      fan(cut(cell, lower));
-      fan(cut(cell, (p) => -lower(p)));
+      const cell = i1 - i0 === 1 ? row : d.cell;
+      const cells = cell === row ? rows : keep(spare, keep(row, rows, spare, 2, i, j), cell, 3, i, j);
+      if (cells < 3) continue;
+      for (const side of [4, 5] as const) {
+        const s = d.half;
+        const n = keep(cell, cells, s, side, i, j);
+        for (let k = 2; k < n; k++) {
+          const [ax, ay, bx, by, cx, cy] = [s[0], s[1], s[k * 2 - 2], s[k * 2 - 1], s[k * 2], s[k * 2 + 1]];
+          if (Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) > 1e-7) emit([(ax - half) * step, (ay - half) * step], [(bx - half) * step, (by - half) * step], [(cx - half) * step, (cy - half) * step]);
+        }
+      }
     }
   }
+  deep--;
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { gather, square, toLocal } from '../geo/geometry.ts';
 import type { Place, Point } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
-import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Making, type Tools } from './landmarks.ts';
+import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Make, type Making, type Tools } from './landmarks.ts';
 import { CHINATOWN } from './chinatown.ts';
 import { GRAND } from './grand.ts';
 import { HEIGHTS } from './heights.ts';
@@ -276,7 +276,7 @@ function paintedLadies({ put, site }: Tools): Made {
 }
 
 /** Eight hairpins down Russian Hill, paved in brick and planted with hydrangeas in 1922. */
-function lombard({ site, stone, features }: Tools, [ox, oy]: Point): Made {
+function* lombard({ site, stone, features }: Tools, [ox, oy]: Point): Generator<void, Made> {
   const inside = ([e, n]: Point) => e - ox > 1262 && e - ox < 1394 && n - oy > 626 && n - oy < 664;
   const path = features.roads.find((r) => r.name === 'Lombard Street' && r.width < 7 && r.points.filter(inside).length > 40)?.points ?? [];
   const road = path.filter(inside);
@@ -306,6 +306,7 @@ function lombard({ site, stone, features }: Tools, [ox, oy]: Point): Made {
   };
   strip(brick, '#9a5240');
   strip(kerbs, '#c5beb0');
+  yield;
   // The beds fill whatever the bricks leave.
   const [w, e] = [road[0], road[road.length - 1]];
   const len = Math.hypot(e[0] - w[0], e[1] - w[1]);
@@ -314,6 +315,7 @@ function lombard({ site, stone, features }: Tools, [ox, oy]: Point): Made {
   let k = 0;
   for (let d = 0; d < len; d += 1.35) for (let off = -8.2; off <= 8.2; off += 1.35) {
     k++;
+    if (k % 160 === 0) yield;
     const p: Point = [w[0] + ux * d - uy * off + chance(k) * 0.7, w[1] + uy * d + ux * off + chance(k + 0.5) * 0.7];
     if (road.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 3.7) || site.built(...p)) continue;
     const r = 0.55 + chance(k * 1.7) * 0.35;
@@ -327,6 +329,7 @@ function lombard({ site, stone, features }: Tools, [ox, oy]: Point): Made {
       }
     }
   }
+  yield;
   const mesh = new THREE.Mesh(merge(g), stone);
   mesh.receiveShadow = mesh.castShadow = true;
   return { object: mesh };
@@ -786,14 +789,14 @@ export function openGround(place: Place, of: 'clear' | 'bare' = 'clear'): (e: nu
 }
 
 /** The sights that stand in a place, ready to be made. Tools are moved into each one's own frame. */
-export function sightsIn(place: Place): ((t: Tools) => Making)[] {
+export function sightsIn(place: Place): Make[] {
   return [...skyline(place), ...every().flatMap((s) => {
     if (s.city !== place.city) return [];
     const [de, dn] = toLocal(place.center, ...s.from);
     if (Math.hypot(s.at[0] + de, s.at[1] + dn) + s.size > place.radius) return [];
     const moved = ([e, n]: Point): Point => [e + de, n + dn];
     const back = ([e, n]: Point): Point => [e - de, n - dn];
-    return [function* (t: Tools): Generator<void, Made> {
+    return [Object.assign(function* (t: Tools): Generator<void, Made> {
       const site = new Proxy(t.site, {
         get(o, key) {
           const v = o[key as keyof typeof o];
@@ -826,6 +829,6 @@ export function sightsIn(place: Place): ((t: Tools) => Making)[] {
       const object = new THREE.Group();
       object.add(frame);
       return { ...inner, object, update: inner.update && ((now) => inner.update!({ ...now, focus: new THREE.Vector3(now.focus.x - de, now.focus.y, now.focus.z + dn) })) };
-    }];
+    }, { spot: { at: moved(s.at), size: s.size } })];
   })];
 }

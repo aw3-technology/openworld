@@ -231,13 +231,16 @@ export class PlaceScene {
   private mirrored = '';
   private ambient: THREE.WebGLRenderTarget | null = null;
 
-  /** Builds a place, stopping for breath wherever `rest` says to, so the screen never freezes. */
-  static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far, cover]: [Place, Features, Terrain, Coming, Details | null, StreetTrees | null, Far | null, LandCover]): Promise<PlaceScene> {
+  /**
+   * Builds a place, stopping for breath wherever `rest` says to, so the screen never freezes.
+   * Given where you'll `start`, it leaves out landmarks you can't see from there. `finish` builds those.
+   */
+  static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far, cover, start]: [Place, Features, Terrain, Coming, Details | null, StreetTrees | null, Far | null, LandCover, Point?]): Promise<PlaceScene> {
     const work = grading(terrain, f);
     let step = work.next();
     for (; !step.done; step = work.next()) await rest();
     const world = new PlaceScene(place, f, step.value, far, cover);
-    for (const wait of world.fill(f, city, details, trees, far)) {
+    for (const wait of world.fill(f, city, details, trees, far, start)) {
       if (wait) await wait;
       await rest();
     }
@@ -255,7 +258,7 @@ export class PlaceScene {
 
   /** Everything in the place, a piece at a time. */
   /** Does what it can before the other threads are done, and hands back whichever part it has to wait for. */
-  private *fill(f: Features, coming: Coming, details: Details | null, trees: StreetTrees | null, far: Far | null): Generator<Promise<unknown> | void> {
+  private *fill(f: Features, coming: Coming, details: Details | null, trees: StreetTrees | null, far: Far | null, start?: Point): Generator<Promise<unknown> | void> {
     const { place } = this;
     let signs: Signs | null = null;
     this.road = roadTop(f);
@@ -316,7 +319,8 @@ export class PlaceScene {
 
     // Most landmarks stand on bare land too. The rest are built further down.
     this.landmarks = new Landmarks();
-    const landmarks = () => this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, () => this.city?.lamps ?? null, details?.shops);
+    const hidden = start && this.hiddenFrom(start);
+    const landmarks = (later = hidden) => this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, () => this.city?.lamps ?? null, details?.shops, later);
     yield* landmarks();
 
     // Everything from here on may stand on a pavement.
@@ -388,12 +392,16 @@ export class PlaceScene {
     yield;
     yield coming.roads.then((r) => this.addGround(r));
     yield coming.houses.then((h) => { this.buildingMeshes = this.addBuildings(h); });
-    const { instead } = this.landmarks;
-    signs?.without(instead);
-    const replaced = new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : [])));
-    this.trim?.strip(replaced);
-    this.dressing.strip(replaced);
-    this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
+    const clear = () => {
+      const instead = new Set(this.landmarks.instead);
+      signs?.without([...instead]);
+      const replaced = new Set(f.buildings.flatMap((b, i) => (instead.has(b.id.split('#')[0]) ? [i] : [])));
+      this.trim?.strip(replaced);
+      this.dressing?.strip(replaced);
+      this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.has(s.building.id.split('#')[0]) ? [i] : []))));
+    };
+    clear();
+    if (hidden) this.unbuilt = { build: () => landmarks(() => false), clear };
     this.rain = this.addRain();
 
     // The world itself stays put. Left alone, it would make everything in it work out its place again every frame.
@@ -850,6 +858,55 @@ export class PlaceScene {
     old?.dispose();
   }
 
+  private unbuilt: { build: () => Generator<void>; clear: () => void } | null = null;
+  /** Tells which spots are far off and out of sight behind buildings or hills. */
+  private hiddenFrom(from: Point): (at: Point, size: number) => boolean {
+    const eye = this.ground(...from) + 1.7;
+    const blocked = (to: Point) => {
+      const [de, dn] = [to[0] - from[0], to[1] - from[1]];
+      const steps = Math.ceil(Math.hypot(de, dn) / 6);
+      // Seeing its roof is enough to spoil the surprise.
+      const rise = this.ground(...to) + 45 - eye;
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const [e, n, up] = [from[0] + de * t, from[1] + dn * t, eye + rise * t];
+        if (this.ground(e, n) > up || this.solids.solidAt(e, n, up)) return true;
+      }
+      return false;
+    };
+    return (at, size) => {
+      const far = Math.hypot(at[0] - from[0], at[1] - from[1]);
+      if (far - size < 400) return false;
+      const side: Point = [((at[1] - from[1]) / far) * size, (-(at[0] - from[0]) / far) * size];
+      return [-1, -0.5, 0, 0.5, 1].every((k) => blocked([at[0] + side[0] * k, at[1] + side[1] * k]));
+    };
+  }
+  /** Builds what was left out at the start, once you're out and about. Stops if you leave. */
+  async finish(rest: () => Promise<void>, renderer: THREE.WebGLRenderer, fancy: boolean, left: () => boolean) {
+    if (!this.unbuilt) return;
+    const { build, clear } = this.unbuilt;
+    this.unbuilt = null;
+    const fresh: THREE.Object3D[] = [];
+    this.landmarks.show = (o) => void fresh.push(o);
+    for (const _ of build()) {
+      await rest();
+      for (let o = fresh.shift(); o; o = fresh.shift()) {
+        if (left()) return;
+        const things: THREE.Mesh[] = [];
+        o.updateMatrixWorld(true);
+        o.traverseVisible((m) => (m as THREE.Mesh).geometry && !(m instanceof THREE.InstancedMesh && !m.count) && things.push(m as THREE.Mesh));
+        await this.ready(things, rest, renderer, fancy);
+        // Even if you've left by now, so that it's thrown away with the rest.
+        this.landmarks.object.add(o);
+      }
+      if (left()) return;
+    }
+    this.landmarks.open();
+    // Taking plain buildings away mustn't disturb the one you're in.
+    while (this.within) await rest();
+    if (!left()) clear();
+  }
+
   private addGround(roads: Laid) {
     const { radius } = this.place;
     // Past the edge isn't built yet. Around the bay the land is a plain sketch and the water carries on.
@@ -1123,22 +1180,29 @@ export class PlaceScene {
       l.update?.(now);
       await rest();
     }
+    const things: THREE.Mesh[] = [];
+    this.scene.traverseVisible((o) => {
+      if ((o as THREE.Mesh).geometry && !(o instanceof THREE.InstancedMesh && !o.count)) things.push(o as THREE.Mesh);
+    });
+    await this.ready(things, rest, renderer, fancy);
+  }
+  /** Makes shaders for these and sends their shapes to the graphics card, a handful at a time. */
+  private async ready(things: THREE.Mesh[], rest: () => Promise<void>, renderer: THREE.WebGLRenderer, fancy: boolean) {
     const only = 31;
     const eye = this.camera.clone();
     eye.layers.set(only);
-    const things: THREE.Mesh[] = [];
-    this.scene.traverseVisible((o) => {
-      // Lights count towards which shader each thing needs.
-      if ((o as THREE.Light).isLight) o.layers.enable(only);
-      if ((o as THREE.Mesh).geometry && !(o instanceof THREE.InstancedMesh && !o.count)) things.push(o as THREE.Mesh);
-    });
     const target = fancy ? new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }) : null;
     const size = renderer.getSize(new THREE.Vector2());
     const shadows = renderer.shadowMap.autoUpdate;
     this.scene.updateMatrixWorld();
     const { children } = this.scene;
     const lights: THREE.Object3D[] = [];
-    this.scene.traverseVisible((o) => (o as THREE.Light).isLight && lights.push(o));
+    this.scene.traverseVisible((o) => {
+      if (!(o as THREE.Light).isLight) return;
+      // Lights count towards which shader each thing needs.
+      o.layers.enable(only);
+      lights.push(o);
+    });
     /** Sets the rest of the city aside, so it isn't all looked through for each handful. */
     const alone = <T>(some: THREE.Object3D[], work: () => T): T => {
       this.scene.children = [...lights, ...some];

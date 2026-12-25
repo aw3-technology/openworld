@@ -5,7 +5,7 @@ import { type Board, Boards, inBlocks, lanesOf } from './fronts.ts';
 import { box, cornice, drum, type Geo, gable, lancet, letters, type Made, rose, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
 import { row } from './villages.ts';
-import { arch, buildingOf, chance, every, mass, middle, palm, pane, ringOf, sides } from './walls.ts';
+import { arch, buildingOf, chance, every, mass, middle, palm, pane, ringOf, sides, sidesOf } from './walls.ts';
 
 /** South of Market and the Mission: Gap's headquarters, the museums on Third Street, the two main streets, and Dolores Park. */
 const PI = Math.PI;
@@ -15,7 +15,7 @@ const MISSION: [number, number] = [37.7495, -122.4203];
 const brick = '#a5583f';
 
 /** Gap Inc. at 2 Folsom: stone and brick base, a fifteen-storey tower, and a glass lantern at the top. */
-function gap({ put, features, site }: Tools): Made {
+function* gap({ put, features, site }: Tools): Generator<void, Made> {
   const [low, high] = [ringOf(features, 'relation/12734155'), ringOf(features, 'way/944981401')];
   if (!low || !high) throw new Error('2 Folsom isn’t here.');
   const mid = middle(high[0]);
@@ -23,7 +23,7 @@ function gap({ put, features, site }: Tools): Made {
   const [stone, pale, glass] = ['#d9ccb2', '#ece3cf', '#37505c'];
   const group = new THREE.Group();
   const g: Geo[] = [mass(low, mid, -5, 22, stone), mass(low, mid, 22, 22.6, pale, 0.5), mass(high, mid, 20, 72, brick), mass(high, mid, 72, 73, pale, 0.7), mass(high, mid, 73, 82, glass, -3.5), mass(high, mid, 82, 82.7, pale, -2.6)];
-  g.push(...sides(low[0], mid, (len, i, at) => {
+  g.push(...(yield* sidesOf(low[0], mid, (len, i, at) => {
     const foot = site.ground(...at) - base;
     const w: Geo[] = [box(len, 1, 0.3, 0, foot + 0.4, 0.05, '#8f867a'), ...cornice(len, 21.4, 0.2, pale, 0.9), box(len, 0.4, 0.4, 0, foot + 6.2, 0.1, pale)];
     if (len > 4) for (const x of every(len, 4.6, 0.8)) {
@@ -31,8 +31,8 @@ function gap({ put, features, site }: Tools): Made {
       for (let f = 0; f < 4; f++) w.push(...[-0.95, 0.95].flatMap((d) => pane(1.6, 2.4, x + d, foot + 7.2 + f * 3.6, 0, pale, i * 7 + f * 3 + x + d)));
     }
     return w;
-  }));
-  g.push(...sides(high[0], mid, (len, i) => {
+  })));
+  g.push(...(yield* sidesOf(high[0], mid, (len, i) => {
     const w: Geo[] = [...[26, 58, 68].map((y) => box(len + 0.3, 0.5, 0.5, 0, y, 0.12, pale)), ...cornice(len, 71.4, 0.3, pale, 1)];
     if (len > 4) for (const x of every(len, 3.6, 0.9)) {
       for (let f = 0; f < 12; f++) w.push(...pane(2.2, 2.3, x, 24.4 + f * 3.9, 0, f > 8 ? pale : '#3b4a4e', i * 11 + f * 5 + x));
@@ -41,7 +41,7 @@ function gap({ put, features, site }: Tools): Made {
     for (const x of every(len, 2, 3.5)) w.push(box(0.2, 9, 0.2, x, 77.5, -3.5, pale));
     if (len > 8) w.push(box(len - 8, 8, 0.1, 0, 77.4, -3.44, '#8fb0b8', 0.9, '#ffdfa0'));
     return w;
-  }));
+  })));
   group.add(put(g, mid, [1, 0]));
   // The name over the corner facing the bay and Folsom Street.
   const out: Point = [0.7, -0.714];

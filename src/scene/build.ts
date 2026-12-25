@@ -333,9 +333,10 @@ class Known {
   }
 }
 
+type Chunk = { pos: number[]; nor: number[]; col: number[]; kind: number[]; index: number[]; known: Known; west: number; south: number };
 /** Collects ground triangles by chunk, laying each one over the hills. */
 class Drape {
-  private chunks = new Map<number, { pos: number[]; nor: number[]; col: number[]; kind: number[]; index: number[]; known: Known; west: number; south: number }>();
+  private chunks = new Map<number, Chunk>();
   /** Each colour and pattern in use, by number. */
   private paints = new Map<string, number>();
   private terrain: Terrain;
@@ -366,15 +367,24 @@ class Drape {
     let y = 0;
     // How the piece rises going east and north. Most are level.
     let [rise, over, e0, n0] = [0, 0, 0, 0];
+    const { grade } = this.terrain;
+    // Pieces mostly land in the same chunk as the one before.
+    let last = NaN;
+    let to!: Chunk;
     const emit = (a: Point, b: Point, d: Point) => {
       const [ce, cn] = [Math.floor(a[0] / CHUNK), Math.floor(a[1] / CHUNK)];
       const key = ce * 1000 + cn;
-      let to = this.chunks.get(key);
+      if (key !== last) to = this.chunks.get(key)!;
+      last = key;
       if (!to) this.chunks.set(key, (to = { pos: [], nor: [], col: [], kind: [], index: [], known: new Known(), west: ce * CHUNK - 60, south: cn * CHUNK - 60 }));
-      for (const [e, n] of [a, b, d]) {
+      for (let i = 0; i < 3; i++) {
+        const p = i === 0 ? a : i === 1 ? b : d;
+        const e = p[0];
+        const n = p[1];
         const up = y + (e - e0) * rise + (n - n0) * over;
         // Triangles that meet share their corners. A corner is known by its paint, its height and where it is to the centimetre.
-        const [x, z] = [Math.round((e - to.west) * 100), Math.round((n - to.south) * 100)];
+        const x = Math.round((e - to.west) * 100);
+        const z = Math.round((n - to.south) * 100);
         const share = x >= 0 && z >= 0 && x < 65536 && z < 65536 && up > -1 && up < 1;
         const next = to.kind.length;
         const seen = share ? to.known.find(x * 65536 + z, Math.round((up + 1) * 1000) * 256 + coat, next) : -1;
@@ -384,8 +394,8 @@ class Drape {
         }
         to.index.push(next);
         const k = 2 * (Math.round(n / step + half) * size + Math.round(e / step + half));
-        let [de, dn] = [this.slopes[k] ?? 0, this.slopes[k + 1] ?? 0];
-        const { grade } = this.terrain;
+        let de = this.slopes[k] ?? 0;
+        let dn = this.slopes[k + 1] ?? 0;
         if (grade && this.near(e, n)) {
           de = (groundAt(this.terrain, e + 1.5, n) - groundAt(this.terrain, e - 1.5, n)) / 3;
           dn = (groundAt(this.terrain, e, n + 1.5) - groundAt(this.terrain, e, n - 1.5)) / 3;

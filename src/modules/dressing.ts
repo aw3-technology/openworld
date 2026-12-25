@@ -137,8 +137,8 @@ export class Dressing implements Layer {
   }
   /** Buildings something else stands in for. */
   strip(gone: Set<number>) {
+    for (const c of this.cells.values()) if (c.list.some((i) => gone.has(i) !== this.gone.has(i))) c.old = true;
     this.gone = gone;
-    for (const c of this.cells.values()) c.old = true;
   }
   /** Undresses the ones you've gone into, and dresses the rest again. */
   open(inside: Set<number>) {
