@@ -284,7 +284,7 @@ export class PlaceScene {
 
     // Most landmarks stand on bare land too. The rest are built further down.
     this.landmarks = new Landmarks();
-    const landmarks = () => this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, () => this.city?.lamps ?? null);
+    const landmarks = () => this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, () => this.city?.lamps ?? null, details?.shops);
     yield* landmarks();
 
     // Everything from here on may stand on a pavement.
@@ -327,7 +327,7 @@ export class PlaceScene {
       for (const p of props.solid) this.posts.add(p);
       this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
-      signs = new Signs(details.shops, site);
+      signs = new Signs(details.shops, site, f.buildings);
       this.add(signs);
       yield;
       this.add(...streetLayers(f, details, site));
