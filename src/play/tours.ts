@@ -10,7 +10,8 @@ interface Stop {
   ask: [label: string, reply: string][];
 }
 const SF = 'downtown-san-francisco';
-const TOURS: { id: string; name: string; about: string; done: string; stops: Stop[] }[] = [
+/** Each has its own page too, made in site/pages.ts. */
+export const TOURS: { id: string; name: string; about: string; done: string; stops: Stop[] }[] = [
   {
     id: 'tour-chinatown', name: 'Tour: Chinatown and North Beach', about: 'Six stops on foot, from the Dragon Gate to Coit Tower',
     done: 'That’s the tour. The view from up here takes in everywhere you’ve walked.',

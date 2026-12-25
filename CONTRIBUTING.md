@@ -29,6 +29,10 @@ For how a building looks here, add a `fixes.json` to the place's folder. It is a
 
 `facade` is `windows`, `glass` or `bands`. `spire` is how many metres at the top taper to a point. Use `null` in place of the braces to leave a building out. Click a building in the world and follow its link to find its number.
 
+Say what's there by adding your place to `world/about.json`: a sentence or two, and the names of a few buildings worth seeing, spelled as they are on OpenStreetMap. It gives the place its own page for search engines and shared links. For a picture on shared links, add a 1200 by 630 JPEG at `public/shots/places/<id>.jpg`.
+
+A landmark can have a page of its own too, at `openworld.one/see/<id>`. Add it to `world/landmarks.json`, with a picture at `public/shots/see/<id>.jpg` and a 640-pixel-wide copy ending in `.webp`.
+
 ## 3. Send it in
 
 Open a pull request with the new folder in `world/places`. Automatic checks confirm that it loads and stays under 5 MB.

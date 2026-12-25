@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { Place } from '../src/geo/types.ts';
 import { validatePlace } from '../src/geo/validate.ts';
+import { buildAbout } from './build-about.ts';
 import { buildBeyond, order } from './build-beyond.ts';
 
 const from = new URL('../world/places/', import.meta.url);
@@ -42,6 +43,8 @@ mkdirSync(to, { recursive: true });
 cpSync(from, new URL('places/', to), { recursive: true });
 const root = new URL('../world/', import.meta.url);
 const cities = readdirSync(new URL('cities/', root)).filter((f) => f.endsWith('.json') && !/-(around|spots)\.json$/.test(f)).map((f) => f.slice(0, -5));
-writeFileSync(new URL('index.json', to), JSON.stringify(order(places, root, cities)));
+const ordered = order(places, root, cities);
+writeFileSync(new URL('index.json', to), JSON.stringify(ordered));
+writeFileSync(new URL('about.json', to), JSON.stringify(buildAbout(ordered, root)));
 for (const id of cities) await buildBeyond(id, places, root, to);
 console.log(`World ready: ${places.length} ${places.length === 1 ? 'place' : 'places'}.`);

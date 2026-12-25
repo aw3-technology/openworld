@@ -2,11 +2,15 @@
 <html lang="en">
   <head>
     <!-- head -->
-    <title>OpenWorld: the whole Earth, built by everyone</title>
-    <meta name="description" content="An open-source replica of Earth. It starts blank and fills in as people build it, with real sun, weather and time." />
-    <meta property="og:title" content="OpenWorld" />
-    <meta property="og:description" content="The whole Earth, built by everyone. An open-source replica that starts blank and fills in as people build it." />
-    <meta property="og:url" content="https://openworld.one" />
+    <title>OpenWorld: explore San Francisco in 3D, in your browser</title>
+    <meta name="description" content="An open-source 3D replica of Earth that runs in your browser. Walk, drive, sail or fly through San Francisco, with real sun, weather and time, then help build the rest." />
+    <meta property="og:title" content="OpenWorld: explore San Francisco in 3D, in your browser" />
+    <meta property="og:type" content="website" />
+    <!-- card -->
+    <meta property="og:description" content="The whole Earth, built by everyone. Walk, drive, sail or fly through an open-source 3D replica that fills in as people build it." />
+    <meta property="og:url" content="https://openworld.one/" />
+    <link rel="canonical" href="https://openworld.one/" />
+    <!-- data -->
     <script>
       // Coming straight to a place, ask for what it's made of before the rest of the page has even arrived.
       (() => {
@@ -29,7 +33,7 @@
       <section class="screen hero">
         <p id="live" class="chip" hidden></p>
         <h1><span class="line"><span>The whole</span></span> <span class="line"><span>Earth, built</span></span> <span class="line"><span>by everyone.</span></span></h1>
-        <p>OpenWorld is an open-source replica of the planet. It starts blank and fills in as people build it.</p>
+        <p>OpenWorld is an open-source 3D replica of the planet that runs in your browser. It starts blank and fills in as people build it.</p>
         <div class="ways"><a class="button go big" href="/place/downtown-san-francisco">Enter San Francisco<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a><a class="button quiet big" href="#build">Build a place</a></div>
       </section>
       <section class="screen story"><div class="note">
@@ -49,6 +53,7 @@
         <p>Every building, street and hill here is a real one, drawn from open data. Windows and materials are our best guess. Walk it, drive it or fly over it, and step inside any building.</p>
         <a class="button go" href="/place/downtown-san-francisco">Enter San Francisco<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
       </div></section>
+      <!-- places -->
       <section id="build" class="build">
         <h2>Build the next place</h2>
         <p class="lead">A place is a folder of plain files. Pick somewhere you know, up to two and a half kilometres from its centre.</p>
@@ -87,7 +92,6 @@
         <div class="towards">
           <h3>We’re working towards</h3>
           <ul>
-            <li>The rest of San Francisco</li>
             <li>Uploading your own city and joining it to its neighbours</li>
             <li>A kit for building on OpenWorld</li>
           </ul>
@@ -104,9 +108,10 @@
 
     <div id="visit" class="visit-only">
       <section class="panel" aria-label="This place">
-        <h1 id="place-name"></h1>
+        <h1 id="place-name"><!-- name --></h1>
         <p id="conditions"></p>
         <button id="describe" class="link" type="button" title="What’s around me (N)">What’s around me?</button>
+        <details id="about-place"><summary><svg class="icon" aria-hidden="true"><use href="#i-near" /></svg>About this place</summary><div id="about-text"><!-- about --></div></details>
         <details id="options">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-tune" /></svg>Rides and weather</summary>
         <label for="garage">What you’re on</label>

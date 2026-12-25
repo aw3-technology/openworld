@@ -5,10 +5,14 @@
     {
       "source": "/api/:path*",
       "destination": "/api"
-    },
+    }
+  ],
+  "redirects": [
     {
-      "source": "/place/:id",
-      "destination": "/"
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "www.openworld.one" }],
+      "destination": "https://openworld.one/:path*",
+      "permanent": true
     }
   ],
   "headers": [

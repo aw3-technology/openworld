@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { defineConfig } from 'vite';
+import { fill, writePages } from './site/pages.ts';
 
 const partial = (name: string) => readFileSync(new URL(`./site/${name}.html`, import.meta.url), 'utf8');
-export const PAGES = ['docs', 'mission', 'about', 'contact', 'terms', 'privacy'];
+export const PAGES = ['docs', 'mission', 'about', 'compare', 'contact', 'terms', 'privacy'];
 
 export default defineConfig({
   plugins: [
@@ -27,15 +29,16 @@ export default defineConfig({
       transformIndexHtml: {
         order: 'pre',
         handler: (html) =>
-          html.replace(/<!-- (head|header|footer) -->/g, (_, name: string) => partial(name)).replace('<!-- icons -->', () => partial('icons')),
+          fill(html.replace(/<!-- (head|header|footer) -->/g, (_, name: string) => partial(name)).replace('<!-- icons -->', () => partial('icons'))),
       },
+      writeBundle: ({ dir }) => writePages(pathToFileURL(`${dir}/`), PAGES),
     },
   ],
   server: { watch: { ignored: ['**/.worktrees/**', '**/downloads/**'] } },
   build: {
     chunkSizeWarningLimit: 800,
     rollupOptions: {
-      input: ['index.html', ...PAGES.map((p) => `${p}.html`)],
+      input: ['index.html', '404.html', ...PAGES.map((p) => `${p}.html`)],
       // three.js rarely changes, so it's kept apart. Coming back after an update, people already have it.
       output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/](three|n8ao)[\\/]/ }] } },
     },
