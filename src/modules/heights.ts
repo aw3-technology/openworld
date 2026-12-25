@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building, Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
-import { frontsOn, inBlocks, lanesOf } from './fronts.ts';
+import { blocksOf, frontsOn, inBlocks, lanesOf } from './fronts.ts';
 import { beside, flight } from './hilltops.ts';
 import { box, cornice, drum, type Geo, type Made, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
@@ -79,7 +79,7 @@ function* mansions({ features, site, stone }: Tools, streets: Record<string, num
     pieces.push({ at: mid, geos: g.map((q) => q.translate(mid[0], base, -mid[1])) });
     yield;
   }
-  return Object.assign(inBlocks(pieces, stone), { ids: chosen.map((b) => b.id) });
+  return Object.assign(yield* blocksOf(pieces, stone), { ids: chosen.map((b) => b.id) });
 }
 
 /** The flights of the Lyon Street Steps, from Broadway down to Green Street. */
@@ -135,7 +135,7 @@ function* pacificHeights(t: Tools): Generator<void, Made> {
     const rim = q > 4;
     steps.push(piece(new THREE.IcosahedronGeometry(rim ? 0.5 : 0.3, rim ? 1 : 0).translate(e, site.ground(e, n) + (rim ? 0.4 : 0.3), -n), { color: rim ? '#3d5f34' : i % 3 ? blooms[Math.floor(q * 1.1) % 4] : '#5d7a3f' }));
   }
-  group.add(inBlocks([{ at: [-1112, -300], geos: steps }], t.stone));
+  group.add(yield* blocksOf([{ at: [-1112, -300], geos: steps }], t.stone));
   return { object: group, instead };
 }
 

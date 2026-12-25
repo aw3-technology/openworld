@@ -150,8 +150,8 @@ function joined(quads: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return g;
 }
 
-/** Splits painted pieces into blocks about 90 metres across, so the far ones needn't be drawn. */
-export function inBlocks(pieces: { at: Point; geos: Geo[] }[], material: THREE.Material): THREE.Group {
+/** Splits painted pieces into blocks about 90 metres across, so the far ones needn't be drawn. Pauses after each. */
+export function* blocksOf(pieces: { at: Point; geos: Geo[] }[], material: THREE.Material): Generator<void, THREE.Group> {
   const group = new THREE.Group();
   const cells = new Map<string, Geo[]>();
   for (const { at, geos } of pieces) {
@@ -163,8 +163,17 @@ export function inBlocks(pieces: { at: Point; geos: Geo[] }[], material: THREE.M
     const m = new THREE.Mesh(squeeze(merge(geos)), material);
     m.castShadow = m.receiveShadow = true;
     group.add(m);
+    yield;
   }
   return group;
+}
+/** The same, all in one go. */
+export function inBlocks(pieces: { at: Point; geos: Geo[] }[], material: THREE.Material): THREE.Group {
+  const work = blocksOf(pieces, material);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
 }
 
 /** Tells whether a spot is in a street, a lane or on tram tracks, so nothing built onto a wall ends up in the traffic. */

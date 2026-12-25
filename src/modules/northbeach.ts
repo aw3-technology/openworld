@@ -3,7 +3,7 @@ import { contains } from '../geo/geometry.ts';
 import type { Point, Shop } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { bush, leafy } from './flora.ts';
-import { inBlocks } from './fronts.ts';
+import { blocksOf, inBlocks } from './fronts.ts';
 import { box, collar, cornice, drum, gable, type Geo, lancet, letters, type Made, type Tools } from './landmarks.ts';
 import MAP from './north-beach.json' with { type: 'json' };
 import { Scatter, type Spot } from './scatter.ts';
@@ -817,7 +817,7 @@ function* shopfronts(t: Tools): Generator<void, Made> {
     pieces.push({ at: s.at, geos: against(front(s, wide, i * 13 + Math.round(-s.at[0])), s.at, s.turn, site.floor(s.at[0] + Math.sin(a) * 1.2, s.at[1] + Math.cos(a) * 1.2)) });
     if (i % 12 === 11) yield;
   }
-  return { object: inBlocks(pieces, stone) };
+  return { object: yield* blocksOf(pieces, stone) };
 }
 
 /** Strings of bulbs, back and forth over upper Grant Avenue. */

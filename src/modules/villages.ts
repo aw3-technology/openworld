@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
-import { type Board, Boards, type Front, frontsOn, inBlocks, onWall } from './fronts.ts';
+import { type Board, Boards, type Front, blocksOf, frontsOn, inBlocks, onWall } from './fronts.ts';
 import { box, cornice, drum, type Geo, gable, letters, type Made, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
 import { chance, every, middle, pane } from './walls.ts';
@@ -70,7 +70,7 @@ export function* row({ features, site, stone }: Tools, street: Street, skip: (f:
     pieces.push({ at, geos: onWall(g, f, up) });
     yield;
   }
-  group.add(inBlocks(pieces, stone));
+  group.add(yield* blocksOf(pieces, stone));
   const signs = boards.mesh(site.night);
   if (signs) group.add(signs);
   return { group, fronts };
