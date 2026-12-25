@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { contains, signedArea, square } from '../geo/geometry.ts';
 import { groundAt, splitOnTerrain } from '../geo/terrain.ts';
+import { STYLES } from '../geo/presidio.ts';
+import { roofOver, slopes } from './roof.ts';
 import type { Building, Details, Features, Place, Point, Ring, RoadKind, Terrain } from '../geo/types.ts';
 import { hash } from '../sim/movers.ts';
 import { merge, paint } from './shapes.ts';
@@ -484,7 +486,8 @@ function buildings(solids: Solids, mine: (east: number, north: number) => boolea
     const ring = b.rings[0];
     const { style } = FACADES[facade];
     const color = colorOf(b, i);
-    const eaves = top - (b.spire ?? 0);
+    const pitched = roofOver(b, bottom, top);
+    const eaves = pitched?.eaves ?? top - (b.spire ?? 0);
     const area = Math.abs(signedArea(ring));
     const grounded = b.base <= 0;
     const pieces: THREE.BufferGeometry[] = [];
@@ -503,7 +506,19 @@ function buildings(solids: Solids, mine: (east: number, north: number) => boolea
     else if (eaves - bottom > 0.1) pieces.push(paint(walls(b.rings, bottom, eaves, key + 1, style, shops, { era, bay: b.height > 45 ? BAY : BAY * (0.84 + 0.34 * hash(key + 41)), shared }), color));
     if (b.spire) pieces.push(paint(taper(ring, eaves, top, key + 1, style), color));
     if (!grounded) pieces.push(paint(plain(flat(b.rings, bottom), -1), color, 0.6));
-    if (!b.spire) {
+    if (pitched) {
+      const { roof, tiled, gabled } = STYLES[b.quarters!];
+      const { roof: slope, ends, under } = slopes(pitched, gabled);
+      const faces = (corners: [number, number, number][], bay: number, kind = 0) => {
+        const g = plain(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3)), bay);
+        const wall = g.getAttribute('wall');
+        for (let k = 0; k < wall.count; k++) wall.setW(k, kind);
+        g.computeVertexNormals();
+        return g;
+      };
+      pieces.push(paint(faces(slope, -3, tiled ? 1 : 0), roof), paint(faces(under, -1), '#efece4'));
+      if (ends.length) pieces.push(paint(faces(ends, -1), color));
+    } else if (!b.spire) {
       // Flat roofs sit a little below the top of the wall, which makes a parapet.
       const lip = area > 40 && b.height - b.base > 5 ? 0.95 : 0;
       const roof = ROOFS[Math.floor(hash(key + 21) * ROOFS.length)];

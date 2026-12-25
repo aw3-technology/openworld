@@ -10,6 +10,7 @@ import { HILLTOPS } from './hilltops.ts';
 import { ICONS } from './icons.ts';
 import { NOB_HILL } from './nobhill.ts';
 import { PARKS } from './park.ts';
+import { GARRISON } from './garrison.ts';
 import { PRESIDIO } from './presidio.ts';
 import { SHORES } from './shores.ts';
 import { SOUTH } from './south.ts';
@@ -759,7 +760,7 @@ const SIGHTS: Sight[] = [
 ];
 
 /** Listed here, not at the top, since these files all lean on each other. */
-const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...HILLTOPS, ...PARKS, ...SOUTH, ...ICONS];
+const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...GARRISON, ...VILLAGES, ...HEIGHTS, ...HILLTOPS, ...PARKS, ...SOUTH, ...ICONS];
 
 /** Whether a spot is free of anything that needs its trees kept back, or its grass. */
 export function openGround(place: Place, of: 'clear' | 'bare' = 'clear'): (e: number, n: number) => boolean {

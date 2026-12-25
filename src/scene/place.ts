@@ -29,6 +29,7 @@ import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { merge, moverMaterial, paint, send, still } from './shapes.ts';
 import { Folk } from '../modules/folk.ts';
+import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
 import { Interior, lit, waitOn } from './interior.ts';
@@ -88,7 +89,7 @@ export async function rehearse(rest: () => Promise<void>) {
 }
 
 /** Buildings laid out by hand. Add one here and people can walk into it. */
-const HALLS: HallPlan[] = [FERRY];
+const HALLS: HallPlan[] = [FERRY, CLUB];
 /** How far the nearest way in is. */
 const nearDoor = (plan: HallPlan, east: number, north: number) => {
   const walk = new HallWalk(plan);

@@ -1,3 +1,4 @@
+import type { Style } from './presidio.ts';
 import type { Landmark, USES, Use } from './records.ts';
 
 /** Metres east and north of the place's centre. */
@@ -49,6 +50,8 @@ export interface Building {
   /** A real shop from the map trades here. Worked out on arrival. */
   store?: boolean;
   landmark?: Landmark;
+  /** How the army built it, in the Presidio. Worked out on arrival. */
+  quarters?: Style;
   /** Metres at the top that taper to a point. */
   spire?: number;
   /** Outer ring first, then holes. Rings are not closed. */

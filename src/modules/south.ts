@@ -190,7 +190,7 @@ function mission(t: Tools): Made {
     const paint = ['#1f7f9a', '#e8892f', '#c22f4a', '#f2c23a', '#2f8f5a', '#6a3f9a', '#e8662f', '#3aa6b8'];
     const g: Geo[] = [mass([ring], mid, -4, 17, '#2a7f94'), mass([ring], mid, 17, 17.5, '#f0dfb0', 0.4)];
     // Joins the small steps of the outline into the two long painted walls.
-    for (const [at, turn, len] of [[[-204, 1339.2], 0.069 - PI, 26], [[-187.9, 1323.6], PI / 2 + 0.069, 28]] as [Point, number, number][]) {
+    for (const [at, turn, len] of [[[-202.6, 1339.1], 0.069 - PI, 28.4], [[-188.95, 1323.6], PI / 2 + 0.069, 28]] as [Point, number, number][]) {
       const w: Geo[] = [box(len, 17, 0.3, 0, 8.5, 0, '#2a8fa4')];
       for (let k = 0; k < 60; k++) {
         const [x, y, r] = [(chance(k * 3) - 0.5) * (len - 3), 1.5 + chance(k * 7) * 14, 0.5 + chance(k * 11) * 1.3];

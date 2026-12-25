@@ -8,6 +8,7 @@ import { N8AOPass } from 'n8ao';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { EARTH_AREA_KM2, toLatLon, toLocal } from './geo/geometry.ts';
 import type { Building, Details, Features, Place, Point, RouteKind, StreetTrees, Terrain } from './geo/types.ts';
+import { addQuarters } from './geo/presidio.ts';
 import { addRecords, addStores, recordOf } from './geo/records.ts';
 import { loadFar, type Far } from './modules/beyond.ts';
 import { scoped } from './scope.ts';
@@ -131,6 +132,7 @@ function prepare(place: Place): Promise<Ready> {
       const [features, terrain, details, trees, records, cover, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), loadCover(place.id), place.city ? loadFar(place.city) : null]);
       addRecords(features.buildings, records);
       if (details) addStores(features.buildings, details.shops);
+      addQuarters(place.center, features);
       const built = buildAway(place, features, terrain, details);
       // Dealt with where it's awaited, below.
       built.catch(() => {});
