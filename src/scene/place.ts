@@ -34,6 +34,8 @@ import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { clock, discard, gaitShadow, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
+import { lineUp, Queues } from '../modules/queues.ts';
+import { Manners, type Passer } from '../sim/manners.ts';
 import { Lawns } from '../modules/lawns.ts';
 import { Folk } from '../modules/folk.ts';
 import { CLUB } from '../modules/club.ts';
@@ -200,6 +202,9 @@ export class PlaceScene {
   private warmth: Warmth = 'mild';
   /** Where you're looking from, so that people further off needn't be worked out. */
   private watched: Point = [0, 0];
+  private manners = new Manners();
+  private queues: Queues | null = null;
+  private walkable: (east: number, north: number) => boolean = () => true;
   /** Every pavement people walk along, and the crossings they wait at. */
   private strolls: { along: Lane[]; lit: Stream[] } = { along: [], lit: [] };
   private mirror: THREE.PMREMGenerator | null = null;
@@ -342,6 +347,10 @@ export class PlaceScene {
       const props = new Props(details.props, site);
       for (const p of props.solid) this.posts.add(p);
       this.add(new Lawns(place, f, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, few, meadow.under.bind(meadow)));
+      const { folk } = this;
+      this.queues = new Queues(lineUp(details, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, (e, n) => folk.nearest(e, n, 0.7) !== null || folk.tables.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1.35)), site, few);
+      this.add(this.queues);
+      yield;
       this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
       signs = new Signs(details.shops, site, f.buildings);
@@ -1162,7 +1171,8 @@ export class PlaceScene {
     this.grown = this.crowd.filter((i) => !FIGURES[i].child);
     const cast = casting(this.crowd);
     const inRoad = lanesOf(this.features);
-    const ground = { height: this.ground.bind(this), stands: (e: number, n: number) => this.canStand(e, n) && (!inRoad(e, n) || this.pavement(e, n)), seen: (e: number, n: number) => (e - this.watched[0]) ** 2 + (n - this.watched[1]) ** 2 < (WALKER_RANGE + 2) ** 2 };
+    this.walkable = (e, n) => this.canStand(e, n) && (!inRoad(e, n) || this.pavement(e, n));
+    const ground = { height: this.ground.bind(this), stands: this.walkable, seen: (e: number, n: number) => (e - this.watched[0]) ** 2 + (n - this.watched[1]) ** 2 < (WALKER_RANGE + 2) ** 2 };
     this.walkLanes = [...this.strolls.along.map((l): Stream => [l, walkers(l, cast, ground)]), ...this.strolls.lit];
   }
   /** Moves the world to a moment in time, under the given weather. */
@@ -1280,6 +1290,8 @@ export class PlaceScene {
     if (driving) this.traffic = 0;
     this.camera.updateMatrixWorld();
     this.view.setFromProjectionMatrix(this.lens.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    // Everyone near you on foot, who'll make room for each other before they're drawn.
+    const close: (Passer & { draw: (p: Pose) => void })[] = [];
     for (const [l, all] of lanes) {
       if (Math.hypot(l.middle[0] - focus.x, l.middle[1] + focus.z) - l.reach > range) continue;
       const { yieldTo } = this;
@@ -1333,7 +1345,21 @@ export class PlaceScene {
         // On a bridge, what's underneath is no concern of yours.
         if (!l.ups || cars.some((c) => Math.abs((c.pose.up ?? 0) - yieldTo.up) < 3)) this.queue.hold(l, cars, yieldTo, seconds, dt);
         for (const c of cars) draw(c.pose, c.id);
-      } else all(seconds, busy, draw);
+      } else if (driving) all(seconds, busy, draw);
+      else all(seconds, busy, (pose, i) => {
+        if (Math.hypot(pose.east - focus.x, pose.north + focus.z) > 26) draw(pose, i);
+        else close.push({ pose, key: l.seed * 1024 + (pose.chat && i >= 500 ? i - 500 : i), draw: (p) => draw(p, i) });
+      });
+    }
+    if (!driving) {
+      const you = this.yieldTo && !this.yieldTo.car && Math.abs(this.yieldTo.up - this.ground(this.yieldTo.east, this.yieldTo.north)) < 3 ? this.yieldTo : null;
+      this.queues?.near(focus.x, -focus.z, 26).forEach(({ at: [east, north], turn }, i) => close.push({ pose: { east, north, angle: turn, scale: 1, along: 0 }, key: -1 - i, draw: () => {} }));
+      this.manners.step(close, you, dt, this.walkable);
+      for (const { pose, draw } of close) {
+        draw(pose);
+        // You can't walk through someone who's standing still.
+        if (you && pose.along <= 0 && pose.scale > 0.9 && Math.hypot(pose.east - you.east, pose.north - you.north) < 6) this.moving.push({ round: [pose.east, pose.north, 0.2], up: pose.up ?? this.ground(pose.east, pose.north) });
+      }
     }
     pools.forEach((mesh, i) => {
       mesh.count = counts[i];
