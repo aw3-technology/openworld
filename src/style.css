@@ -396,13 +396,14 @@ dialog p { margin-top: 0.4rem; color: var(--soft); }
 #search-form { position: absolute; left: 1.3rem; top: 1.3rem; width: min(22rem, calc(100% - 6.5rem)); }
 #search { margin: 0; background: var(--frost); border-color: var(--edge); box-shadow: var(--lift), var(--shine); padding: 0.65rem 1.1rem; border-radius: 999px; }
 #search:focus-visible { border-radius: 999px; box-shadow: var(--lift), 0 0 0 4px color-mix(in srgb, var(--sea) 30%, transparent); }
-#results { list-style: none; margin-top: 0.5rem; padding: 0.35rem; border-radius: 1.4rem; overflow: hidden; }
+#results { list-style: none; margin-top: 0.5rem; padding: 0.35rem; border-radius: 1.4rem; max-height: calc(100svh - 11rem); overflow-y: auto; scrollbar-width: thin; }
 #results:empty { display: none; }
 #results li { padding: 0.5rem 0.9rem; }
 #results li:has(button) { padding: 0; }
 #results button { font: inherit; color: inherit; text-align: left; text-decoration: none; margin: 0; width: 100%; background: none; border: 0; border-radius: 1.05rem; padding: 0.5rem 0.9rem; cursor: pointer; }
 #results button:hover, #results button:focus-visible { background: var(--fill); }
 .picked { position: absolute; left: 1.3rem; bottom: 1.3rem; border-radius: 1.6rem; padding: 1rem 1.25rem 1.15rem; max-width: calc(100% - 2.6rem); }
+#atlas:has(#results li) .picked { display: none; }
 .picked h2 { font-size: 1.3rem; padding: 0; }
 .picked p:empty { display: none; }
 .picked .tick { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
