@@ -1,5 +1,6 @@
 import { lanesFor } from '../geo/street.ts';
 import type { Point, Road } from '../geo/types.ts';
+import { steepness } from './finding.ts';
 
 /** How you're getting there. Cars keep to streets and one-way signs; people on foot can cut through parks. */
 export type By = 'walk' | 'bike' | 'drive';
@@ -43,6 +44,8 @@ export class Streets {
   private grid = new Map<string, number[]>();
   /** Which links belong to the one big network, for each way of travelling. The rest are dead ends that go nowhere. */
   private main = new Map<By, Set<number>>();
+  /** What each link's slope costs, once it's been measured. Both ways cost the same. */
+  private hills = new Map<number, number>();
 
   /** `snap` joins ends that are within that many metres, for maps put together from pieces. */
   constructor(roads: Road[], snap = 0) {
@@ -152,8 +155,11 @@ export class Streets {
     return this.way(a, b, by).line;
   }
 
-  /** The same with street names. `heading`, in radians clockwise from north, keeps you from being sent back the way you came. */
-  way(a: Point, b: Point, by: By = 'drive', heading?: number): Way {
+  /**
+   * The same with street names. `heading`, in radians clockwise from north, keeps you from being sent back the way you came.
+   * Give it the `ground` to go round steep hills instead of over them.
+   */
+  way(a: Point, b: Point, by: By = 'drive', heading?: number, ground?: (e: number, n: number) => number): Way {
     const straight: Way = { line: [a, b], names: [''], sides: [0], found: false };
     const [s, e] = [this.snap(a, by), this.snap(b, by)];
     if (!s || !e) return straight;
@@ -161,7 +167,12 @@ export class Streets {
     if (s.away > 1200 || e.away > 1200) return straight;
     const price = (k: number) => {
       const l = this.links[k];
-      return (COST[by][l.kind] ?? Infinity) * (l.against ? AGAINST[by] : 1);
+      let hill = 1;
+      if (ground) {
+        hill = this.hills.get(k >> 1) ?? steepness(this.nodes[l.from], this.nodes[l.to], ground);
+        this.hills.set(k >> 1, hill);
+      }
+      return (COST[by][l.kind] ?? Infinity) * (l.against ? AGAINST[by] : 1) * hill;
     };
     const least = Math.min(...Object.values(COST[by]));
     const guess = (i: number) => Math.hypot(this.nodes[i][0] - e.at[0], this.nodes[i][1] - e.at[1]) * least;
