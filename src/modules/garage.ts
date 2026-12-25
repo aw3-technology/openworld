@@ -88,6 +88,8 @@ export const GARAGE: Model[] = [
   { id: 'blimp', name: 'Blimp', group: 'air', shape: blimp, spin: blimpSpin, color: '#d9ecf7', top: [16, 33], pull: 1.6, wheelbase: 30, size: [28, 8], rider: null, flight: { climb: 4, slowest: 0 } },
 ];
 /** The thing itself, with anything on it that spins. */
+/** Phones paint a patch of light on the road. Anything faster has a real beam, which lights whatever is ahead. */
+export const realBeam = typeof matchMedia === 'function' && !matchMedia('(pointer: coarse)').matches;
 /** A soft patch of light on the road ahead. */
 const pool = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -152,10 +154,12 @@ export function buildModel(model: Pick<Model, 'shape' | 'spin' | 'burners' | 'wh
     const shade = new THREE.Mesh(new THREE.PlaneGeometry(ends.max.x - ends.min.x + 0.5, wide).rotateX(-Math.PI / 2).translate((ends.max.x + ends.min.x) / 2, 0.02, 0), under);
     mesh.add(shade);
     ground.push(shade);
-    const light = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.6).rotateX(-Math.PI / 2).scale(wide > 1.2 ? 1.7 : 1, 1, wide > 1.2 ? 1.8 : 1).translate(ends.max.x + (wide > 1.2 ? 7.4 : 4.3), 0.045, 0), pool);
-    light.onBeforeRender = () => void (pool.uniforms.night.value = night.value);
-    mesh.add(light);
-    ground.push(light);
+    const light = !realBeam && new THREE.Mesh(new THREE.PlaneGeometry(9, 4.6).rotateX(-Math.PI / 2).scale(wide > 1.2 ? 1.7 : 1, 1, wide > 1.2 ? 1.8 : 1).translate(ends.max.x + (wide > 1.2 ? 7.4 : 4.3), 0.045, 0), pool);
+    if (light) {
+      light.onBeforeRender = () => void (pool.uniforms.night.value = night.value);
+      mesh.add(light);
+      ground.push(light);
+    }
   }
   mesh.castShadow = true;
   const spinners = (model.spin?.() ?? []).map((s) => {

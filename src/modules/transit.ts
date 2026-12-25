@@ -106,6 +106,10 @@ export class Transit implements Layer {
   }
 
   /** Whether a car here would be inside a bus or cable car. */
+  /** Those close by: east, north, direction and half its length. */
+  close(east: number, north: number, within: number) {
+    return this.there.filter(([e, n, , half]) => Math.hypot(e - east, n - north) < within + half);
+  }
   blocks(east: number, north: number): boolean {
     return this.there.some(([e, n, angle, half]) => {
       const [de, dn] = [east - e, north - n];

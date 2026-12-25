@@ -165,3 +165,26 @@ export function closeFans(f: Features): number {
   for (const [r, by] of wider) r.width = tenth(r.width + by);
   return wider.size;
 }
+
+/**
+ * Leaves out parks and lawns on top of buildings that stand over streets. The map gives them no height,
+ * so they'd lie across the road underneath.
+ */
+export function offRoofs(f: Features): number {
+  const roofs = f.buildings.filter((b) => (b.base ?? 0) >= 4).map((b) => b.rings[0]);
+  const before = f.areas.length;
+  f.areas = f.areas.filter(({ kind, ring }) => {
+    if (kind !== 'green') return true;
+    const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+    const [w, e, s, n] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    let [all, up] = [0, 0];
+    for (let i = 0.5; i < 24; i++) for (let j = 0.5; j < 24; j++) {
+      const p: Point = [w + ((e - w) * i) / 24, s + ((n - s) * j) / 24];
+      if (!contains(ring, ...p)) continue;
+      all++;
+      if (roofs.some((r) => contains(r, ...p))) up++;
+    }
+    return !all || up / all < 0.8;
+  });
+  return before - f.areas.length;
+}

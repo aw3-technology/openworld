@@ -222,6 +222,13 @@ export class Sound {
       this.ease(e.depth.gain, model.flight && !model.flight.slowest && !small ? 0.75 : 0.12);
     }
 
+    // Someone you're holding up.
+    if (world.queue.impatient) {
+      world.queue.impatient = 0;
+      const low = 340 + Math.random() * 120;
+      for (const wait of [0, 0.3]) for (const pitch of [low, low * 1.26]) this.tone('square', [[0, pitch], [0.2, pitch]], 0.03, wait ? 0.5 : 0.18, { cut: 1500, wait });
+    }
+
     // Landing, hitting something, and tyres that have let go.
     const thud = walker.thump();
     if (thud > 1.2) {
