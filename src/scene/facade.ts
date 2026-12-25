@@ -79,7 +79,7 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 bump = vec3(0.0, 0.0, 0.86);
-        float pane = 0.0; vec3 inside = vec3(0.0); vec2 tilt = vec2(0.0);
+        float pane = 0.0; vec3 inside = vec3(0.0); vec2 tilt = vec2(0.0); vec3 glassTint = vec3(1.0); float coated = 0.0;
         vec3 outward = normalize(vOut) * (gl_FrontFacing ? 1.0 : -1.0);
         vec3 along3 = vec3(outward.z, 0.0, -outward.x);
         float along = dot(vSpot, along3);
@@ -164,7 +164,14 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
 
           vec3 look = normalize(vSpot - cameraPosition);
           vec3 ray = vec3(dot(look, along3), look.y, max(0.02, -dot(look, outward)));
-          float shopFloor = step(cell.y, 0.5) * step(0.0, vWall.z);
+          // Towers of offices have a tall lobby where others have shops, and a floor of louvres under the roof.
+          float office = step(11.5, floors) * step(0.5, style);
+          float lobby = office * step(0.0, vWall.z) * step(cell.y, 1.5);
+          float shopFloor = step(cell.y, 0.5) * step(0.0, vWall.z) * (1.0 - lobby);
+          float louvre = office * band(g.y, floors - 1.55, floors - 0.5, w.y);
+          // Glass is tinted by the batch: clear, green, blue, bronze or silver.
+          float batch = wHash(vec3(seed, 13.0, 6.0));
+          vec3 tinted = style < 0.5 ? vec3(1.0) : batch < 0.25 ? vec3(1.0) : batch < 0.45 ? vec3(0.72, 0.96, 0.88) : batch < 0.7 ? vec3(0.70, 0.88, 1.08) : batch < 0.85 ? vec3(1.02, 0.82, 0.62) : vec3(1.12, 1.14, 1.16);
           float crown = smoothstep(floors - 0.34 - w.y, floors - 0.34, g.y) * step(2.5, floors) * (1.0 - step(0.5, abs(style - 1.0)) * 0.0);
           vec2 span = vec2(3.0, 1.0);
           // Glass sits back in the wall, so looking sideways shows the side of the opening.
@@ -172,8 +179,14 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           vec2 deep = f + sideways * 0.2; float hole = 0.0;
           float frame = 0.0; float reveal = 0.0; vec3 frameColor = vec3(0.12, 0.13, 0.14);
           float average;
+          glassTint = tinted; coated = step(0.5, style) * step(style, 1.5) * (1.0 - lobby);
 
-          if (shopFloor > 0.5) {
+          if (lobby > 0.5) {
+            float pier = line(fract(g.x / 2.0), 0.0, 0.07, w.x / 2.0) + line(fract(g.x / 2.0), 1.0, 0.07, w.x / 2.0);
+            pane = band(g.y, 0.05, 1.78, w.y) * (1.0 - clamp(pier, 0.0, 1.0));
+            frame = max(line(f.x, 0.0, 0.012, w.x), max(line(f.x, 1.0, 0.012, w.x), line(g.y, 0.82, 0.014, w.y)));
+            frameColor = vec3(0.30, 0.30, 0.30); average = 0.75;
+          } else if (shopFloor > 0.5) {
             float unit = floor(cell.x / 3.0);
             float door = step(0.8, wHash(vec3(cell.x, 9.0, seed)));
             float pier = line(fract(g.x / 3.0), 0.0, 0.035, w.x / 3.0) + line(fract(g.x / 3.0), 1.0, 0.035, w.x / 3.0);
@@ -254,8 +267,13 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
             frame = line(deep.x, 0.5, 0.012, w.x);
             reveal = 0.08; average = 0.42;
           }
+          if (louvre > 0.0) {
+            float slats = fract(g.y * 11.0); float fine = 1.0 - smoothstep(0.25, 0.7, w.y * 11.0);
+            pane *= 1.0 - louvre; hole *= 1.0 - louvre; frame *= 1.0 - louvre; average *= 1.0 - louvre;
+            wallColor = mix(wallColor, wallColor * mix(0.52, 0.28 + 0.5 * slats, fine), louvre);
+          }
           // The sides of an opening: bright underneath and on the lit side, dark at the top.
-          wallColor *= 1.0 - (hole - min(hole, pane)) * shown * near * mix(0.3, 0.62, step(0.0, sideways.y)) * step(style, 2.5) * step(0.5, 1.0 - shopFloor);
+          wallColor *= 1.0 - (hole - min(hole, pane)) * shown * near * mix(0.3, 0.62, step(0.0, sideways.y)) * step(style, 2.5) * step(0.5, 1.0 - max(shopFloor, lobby));
           hole *= 1.0 - crown;
           pane *= 1.0 - crown;
           wallColor = mix(wallColor, trimColor * (1.0 - 0.35 * line(g.y, floors - 0.34, 0.03, w.y)), crown * 0.8);
@@ -275,13 +293,25 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           vec3 d = normalize(vec3(ray.x / (3.1 * span.x), ray.y / 3.6, ray.z / 5.5));
           vec3 seen = roomSeen(fract(roomPos), d, id, 1.0, vec3(1.0), glow);
           float drop = wHash(vec3(cell, seed + 8.0)); drop = drop < 0.55 ? 0.0 : (drop - 0.55) * 1.2;
+          // Offices keep theirs down only here and there, a few windows together, and mostly part of the way.
+          if (style > 0.5) { drop = wHash(vec3(floor(cell.x / 2.0), cell.y, seed + 8.0)); drop = drop < 0.8 ? 0.0 : 0.12 + (drop - 0.8) * 1.6; drop *= 1.0 - lobby; }
           float blind = smoothstep(0.86 - drop - w.y, 0.86 - drop, f.y) * step(0.01, drop) * (1.0 - shopFloor) * shown;
-          vec3 blindColor = vec3(0.70, 0.67, 0.61) * (0.86 + 0.14 * step(0.5, fract(f.y * 26.0)));
-          inside = seen * day * 0.16 + (seen * 1.5 + glow * 3.0) * lit * lampColor * uNight;
+          vec3 blindColor = (style < 0.5 ? vec3(0.70, 0.67, 0.61) : vec3(0.44, 0.43, 0.41)) * (0.86 + 0.14 * step(0.5, fract(f.y * 26.0)));
+          inside = seen * day * 0.16 + (seen * 1.3 + glow * 1.3) * lit * lampColor * uNight;
           inside = mix(inside, blindColor * (day * 0.42 + lit * lampColor * uNight * 0.95), blind);
+          if (lobby > 0.5) {
+            // A hall two floors high: lights in the ceiling, doors at the back and a polished floor.
+            vec2 p = vec2(g.x * 0.69, g.y * 0.5); vec3 e = vec3(ray.x / 4.5, ray.y / 7.2, ray.z / 9.0);
+            float ty = (e.y > 0.0 ? 0.9 - p.y : p.y) / max(abs(e.y), 0.0001); float t = min(ty, 1.0 / e.z);
+            vec3 h = vec3(p, 0.0) + e * max(t, 0.0);
+            float spot = smoothstep(0.17, 0.11, length(fract(vec2(h.x * 1.6, h.z * 4.0)) - 0.5));
+            float door = step(0.62, wHash(vec3(floor(h.x * 0.8), seed, 3.0))) * step(h.y, 0.42) * step(abs(fract(h.x * 0.8) - 0.5), 0.3);
+            float part = t < ty ? (0.42 + 0.5 * h.y) * (1.0 - 0.7 * door) : e.y > 0.0 ? 0.36 + 1.4 * spot : 0.24 + 0.3 * h.z;
+            inside = mix(vec3(0.95, 0.88, 0.78), vec3(1.0, 0.80, 0.55), uNight) * part * mix(0.16, 0.5 * step(0.05, uAwake), uNight);
+          }
           vec3 far = vec3(0.06) * day + lampColor * litRooms(roomPos + 0.0001, fwidth(roomPos), seed, chance) * 1.25 * uNight;
-          inside = mix(far, inside, shown);
-          if (style > 0.5 && style < 1.5 && shopFloor < 0.5) inside *= mix(1.0, 0.12, band(f.y, 0.0, 0.17, w.y));
+          inside = mix(far, inside, lobby > 0.5 ? 1.0 : shown);
+          if (style > 0.5 && style < 1.5 && shopFloor < 0.5 && lobby < 0.5) inside *= mix(1.0, 0.12, band(f.y, 0.0, 0.17, w.y));
 
           // Glass sits back from the wall, so the edge above throws a shadow on it.
           if (reveal > 0.0) inside *= 1.0 - 0.6 * smoothstep(1.0 - reveal * 3.0, 1.0, f.y / 0.86) * shown;
@@ -327,7 +357,8 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           sky = mix(sky, opposite, 1.0 - smoothstep(roofline - edge, roofline + edge, r.y));
           float facing = max(dot(-away, n), 0.0);
           float mirror = 0.17 + 0.80 * pow(1.0 - facing, 4.0);
-          vec3 glassLight = inside * (1.0 - mirror) + sky * mirror * mix(1.0, 0.8, uNight) + gleam;
+          if (coated > 0.5) mirror = min(1.0, mirror + 0.10);
+          vec3 glassLight = inside * (1.0 - mirror) + sky * glassTint * mirror * mix(1.0, 0.8, uNight) + gleam;
           outgoingLight = mix(outgoingLight, glassLight, pane);
         }
         #include <opaque_fragment>`,
