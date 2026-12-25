@@ -26,7 +26,7 @@ const KNOWN: [RegExp, string, string][] = [
   [/^super duper/i, '#f7941d', '#ffffff'], [/^sightglass|^ritual/i, '#1b1b1c', '#f4f1ea'], [/^bi-rite/i, '#1f5f3b', '#ffffff'], [/^the home depot|^home depot/i, '#f96302', '#ffffff'],
 ];
 /** Shops drawn by hand in part of a building, which hang their own signs. */
-const BY_HAND = /^(cafe tosca|molinari delicatessen|original joe's|tony's pizza napoletana|the saloon|the stinking rose|golden boy pizza|savoy tivoli|big al's|broadway cigar & liquors|piazza pellegrini|bimbo's 365 club)$/i;
+const BY_HAND = /^(cafe tosca|molinari delicatessen|original joe's|tony's pizza napoletana|the saloon|the stinking rose|golden boy pizza|savoy tivoli|big al's|broadway cigar & liquors|piazza pellegrini|bimbo's 365 club|green tortoise hostel|score|san francisco fire station 28|north beach swimming pool|north beach clubhouse|san remo hotel|mama's on washington square)$/i;
 /** Places with a sign standing out from the wall, read from the bottom up. */
 const TALL = /^(theatre|cinema|music_venue|hotel|motel|hostel)$/;
 const SHOWS = /^(theatre|cinema|music_venue)$/;
