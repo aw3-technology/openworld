@@ -23,6 +23,7 @@ import { OffStreet } from '../geo/street.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
+import { Dressing } from '../modules/dressing.ts';
 import { Trim } from '../modules/trim.ts';
 import { anyCar, CAR_KINDS, livery } from '../modules/cars.ts';
 import { CAR_SHAPES, casting, crowdOf, sheltered, WALKER_SHAPES, type Warmth, warmthOf, whoIs } from '../modules/crowd.ts';
@@ -38,6 +39,8 @@ import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
 import { Interior, lit, waitOn } from './interior.ts';
+import { Spots } from '../play/spots.ts';
+import { SkatePlaza } from '../modules/skate.ts';
 import { hillstonePatio, ORIGIN } from '../modules/hillstone.ts';
 import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
@@ -177,8 +180,11 @@ export class PlaceScene {
   /** Chosen by the visitor. Null follows the real thing. */
   chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
   private landmarks!: Landmarks;
+  /** Ledges, rails and benches to skate on. */
+  spots: Spots | null = null;
   private decks = new Decks([]);
   private trim: Trim | null = null;
+  private dressing: Dressing | null = null;
   /** Moving cars within earshot. */
   traffic = 0;
   /** How bright lightning is right now, 0 to 1. */
@@ -228,6 +234,7 @@ export class PlaceScene {
     const { place } = this;
     let signs: Signs | null = null;
     this.road = roadTop(f);
+    this.spots = new Spots(place.id, details);
     if (place.id === 'downtown-san-francisco') {
       const { seats, people, blocks } = hillstonePatio;
       const base = this.ground(...ORIGIN) + 0.1;
@@ -324,15 +331,19 @@ export class PlaceScene {
       this.trim = new Trim();
       yield* this.trim.fill(f, site, details.shops.map((s) => s.at), few);
       yield;
-      this.add(this.folk, this.transit, this.parked, new Props(details.props, site), this.trim);
+      const props = new Props(details.props, site);
+      for (const p of props.solid) this.posts.add(p);
+      this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
       signs = new Signs(details.shops, site);
       this.add(signs);
       yield;
       this.add(...streetLayers(f, details, site));
+      if (this.spots?.boxes.length) this.add(new SkatePlaza(site));
       yield;
     }
-    this.add(new Shore(place, f, site), new Harbor(place, site, few));
+    this.dressing = new Dressing(this.solids.list, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, few);
+    this.add(new Shore(place, f, site), new Harbor(place, site, few), this.dressing);
     yield;
     yield* landmarks();
     yield;
@@ -342,7 +353,9 @@ export class PlaceScene {
     yield coming.houses.then((h) => { this.buildingMeshes = this.addBuildings(h); });
     const { instead } = this.landmarks;
     signs?.without(instead);
-    this.trim?.strip(new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : []))));
+    const replaced = new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : [])));
+    this.trim?.strip(replaced);
+    this.dressing.strip(replaced);
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
 
@@ -566,6 +579,7 @@ export class PlaceScene {
     const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
     this.hide(gone, this.hidden);
     this.trim?.open(gone);
+    this.dressing?.open(gone);
     this.landmarks.open(parts.map((p) => p.building.id.split('#')[0]));
     this.scene.add(inside.object);
     this.within = inside;
@@ -605,6 +619,7 @@ export class PlaceScene {
     this.hidden = [];
     this.landmarks.open([]);
     this.trim?.open(new Set());
+    this.dressing?.open(new Set());
   }
 
   /** Height of the water above sea level, waves and all. */
@@ -1108,6 +1123,7 @@ export class PlaceScene {
       this.warmth = warmth;
       this.populate();
     }
+    if (this.transit) this.transit.you = this.yieldTo;
     for (const l of this.layers) l.update?.(now);
     const busy = bustle(localHour);
     this.queue.tick();

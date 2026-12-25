@@ -36,3 +36,16 @@ test('pieces cut on the graded ground cover the same area and lie on it', () => 
   });
   expect(sum).toBeCloseTo(Math.abs(area(whole[0], whole[1], whole[2])), 1);
 });
+
+test('two streets side by side at different heights both end up level', () => {
+  // A hillside climbing steadily to the east, with streets running north 15 m apart.
+  const size = 21;
+  const heights = Array.from({ length: size * size }, (_, i) => Math.round((i % size) * 16 * 0.4 * 10));
+  const street = (id: string, e: number) => ({ id, kind: 'street', width: 7, points: [[e, -90], [e, 90]] });
+  const land = graded({ step: 16, size, heights } as never, { roads: [street('a', -7.5), street('b', 7.5)] } as never);
+  for (const e of [-7.5, 7.5]) for (const n of [-40, 0, 40]) {
+    expect(Math.abs(groundAt(land, e + 3.5, n) - groundAt(land, e - 3.5, n)) / 7, `${e},${n}`).toBeLessThan(0.12);
+  }
+  // The drop between them is still there.
+  expect(groundAt(land, 7.5, 0) - groundAt(land, -7.5, 0)).toBeGreaterThan(2.5);
+});

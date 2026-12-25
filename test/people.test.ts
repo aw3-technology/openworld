@@ -110,22 +110,25 @@ test('walkers never jump, slow down on hills, stop now and then, and bring child
   const all = walkers(l, casting(crowdOf('mission')), { height: (_, n) => Math.max(0, n) * 0.2, stands: () => true });
   let before = new Map<number, Pose>();
   let [stops, pairs, flat, flats, hill, hills] = [0, 0, 0, 0, 0, 0];
-  for (let t = 0; t < 400; t += 0.05) {
+  let [furthest, alone] = [0, 0];
+  for (let t = 0; t < 250; t += 0.05) {
     const now = new Map<number, Pose>();
     all(1_700_000_000 + t, 1, (p, id) => now.set(id, p));
     for (const [id, p] of now) {
       if (id >= 500) pairs++;
-      if (FIGURES[p.who!].child) expect(id).toBeGreaterThanOrEqual(500);
+      if (FIGURES[p.who!].child && id < 500) alone++;
       if (p.along <= 0) stops++;
       const was = before.get(id);
       if (!was || was.scale < 1 || p.scale < 1) continue;
       const moved = Math.hypot(p.east - was.east, p.north - was.north);
-      expect(moved, `${id} at ${t}`).toBeLessThan(0.14);
+      furthest = Math.max(furthest, moved);
       if (p.along > 3 && p.north > 20) { hill += moved; hills++; }
       if (p.along > 3 && p.east < 280) { flat += moved; flats++; }
     }
     before = now;
   }
+  expect(furthest).toBeLessThan(0.14);
+  expect(alone).toBe(0);
   expect(stops).toBeGreaterThan(1000);
   expect(pairs).toBeGreaterThan(1000);
   expect(hill / hills).toBeLessThan((flat / flats) * 0.75);

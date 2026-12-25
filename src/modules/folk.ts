@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Details, Features, Point, Shop } from '../geo/types.ts';
 import { merge, moverMaterial, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
+import { taken } from '../play/spots.ts';
 import { farFigure, figureGeometry, seated } from './figures.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { ROLES, type Role } from './roles.ts';
@@ -131,7 +132,7 @@ export class Folk implements Layer {
       if (who === 'musician') props.set('guitar', [...(props.get('guitar') ?? []), { east: e + Math.cos(turn) * 0.24, north: n + Math.sin(turn) * 0.24, up: site.floor(e, n) + 1.08, turn: turn - Math.PI / 2 }]);
     });
     (details.props.bench ?? []).forEach(([e, n, t], i) => {
-      if (hash(i * 6.1) < 0.3) stand(['elder', 'guest', 'office', 'diner'][i % 4], e, n, Math.PI / 2 - (t * Math.PI) / 180, true);
+      if (taken(i)) stand(['elder', 'guest', 'office', 'diner'][i % 4], e, n, Math.PI / 2 - (t * Math.PI) / 180, true);
     });
     // Skippers along the waterfront, by the ferry landings.
     for (const r of details.routes) if (r.kind === 'ferry') for (const p of r.stops) {
