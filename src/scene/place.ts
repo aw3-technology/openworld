@@ -315,7 +315,7 @@ export class PlaceScene {
     this.add(new Shore(place, f, site), new Harbor(place, site, few));
     yield;
     this.landmarks = new Landmarks();
-    yield* this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
+    yield* this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, this.city.lamps);
     yield;
     this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far), new Masts(place, site));
     yield;
