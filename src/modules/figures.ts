@@ -36,6 +36,23 @@ export function keep(key: string, make: () => THREE.BufferGeometry): THREE.Buffe
   if (kept.size > 240) kept.delete(kept.keys().next().value!);
   return g.clone();
 }
+/** A finished shape as plain lists, for handing from one thread to another. */
+export interface Sculpted { key: string; lists: { name: string; array: THREE.TypedArray; size: number; normalized: boolean }[]; index: Uint16Array | Uint32Array | null }
+/** Every whole figure and car made so far, leaving out the pieces they were made from. */
+export const sculpted = (): Sculpted[] => [...kept].filter(([key]) => !key.startsWith('[')).map(([key, g]) => ({
+  key,
+  lists: Object.entries(g.attributes).map(([name, a]) => ({ name, array: a.array, size: a.itemSize, normalized: a.normalized })),
+  index: (g.index?.array as Uint16Array | Uint32Array | undefined) ?? null,
+}));
+/** Takes in what another thread sculpted. */
+export function takeIn(made: Sculpted[]) {
+  for (const { key, lists, index } of made) {
+    const g = new THREE.BufferGeometry();
+    for (const { name, array, size, normalized } of lists) g.setAttribute(name, new THREE.BufferAttribute(array, size, normalized));
+    if (index) g.setIndex(new THREE.BufferAttribute(index, 1));
+    kept.set(key, g);
+  }
+}
 /** Wraps a mesh round the blobs (surface nets). `flat` squashes front to back. */
 export const skin = (blobs: Blob[], cell: number, melt: number, flat = 1, swing = 0, hinge = 0) => keep(JSON.stringify([blobs, cell, melt, flat, swing, hinge]), () => wrap(blobs, cell, melt, flat, swing, hinge));
 function wrap(blobs: Blob[], cell: number, melt: number, flat: number, swing: number, hinge: number): THREE.BufferGeometry {

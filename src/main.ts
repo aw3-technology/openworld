@@ -14,11 +14,12 @@ import { loadFar, type Far } from './modules/beyond.ts';
 import { scoped } from './scope.ts';
 import type { Ride } from './modules/transit.ts';
 import type { Line } from './sim/transit.ts';
-import type { City } from './scene/build.ts';
+import type { City, Coming, Kerbs, Laid } from './scene/build.ts';
 import { Clouds } from './scene/clouds.ts';
 import { Globe } from './scene/globe.ts';
 import { loadSurfaces } from './scene/materials.ts';
-import { PlaceScene, rehearse } from './scene/place.ts';
+import { PlaceScene } from './scene/place.ts';
+import { type Sculpted, takeIn } from './modules/figures.ts';
 import { Walker, type Travel } from './scene/walker.ts';
 import { play } from './ui/play.ts';
 import { storyOf } from './ui/history.ts';
@@ -58,7 +59,7 @@ function localMinutes(place: Place, time: Date): number {
 const clockText = (place: Place, time: Date) =>
   clock(place.timezone, undefined, 'numeric').format(time);
 
-const buildAway = async (place: Place, features: Features, terrain: Terrain, details: Details | null): Promise<City> => {
+const buildAway = (place: Place, features: Features, terrain: Terrain, details: Details | null): Coming => {
   let sent = Promise.resolve();
   const build = <T>(part: 'houses' | 'more houses' | 'roads' | 'kerbs') => new Promise<T>((done, fail) => {
     // It closes itself, once it has also kept a copy for next time.
@@ -76,8 +77,10 @@ const buildAway = async (place: Place, features: Features, terrain: Terrain, det
     };
     worker.postMessage({ part, place });
   });
-  const [houses, more, roads, kerbs] = await Promise.all([build<Pick<City, 'buildings'>>('houses'), build<Pick<City, 'buildings'>>('more houses'), build<Pick<City, 'ground' | 'edges'>>('roads'), build<Omit<City, 'buildings'>>('kerbs')]);
-  return { ...kerbs, buildings: [...houses.buildings, ...more.buildings], ground: [...roads.ground, ...kerbs.ground], edges: [...roads.edges, ...kerbs.edges] };
+  const kerbs = build<Kerbs>('kerbs');
+  const roads = build<Laid>('roads');
+  const houses = Promise.all([build<Pick<City, 'buildings'>>('houses'), build<Pick<City, 'buildings'>>('more houses')]).then((made) => made.flatMap((m) => m.buildings));
+  return { kerbs, roads, houses, crowd: gather() };
 };
 
 /** Soft shade in corners, and lights that glow after dark. Phones skip both to stay smooth. */
@@ -124,28 +127,43 @@ interface Ready {
   terrain: Terrain;
   details: Details | null;
   trees: StreetTrees | null;
-  city: City;
+  city: Coming;
   far: Far | null;
   cover: LandCover;
 }
-let rehearsed = false;
+let crowd: Promise<void> | null = null;
+/** Has the cars and people sculpted on another thread, once for all districts. If that fails, they're made here when they're needed. */
+const gather = () => (crowd ??= new Promise((done) => {
+  const worker = new Worker(new URL('./scene/crowd.worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = ({ data }: { data: Sculpted[] | { failed: string } }) => {
+    if ('failed' in data) console.warn('The crowd couldn’t be sculpted ahead of time.', data.failed);
+    else takeIn(data);
+    done();
+  };
+  worker.onerror = () => {
+    worker.terminate();
+    done();
+  };
+  worker.postMessage(null);
+}));
 /** Districts fetched and built, ready to step into. The last few are kept. */
 const readied = new Map<string, Promise<Ready>>();
 function prepare(place: Place): Promise<Ready> {
   let ready = readied.get(place.id);
   if (!ready) {
+    // Needs nothing from the map, so it needn't wait for it.
+    void gather();
     ready = (async () => {
-      const [features, terrain, details, trees, records, cover, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), loadCover(place.id), place.city ? loadFar(place.city) : null]);
+      // What's far off is a big download that the other threads can do without.
+      const distance = place.city ? loadFar(place.city) : null;
+      const [features, terrain, details, trees, records, cover] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), loadCover(place.id)]);
       addRecords(features.buildings, records);
       if (details) addStores(features.buildings, details.shops);
       addQuarters(place.center, features);
-      const built = buildAway(place, features, terrain, details);
-      // Dealt with where it's awaited, below.
-      built.catch(() => {});
-      // The other threads have the streets, so this one can get on with who's in them.
-      if (!rehearsed) await rehearse(breather(30));
-      rehearsed = true;
-      return { features, terrain, details, trees, far, cover: new LandCover(cover), city: await built };
+      const city = buildAway(place, features, terrain, details);
+      // Whoever is waiting for it hears about it too.
+      for (const part of [city.kerbs, city.roads, city.houses]) part.catch(() => readied.delete(place.id));
+      return { features, terrain, details, trees, far: await distance, cover: new LandCover(cover), city };
     })();
     readied.set(place.id, ready);
     ready.catch(() => readied.delete(place.id));
