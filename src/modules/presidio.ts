@@ -87,7 +87,7 @@ function officersClub({ put, features, site }: Tools): Made {
   for (const x of [11, 13.6, 16.2]) g.push(...faced(pane(1.5, 1.9, 0, 5.6, 0, DARK, x), x, 27.58));
   g.push(block(12.4, 15.8, 9, 12.6, 25.4, 28.8, WHITE), ...hip(12.4, 15.8, 25.4, 28.8, 12.7, 1.4));
   for (const x of [13.3, 14.9]) g.push(...faced(arch(0.9, 1.5, 0, 10.7, 0.02, '#2b2622', WHITE), x, 25.38));
-  g.push(box(4.7, 0.5, 0.07, 13.1, 2.62, -0.42, '#5a2f24'));
+  g.push(box(4.7, 0.5, 0.07, 13.1, 2.62, -0.42, '#5a2f24'), box(2.7, 0.52, 0.07, -10.6, 2.62, -0.42, '#8a2f3a'));
   // Bushes, spiky agaves, and one of the old bronze Spanish guns by the door.
   const agave = (x: number, z: number, r: number) => Array.from({ length: 11 }, (_, i) => piece(new THREE.ConeGeometry(0.09 * r, 1.05 * r, 4).translate(0, 0.52 * r, 0).rotateZ(0.35 + chance(i + x) * 0.75).rotateY((i / 11) * PI * 2).translate(x, 0.1, z), { color: i % 2 ? '#6f8f7a' : '#5d7d68' }));
   for (const [x, z, r] of [[-4.6, -2.4, 1], [-1.4, -2.3, 0.8], [1.5, -2.4, 1.1], [4.4, -2.2, 0.9], [12.6, -1.6, 0.9], [15.4, -1.5, 1.1], [18.6, -1.6, 0.9], [22.4, -1.5, 1], [-9.4, -1.6, 0.9], [-22, -1.5, 1], [-25.4, -1.6, 0.8]]) g.push(...agave(x, z, r));
@@ -95,7 +95,7 @@ function officersClub({ put, features, site }: Tools): Made {
   group.add(put(g, CLUB_FRONT, CLUB_ALONG));
   const base = site.ground(...CLUB_FRONT);
   const at = (x: number, z: number): Point => [CLUB_FRONT[0] + CLUB_ALONG[0] * x + CLUB_ALONG[1] * z, CLUB_FRONT[1] + CLUB_ALONG[1] * x - CLUB_ALONG[0] * z];
-  for (const [text, w, h, x, y, ink] of [['PRESIDIO OFFICERS’ CLUB', 4.2, 0.34, 13.1, 2.62, '#f1e6cc']] as const) {
+  for (const [text, w, h, x, y, ink] of [['PRESIDIO OFFICERS’ CLUB', 4.2, 0.34, 13.1, 2.62, '#f1e6cc'], ['COLIBRÍ', 2.3, 0.36, -10.6, 2.62, '#ffe2a0']] as const) {
     const m = letters(text, w, h, site.night, ink, '#ffdf9a');
     const [e, n] = at(x, -0.47);
     m.position.set(e, base + y, -n);
