@@ -239,24 +239,6 @@ function dolores(t: Tools): Made {
   palms.castShadow = palms.receiveShadow = true;
   palms.computeBoundingSphere();
   group.add(palms);
-  // The crowd on the slope, blanket by blanket.
-  const cloth = ['#d2553f', '#3f7fae', '#e8b63a', '#6a9a5a', '#c25a8a', '#f0e6d0', '#5a4a8a', '#2f8f83'];
-  const skin = ['#8d5a3c', '#c68e66', '#e6b893', '#5f3b28', '#f0cdb0'];
-  for (let k = 0; k < 84; k++) {
-    const at: Point = [-705 + chance(k * 3) * 160, 990 + chance(k * 7) * 270];
-    if (!onGrass(at, 2.5) || features.buildings.some((b) => Math.hypot(b.rings[0][0][0] - at[0], b.rings[0][0][1] - at[1]) < 16)) continue;
-    const e = 1.2;
-    const [dx, dy] = [(site.ground(at[0] + e, at[1]) - site.ground(at[0] - e, at[1])) / (2 * e), (site.ground(at[0], at[1] + e) - site.ground(at[0], at[1] - e)) / (2 * e)];
-    // Laid along the slope, and spun first so it stays flat to the grass.
-    const settle = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-dx, 1, dy).normalize())).multiply(new THREE.Matrix4().makeRotationY(chance(k) * 6));
-    const g: Geo[] = [box(2.2, 0.05, 1.7, 0, 0.07, 0, cloth[k % 8]), ...[-0.6, 0, 0.6].map((x) => box(0.16, 0.055, 1.7, x, 0.075, 0, cloth[(k + 3) % 8])), box(0.4, 0.3, 0.3, 0.6, 0.25, 0.4, ['#a8763f', '#c8402f', '#3f6fae'][k % 3]), drum(0.04, 0.04, 0.26, 0.2, 0.22, 0.5, '#2f5a3a', 7)];
-    for (let j = 0; j < 1 + (k % 3); j++) {
-      const [x, z, c, s] = [-0.7 + j * 0.65, -0.3 + (j % 2) * 0.3, cloth[(k * 3 + j * 5 + 1) % 8], skin[(k + j * 2) % 5]];
-      if ((k + j) % 3) g.push(piece(new THREE.CapsuleGeometry(0.17, 0.4, 4, 8).translate(x, 0.45, z), { color: c }), piece(new THREE.SphereGeometry(0.14, 10, 8).translate(x, 0.98, z), { color: s }), piece(new THREE.SphereGeometry(0.15, 10, 8).scale(1, 0.8, 1).translate(x, 1.03, z - 0.03), { color: ['#2a1c14', '#6a4326', '#c9a05a', '#1c1c1f'][(k + j) % 4] }), ...[-0.1, 0.1].map((d) => piece(new THREE.CapsuleGeometry(0.075, 0.6, 3, 6).rotateX(PI / 2).translate(x + d, 0.18, z + 0.42), { color: ['#34486a', '#2c2c30', '#8a8272'][(k + j) % 3] })));
-      else g.push(piece(new THREE.CapsuleGeometry(0.17, 0.55, 4, 8).rotateX(PI / 2).translate(x, 0.26, z), { color: c }), piece(new THREE.SphereGeometry(0.14, 10, 8).translate(x, 0.28, z - 0.6), { color: s }), piece(new THREE.CapsuleGeometry(0.12, 0.75, 3, 6).rotateX(PI / 2).translate(x, 0.2, z + 0.75), { color: '#34486a' }));
-    }
-    pieces.push({ at, geos: g.map((q) => q.applyMatrix4(settle).translate(at[0], site.ground(...at), -at[1])) });
-  }
   // The playground: a net tower, a long slide, and swings.
   const play: Point = [-598, 1140];
   const net: Geo[] = [drum(12, 12, 0.12, 0, 0.1, 0, '#c98a5a', 40), drum(0.12, 0.12, 6.4, 0, 3.2, 0, '#d2452f', 8)];

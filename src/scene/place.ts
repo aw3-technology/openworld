@@ -34,6 +34,7 @@ import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { clock, discard, gaitShadow, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
+import { Lawns } from '../modules/lawns.ts';
 import { Folk } from '../modules/folk.ts';
 import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
@@ -312,7 +313,8 @@ export class PlaceScene {
     for (const { p } of city.lamps) this.posts.add([...p, 0.13]);
     this.add(grove);
     yield;
-    this.add(new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare')));
+    const meadow = new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare'));
+    this.add(meadow);
     yield;
     this.add(new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
     yield;
@@ -333,6 +335,7 @@ export class PlaceScene {
       yield;
       const props = new Props(details.props, site);
       for (const p of props.solid) this.posts.add(p);
+      this.add(new Lawns(place, f, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, few, meadow.under.bind(meadow)));
       this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
       signs = new Signs(details.shops, site, f.buildings);

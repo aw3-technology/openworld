@@ -243,6 +243,40 @@ export function seated(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
+export type Rest = 'legs out' | 'knees' | 'lying';
+/** The same person on the grass: leaning back on their hands, holding their knees, or flat on their back. */
+export function reclined(g: THREE.BufferGeometry, how: Rest): THREE.BufferGeometry {
+  const out = g.clone();
+  const [p, n, part] = [out.getAttribute('position'), out.getAttribute('normal'), out.getAttribute('part')];
+  const turn = (i: number, a: number, x0: number, y0: number) => {
+    const [x, y, nx, ny] = [p.getX(i) - x0, p.getY(i) - y0, n.getX(i), n.getY(i)];
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    p.setXY(i, x0 + x * c - y * s, y0 + x * s + y * c);
+    n.setXY(i, nx * c - ny * s, nx * s + ny * c);
+  };
+  // How far the thighs come up, the shins fold, the back leans and the arms reach.
+  const [thigh, shin, back, arm] = { 'legs out': [1.72, -0.27, 0.38, -0.8], knees: [2.25, -1.55, 0.06, 0.95], lying: [1.57, 0, 1.5, 0.12] }[how];
+  const ease = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < p.count; i++) {
+    const [swing, hinge, y] = [part.getY(i), part.getZ(i), p.getY(i)];
+    const limb = swing !== 0 && hinge < HEAD - 0.05;
+    if (limb && Math.abs(swing) > 0.9) {
+      turn(i, shin * ease(0.56, 0.44, y), 0, 0.5);
+      turn(i, thigh * ease(0.98, 0.84, y), 0, 0.9);
+    } else if (limb && hinge < 1) turn(i, Math.min(thigh, 1.5) * ease(0.97, 0.82, y), 0, 0.9);
+    else {
+      if (limb) turn(i, arm, 0, 1.42);
+      // Hems spread over the lap instead of hanging through the ground.
+      if (!limb && y < 0.9) turn(i, Math.min(thigh, 1.5) * ease(0.94, 0.78, y), 0, 0.9);
+      else turn(i, back, 0, 0.9);
+    }
+    part.setY(i, 0);
+    part.setZ(i, RIDING);
+    p.setY(i, p.getY(i) - 0.79);
+  }
+  return out;
+}
+
 /** `face` is how finely the head is made, for someone you'll see up close. */
 export const figureGeometry = (f: Figure, cell: number, face = cell * 0.72) => keep(`${cell} ${face} ${JSON.stringify(f)}`, () => tailor(f, cell, face));
 
