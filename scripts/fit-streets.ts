@@ -125,3 +125,43 @@ export function fitStreets(f: Features): number {
   for (const r of f.roads) if (r.kind !== 'major' && r.kind !== 'street') r.points = r.points.map((p) => went.get(key(p)) ?? p);
   return changed;
 }
+
+/**
+ * Lanes that fan out from one point, as at a toll plaza, have paving between them. Mapped one by one
+ * they can miss each other by a hand's width, which lets grass through. This widens them until they meet.
+ */
+export function closeFans(f: Features): number {
+  const lanes = f.roads.filter((r) => r.kind === 'major' && r.oneway && r.lanes?.[0] === 1);
+  const ends = (r: Road) => [key(r.points[0]), key(r.points.at(-1)!)];
+  const fans = new Map<string, Road[]>();
+  for (const r of lanes) for (const k of ends(r)) fans.set(k, [...(fans.get(k) ?? []), r]);
+  const wider = new Map<Road, number>();
+  for (const fan of fans.values()) {
+    // Two or three are an ordinary fork, with ground between them.
+    if (fan.length < 4) continue;
+    for (const r of fan) {
+      for (let i = 1; i < r.points.length; i++) {
+        const [p, q] = [r.points[i - 1], r.points[i]];
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        for (let d = 0; d <= len; d += 2) {
+          const at: Point = [p[0] + ((q[0] - p[0]) * d) / (len || 1), p[1] + ((q[1] - p[1]) * d) / (len || 1)];
+          for (const o of fan) {
+            if (o === r) continue;
+            let away = Infinity;
+            for (let k = 1; k < o.points.length; k++) {
+              const [a, b] = [o.points[k - 1], o.points[k]];
+              const [x, y] = [b[0] - a[0], b[1] - a[1]];
+              const t = Math.max(0, Math.min(1, ((at[0] - a[0]) * x + (at[1] - a[1]) * y) / (x * x + y * y || 1)));
+              away = Math.min(away, Math.hypot(a[0] + x * t - at[0], a[1] + y * t - at[1]));
+            }
+            const gap = away - (r.width + o.width) / 2;
+            if (gap > -0.2 && gap < 1.5) wider.set(r, Math.max(wider.get(r) ?? 0, gap + 0.3));
+          }
+        }
+      }
+    }
+  }
+  // Each side takes half of the gap, and the lane next door the other half.
+  for (const [r, by] of wider) r.width = tenth(r.width + by);
+  return wider.size;
+}
