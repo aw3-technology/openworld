@@ -251,7 +251,7 @@ function heading(l: Lane, at: number): { east: number; north: number } {
   const t = Math.min(1, Math.max(0, (at - l.lengths[lo - 1]) / (l.lengths[lo] - l.lengths[lo - 1] || 1)));
   return { east: a[0] + (b[0] - a[0]) * t, north: a[1] + (b[1] - a[1]) * t };
 }
-function placed(l: Lane, at: number): Omit<Pose, 'scale' | 'along'> {
+export function placed(l: Lane, at: number): Omit<Pose, 'scale' | 'along'> {
   const [front, back] = [heading(l, Math.min(l.total, at + 1.4)), heading(l, Math.max(0, at - 1.4))];
   return { east: (front.east + back.east) / 2, north: (front.north + back.north) / 2, angle: Math.atan2(front.north - back.north, front.east - back.east) };
 }

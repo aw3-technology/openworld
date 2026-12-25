@@ -200,6 +200,12 @@ export class Walker {
   private get sprung(): boolean {
     return !!this.model && !this.model.flight && this.travel !== 'sail';
   }
+  /** The space you take up on the ground, for traffic to mind. */
+  get outline() {
+    if (this.travel === 'fly' || this.travel === 'sail' || this.model?.flight || this.inside || this.ride || this.seated) return null;
+    const [long, wide] = this.model ? this.model.size : [0.25, 0.25];
+    return { east: this.east, north: this.north, facing: this.facing, long, wide, speed: this.speed, up: this.floor, car: !!this.model };
+  }
   /** Sea-level height of what you're on. */
   get floorHeight(): number {
     return this.floor;
@@ -506,7 +512,10 @@ export class Walker {
     }
     const [long, wide] = [model.size[0] - 0.3, model.size[1] - 0.1];
     let [e, n] = [this.east, this.north];
-    const clear = (a: number, x = e, y = n) =>
+    // Trees, lamp posts and traffic. If one's already touching you, you can still move away.
+    const touch = (east: number, north: number, a: number) => this.world.touching({ east, north, facing: a, long, wide }, this.floor);
+    let touched = this.trip ? Infinity : Math.max(0, touch(this.east, this.north, this.facing));
+    const clear = (a: number, x = e, y = n) => (touched === Infinity || touch(x, y, a) <= touched) &&
       [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].every(([f, r]) => this.room(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r));
     // Flat out, a frame covers metres, so it's taken a bit at a time. Nothing slips through a wall.
     const bits = Math.min(12, Math.max(1, Math.ceil(Math.abs(step) / 0.9)));
@@ -528,6 +537,7 @@ export class Walker {
         break;
       }
       if (this.stood > -Infinity) this.stood = this.world.under(this.east, this.north, this.stood);
+      if (touched && touched !== Infinity) touched = Math.max(0, touch(this.east, this.north, this.facing));
     }
     if (Math.hypot(e, n) > this.world.place.radius - 4) this.onEdge();
     this.since += dt;
@@ -582,7 +592,8 @@ export class Walker {
     const wide = this.travel === 'sail' ? (this.model?.size[0] ?? 4) + 3 : 0;
     // A car needs room for all of it, or it would never get going.
     const car = this.sprung && this.model ? this.model.size : null;
-    const fits = (e: number, n: number) => this.room(e, n) && (!car || !this.wedged(car[0] - 0.3, car[1] - 0.1, e, n)) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
+    const [long, wideOf] = car ? [car[0], car[1]] : [0.2, 0.2];
+    const fits = (e: number, n: number) => this.room(e, n) && (this.travel === 'sail' || this.world.touching({ east: e, north: n, facing: this.facing, long, wide: wideOf }, this.world.ground(e, n)) <= 0) && (!car || !this.wedged(car[0] - 0.3, car[1] - 0.1, e, n)) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
     for (let r = 0; r < this.world.place.radius * 2; r += Math.max(1.5, r * 0.05)) {
       const around = Math.max(1, Math.min(72, Math.round(r * 2)));
       for (let k = 0; k < around; k++) {
@@ -663,6 +674,11 @@ export class Walker {
 
   private free(e: number, n: number, up: number): boolean {
     if (this.inside) return this.inside.canGo([this.east, this.north], [e, n]);
+    if (this.travel === 'walk') {
+      const touch = (east: number, north: number) => this.world.touching({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor);
+      const deep = touch(e, n);
+      if (deep > 0 && deep > touch(this.east, this.north)) return false;
+    }
     if (this.travel !== 'fly') return this.room(e, n);
     return Math.hypot(e, n) < this.world.place.radius - 1 && !this.world.solidAt(e, n, this.floor + up + 0.3) && !this.world.solidAt(e, n, this.floor + up + 1.6);
   }
@@ -776,6 +792,8 @@ export class Walker {
       v.pose!(this.rolled, this.bars, this.pedal, this.sprung && this.model.size[1] > 0.5 ? this.springs.travel : undefined);
       v.grounded = !this.airborne;
     }
+    const lamp = this.model?.machine && this.model.group !== 'board' ? this.model : null;
+    this.world.shineAhead(lamp ? this.body : null, lamp?.size[0], lamp?.group === 'bike' ? 0.4 : 1);
     if (sat) {
       this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000, move, soak: this.landed < 0.32 ? Math.sin((this.landed / 0.32) * Math.PI) : 0 });
     } else if (this.seated) this.person.position.set(0, this.seated.seat.up - 0.38, 0);
