@@ -28,7 +28,7 @@ function scatter({ site, stone }: Tools) {
 }
 
 /** The Botanical Garden: the gate, collections in bloom, the fountain, and a deck over the Moon Viewing pond. */
-function botanical(t: Tools): Made {
+function* botanical(t: Tools): Generator<void, Made> {
   const { features, site } = t;
   const group = new THREE.Group();
   const { lay, done } = scatter(t);
@@ -37,10 +37,11 @@ function botanical(t: Tools): Made {
   const blooms = [['#e86f9c', '#f3b1c8', '#c23a6a'], ['#f2c230', '#f08a2a', '#fbe28a'], ['#8a5ad0', '#c6a6ee', '#5a3fa0'], ['#ffffff', '#f4efe0', '#f6d5dd'], ['#d8402f', '#f07a4a', '#a8281f']];
   let k = 0;
   // Each lawn is one collection: beds in one family of colours along its edge.
-  lawns.forEach((lawn, n) => {
+  for (const [n, lawn] of lawns.entries()) {
     const kind = n % 6;
     const mid: Point = [lawn.ring.reduce((s, p) => s + p[0], 0) / lawn.ring.length, lawn.ring.reduce((s, p) => s + p[1], 0) / lawn.ring.length];
     for (let i = 0; i < lawn.ring.length; i += 3) {
+      yield;
       const p = lawn.ring[i];
       const pull = 0.12 + chance(i + n) * 0.16;
       const at: Point = [p[0] + (mid[0] - p[0]) * pull, p[1] + (mid[1] - p[1]) * pull];
@@ -78,7 +79,7 @@ function botanical(t: Tools): Made {
       if (i % 9 === 0) g.push(box(0.05, 0.6, 0.05, 2.6, 0.3, 2.6, '#3a4440'), box(0.5, 0.3, 0.04, 2.6, 0.65, 2.6, '#22423a'));
       lay(g, at, chance(seed) * 6);
     }
-  });
+  }
   // The main gate: stone piers, iron leaves standing open, a ticket kiosk.
   const gate: Point = [-687, -588];
   const g: Geo[] = [];

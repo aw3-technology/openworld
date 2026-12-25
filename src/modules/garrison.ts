@@ -51,7 +51,7 @@ function dormer(x: number, z: number, w: number, y: number, back: number, roof: 
 const chimney = (x: number, y: number, z: number, h: number, w = 0.8, d = 0.6): Geo[] => [box(w, h, d, x, y + h / 2, z, BRICK), box(w + 0.16, 0.2, d + 0.16, x, y + h - 0.12, z, '#6a372d'), ...[-0.18, 0.18].map((s) => box(0.2, 0.3, 0.2, x + s, y + h + 0.12, z, '#a8674c'))];
 
 interface Seat { roof: Roof; top: number }
-function garrison({ features, site, stone }: Tools): Made {
+function* garrison({ features, site, stone }: Tools): Generator<void, Made> {
   const pieces: { at: Point; geos: Geo[] }[] = [];
   const seats = new Map<Building, Seat | null>();
   const seat = (b: Building): Seat | null => {
@@ -80,6 +80,7 @@ function garrison({ features, site, stone }: Tools): Made {
 
   // Montgomery Street: a veranda along each barracks, and dormers all the way down the roof.
   for (const f of frontsOn(features, { 'Montgomery Street': 60 }, all, 9)) {
+    yield;
     const s = is(f.building, 'barracks') && seat(f.building);
     if (!s) continue;
     const up = site.ground(...f.at);
@@ -92,6 +93,7 @@ function garrison({ features, site, stone }: Tools): Made {
     pieces.push({ at: f.at, geos: onWall(g, f, up) });
   }
   // Houses take one porch each, on the longest wall that looks at a street.
+  yield;
   const homes = new Map<Building, Front>();
   const reach = Object.fromEntries([...new Set(features.roads.map((r) => r.name).filter((n): n is string => !!n))].map((n) => [n, 34]));
   for (const f of frontsOn(features, reach, all, 4.5)) {
@@ -100,6 +102,7 @@ function garrison({ features, site, stone }: Tools): Made {
   }
   const DOORS = ['#2f4a3c', '#5a3a2a', '#26384e', '#6e2a26'];
   for (const [b, f] of homes) {
+    yield;
     const s = seat(b);
     const style = b.quarters!;
     const up = site.ground(f.at[0] + f.out[0], f.at[1] + f.out[1]);
@@ -129,6 +132,7 @@ function garrison({ features, site, stone }: Tools): Made {
   // Chimneys, and the vents along the stables' ridges.
   for (const b of features.buildings) {
     if (!is(b, 'barracks', 'timber', 'georgian', 'villa', 'stables')) continue;
+    yield;
     const s = seat(b);
     const w = s?.roof.wings[0];
     if (!s || !w || b.height < 5) continue;
@@ -147,6 +151,7 @@ function garrison({ features, site, stone }: Tools): Made {
   const oval: Point = [-175, -480];
   for (const b of features.buildings) {
     if (!is(b, 'mission') || b.height < 9) continue;
+    yield;
     const s = seat(b);
     const ring = b.rings[0];
     const best = ring.map((p, i) => ({ p, q: ring[(i + 1) % ring.length] })).map(({ p, q }) => {
