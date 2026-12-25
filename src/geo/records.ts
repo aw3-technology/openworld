@@ -1,4 +1,4 @@
-import { contains } from './geometry.ts';
+import { contains, signedArea } from './geometry.ts';
 import type { Building, Point, Shop } from './types.ts';
 
 /** What a building is for, in the assessor's codes. */
@@ -51,6 +51,38 @@ export function addRecords(buildings: Building[], records: Records | null): void
     }
     const mark = records.landmarks[b.id];
     if (mark) b.landmark = mark;
+  }
+}
+
+/** How high a kiosk or a garden shed is when nobody has measured it. */
+const SHED = 3.2;
+/** Small buildings standing on their own are kiosks and sheds, not three-storey houses. */
+export function lowerSheds(buildings: Building[]): void {
+  const cells = new Map<string, Building[]>();
+  const box = new Map<Building, number[]>();
+  const keys = ([w, s, e, n]: number[]) => {
+    const out: string[] = [];
+    for (let x = Math.floor(w / 40); x <= Math.floor(e / 40); x++) for (let y = Math.floor(s / 40); y <= Math.floor(n / 40); y++) out.push(`${x},${y}`);
+    return out;
+  };
+  for (const b of buildings) {
+    let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of b.rings[0]) [w, s, e, n] = [Math.min(w, x), Math.min(s, y), Math.max(e, x), Math.max(n, y)];
+    // A step of room all round.
+    const mine = [w - 0.6, s - 0.6, e + 0.6, n + 0.6];
+    box.set(b, mine);
+    for (const key of keys(mine)) cells.get(key)?.push(b) ?? cells.set(key, [b]);
+  }
+  for (const b of buildings) {
+    if (!b.estimated || b.base || b.height <= SHED || Math.abs(signedArea(b.rings[0])) > 25) continue;
+    const mine = box.get(b)!;
+    const joined = keys(mine).some((key) => cells.get(key)!.some((o) => {
+      const its = box.get(o)!;
+      return o !== b && mine[0] < its[2] && its[0] < mine[2] && mine[1] < its[3] && its[1] < mine[3];
+    }));
+    if (joined) continue;
+    b.height = SHED;
+    delete b.spire;
   }
 }
 

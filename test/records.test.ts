@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addRecords, addStores, recordOf, type Records } from '../src/geo/records.ts';
+import { addRecords, addStores, lowerSheds, recordOf, type Records } from '../src/geo/records.ts';
 import type { Building } from '../src/geo/types.ts';
 import { colorOf, ERA, eraOf, look } from '../src/scene/look.ts';
 
@@ -39,4 +39,11 @@ test('says what is on record in plain words', () => {
   expect(recordOf(make({ year: 1900, use: 'flats', units: 6 }))).toBe('Flats, built around 1900, 6 homes.');
   expect(recordOf(make())).toBe('');
   expect(recordOf(make({ landmark: { name: 'Coit Tower', number: 165, style: 'Moderne', by: 'Arthur Brown, Jr.' } }))).toBe('San Francisco Landmark 165, Coit Tower. Style: Moderne. Designed by Arthur Brown, Jr.');
+});
+
+test('a kiosk on its own is low, but a small part of something bigger keeps its height', () => {
+  const small = (e: number): Building['rings'] => [[[e, 0], [e + 4, 0], [e + 4, 4], [e, 4]]];
+  const [kiosk, porch, house, known] = [make({ rings: small(50), estimated: true }), make({ rings: small(10), estimated: true }), make({ estimated: true }), make({ rings: small(80) })];
+  lowerSheds([kiosk, porch, house, known]);
+  expect([kiosk.height, porch.height, house.height, known.height]).toEqual([3.2, 9, 9, 9]);
 });

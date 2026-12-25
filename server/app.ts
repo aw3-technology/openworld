@@ -198,7 +198,7 @@ async function route(request: Request, db: Query, salt: string): Promise<Respons
   if (path === 'missions') {
     await limit(`mission:${me.id}`, 10, 86_400);
     const m = readMission((await read()).mission) ?? no(400, 'That mission has something missing.');
-    for (const s of [m.title, m.done, ...m.steps.flatMap((x) => (x.do === 'go' ? [x.text] : [x.text, ...x.options.flatMap((o) => [o.label, o.reply])]))]) if (s) plain(s, 240, 'Every step');
+    for (const s of [m.title, m.done, ...m.steps.flatMap((x) => (x.do === 'choose' ? [x.text, ...x.options.flatMap((o) => [o.label, o.reply])] : x.do === 'skate' ? [x.text, ...(x.land ?? [])] : [x.text]))]) if (s) plain(s, 240, 'Every step');
     const [row] = await db<{ id: string }>('insert into missions (maker, place, title, mission) values ($1,$2,$3,$4::jsonb) returning id::text', [me.id, place(m.place), m.title, JSON.stringify({ ...m, by: me.name })]);
     return json({ id: row.id });
   }
