@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import type { Features, Place } from '../src/geo/types.ts';
 import { flight, HILLTOPS } from '../src/modules/hilltops.ts';
-import { box, type Tools } from '../src/modules/landmarks.ts';
+import { box, type Made, type Tools } from '../src/modules/landmarks.ts';
 import { openGround } from '../src/modules/sights.ts';
 import { piece } from '../src/scene/shapes.ts';
 
