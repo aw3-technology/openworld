@@ -792,6 +792,8 @@ export class Walker {
       v.pose!(this.rolled, this.bars, this.pedal, this.sprung && this.model.size[1] > 0.5 ? this.springs.travel : undefined);
       v.grounded = !this.airborne;
     }
+    const lamp = this.model?.machine && this.model.group !== 'board' ? this.model : null;
+    this.world.shineAhead(lamp ? this.body : null, lamp?.size[0], lamp?.group === 'bike' ? 0.4 : 1);
     if (sat) {
       this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000, move, soak: this.landed < 0.32 ? Math.sin((this.landed / 0.32) * Math.PI) : 0 });
     } else if (this.seated) this.person.position.set(0, this.seated.seat.up - 0.38, 0);

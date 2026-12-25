@@ -10,6 +10,7 @@ import { Fogbank } from '../modules/fogbank.ts';
 import { Beyond, type Far } from '../modules/beyond.ts';
 import { cutOut, Horizon, shoreline, sketch } from '../modules/horizon.ts';
 import { Landmarks } from '../modules/landmarks.ts';
+import { realBeam } from '../modules/garage.ts';
 import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Moment, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
@@ -336,6 +337,11 @@ export class PlaceScene {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.4;
     this.scene.add(this.sun, this.sun.target, this.sky);
+    if (realBeam) {
+      // Always there, since every surface is built for a fixed number of lights. By day it's simply dark.
+      this.beam = new THREE.SpotLight('#fff1d6', 0, 70, 0.52, 0.85, 1.15);
+      this.scene.add(this.beam, this.beam.target);
+    }
   }
 
   get nightfall() {
@@ -452,6 +458,17 @@ export class PlaceScene {
     meal.object.position.y = seat.base ?? this.ground(...seat.at);
     this.scene.add(meal.object);
     return meal;
+  }
+  private beam: THREE.SpotLight | null = null;
+  /** Points your headlights, or puts them out. */
+  shineAhead(from: THREE.Object3D | null, nose = 0, bright = 1) {
+    if (!this.beam) return;
+    this.beam.intensity = from ? this.night.value * 95 * bright : 0;
+    if (!from || !this.beam.intensity) return;
+    from.updateMatrixWorld();
+    this.beam.position.set(nose, 0.95, 0).applyMatrix4(from.matrixWorld);
+    this.beam.target.position.set(nose + 24, -1.1, 0).applyMatrix4(from.matrixWorld);
+    this.beam.target.updateMatrixWorld();
   }
   /** How deep an outline is into a tree, a lamp post or moving traffic. Below nought it's clear of them. */
   touching(o: Outline, up: number): number {
@@ -1141,6 +1158,9 @@ export class PlaceScene {
     for (const [l, all] of lanes) {
       if (Math.hypot(l.middle[0] - focus.x, l.middle[1] + focus.z) - l.reach > range) continue;
       const { yieldTo } = this;
+      const near = (p: Pose, up: number, away: number) => {
+        if (away < 25 && p.scale > 0.9) for (const round of row(p.east, p.north, p.angle, 2.3, 0.9)) this.moving.push({ round, up });
+      };
       const draw = (p: Pose, i: number) => {
         const away = Math.hypot(p.east - focus.x, p.north + focus.z);
         if (away > range) return;
@@ -1157,8 +1177,10 @@ export class PlaceScene {
         let level = detail.findIndex((d) => away <= d.to);
         while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
         const which = level * kinds + kind;
+        // One that has closed up behind you would fill the picture.
+        if (driving && yieldTo && Math.hypot(p.east - this.camera.position.x, p.north + this.camera.position.z) < 3 && this.camera.position.y < up + 2.6) return void near(p, up, away);
         if (driving && this.transit?.blocks(p.east, p.north)) return;
-        if (driving && away < 25 && p.scale > 0.9) for (const round of row(p.east, p.north, p.angle, 2.3, 0.9)) this.moving.push({ round, up });
+        if (driving) near(p, up, away);
         const n = counts[which];
         if (n >= pools[which].instanceMatrix.count) return;
         const [de, dn] = [Math.cos(p.angle), Math.sin(p.angle)];
