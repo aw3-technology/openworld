@@ -7,7 +7,7 @@ import { grown, type Level, type Look, outward, rect, Shell, shellMaterial } fro
 import type { Sight } from './sights.ts';
 import { STANDS, type Tower, waysOf } from './tower-ids.ts';
 import { BEACON, circle, finials, floors, LOBBY, type Parts, PLANT, plant, rise, ROOF, WHITE } from './tower-parts.ts';
-import { bush333, hilton, hyatt, intercontinental, market425, market575, marriott, sansome1 } from './more-towers.ts';
+import { bush333, firstMarket, front1, hilton, hopkins, hunter, hyatt, intercontinental, market425, market575, marriott, mcallister, mckesson, montgomery1, sansome1, spear, steuart } from './more-towers.ts';
 
 /**
  * San Francisco's best known skyscrapers. Each is modelled in its own frame, x along and y across, from
@@ -562,6 +562,15 @@ const TOWERS: Record<Tower, { make: (p: Parts) => void; turn: number; later?: (n
   market425: { make: market425, turn: 0.784 },
   sansome1: { make: sansome1, turn: NORTH },
   hilton: { make: hilton, turn: 0.171 },
+  spear: { make: spear, turn: SOUTH },
+  steuart: { make: steuart, turn: SOUTH },
+  front1: { make: front1, turn: 0.153 },
+  firstMarket: { make: firstMarket, turn: SOUTH },
+  mckesson: { make: mckesson, turn: NORTH },
+  montgomery1: { make: montgomery1, turn: 0.174 },
+  hopkins: { make: hopkins, turn: 0.151 },
+  mcallister: { make: mcallister, turn: 0.157 },
+  hunter: { make: hunter, turn: NORTH },
 };
 /** Red lights on the tallest, to keep aircraft away. */
 const WARNED: Partial<Record<Tower, [x: number, y: number, z: number][]>> = {
