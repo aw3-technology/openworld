@@ -20,7 +20,7 @@ import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
-import { anyCar, CAR_KINDS, carGeometry, farCar, livery, midCar } from '../modules/cars.ts';
+import { anyCar, CAR_KINDS, PARKED_KINDS, carGeometry, farCar, livery, midCar } from '../modules/cars.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, WATER_Y, type City, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
@@ -72,6 +72,18 @@ const WALKER_DETAIL = [
   { shape: (f: Figure) => figureGeometry(f, 0.05), to: 70, max: 60 },
   { shape: farFigure, to: WALKER_RANGE, max: 150 },
 ];
+
+/** Sculpts the cars and people that every district shares, for doing while the streets are still being laid. */
+export async function rehearse(rest: () => Promise<void>) {
+  for (const { shape } of CAR_DETAIL) for (const kind of new Set([...CAR_KINDS, ...PARKED_KINDS])) {
+    shape(kind);
+    await rest();
+  }
+  for (const { shape } of WALKER_DETAIL) for (const figure of FIGURES) {
+    shape(figure);
+    await rest();
+  }
+}
 
 /** Buildings laid out by hand. Add one here and people can walk into it. */
 const HALLS: HallPlan[] = [FERRY];
@@ -240,7 +252,7 @@ export class PlaceScene {
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
     this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this)), openGround(place)));
     yield;
-    this.add(new Meadow(f.areas, f.roads, site, few, this.cover));
+    this.add(new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare')));
     yield;
     this.add(new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
     yield;
@@ -276,6 +288,7 @@ export class PlaceScene {
     yield;
     const { instead } = this.landmarks;
     signs?.without(instead);
+    this.trim?.strip(new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : []))));
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
 

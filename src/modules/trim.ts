@@ -177,9 +177,15 @@ export class Trim implements Layer {
     add(steps, entry, door, 130, 110);
     for (const [floors, spots] of escapes) add(spots, fireEscape(floors), m, 190, 26);
   }
+  /** Buildings that something else stands in for. */
+  private never = new Set<number>();
+  strip(gone: Set<number>) {
+    this.never = gone;
+    this.open(new Set());
+  }
   /** Takes the trim off buildings you've gone into, and puts back the rest. */
   open(inside: Set<number>) {
-    for (const [i, spots] of this.fixed) for (const s of spots) s.gone = inside.has(i);
+    for (const [i, spots] of this.fixed) for (const s of spots) s.gone = inside.has(i) || this.never.has(i);
     for (const p of this.pools) p.refresh();
   }
   update(now: Moment) {

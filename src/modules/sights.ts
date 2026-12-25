@@ -6,6 +6,7 @@ import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made
 import { CHINATOWN } from './chinatown.ts';
 import { GRAND } from './grand.ts';
 import { HEIGHTS } from './heights.ts';
+import { HILLTOPS } from './hilltops.ts';
 import { ICONS } from './icons.ts';
 import { NOB_HILL } from './nobhill.ts';
 import { PARKS } from './park.ts';
@@ -30,6 +31,8 @@ export interface Sight {
   size: number;
   /** Spots to keep trees back from: metres east, north, and how wide. */
   clear?: [number, number, number][];
+  /** Spots where no grass or flowers grow, given the same way. */
+  bare?: [number, number, number][];
   make(t: Tools): Made;
 }
 
@@ -217,7 +220,7 @@ function paintedLadies({ put, site }: Tools): Made {
     const g: Geo[] = [
       box(wide - 0.12, 10.4, 15.4, 0, 5.2, -7.7, wall),
       // A steep roof with its gable to the street.
-      gable(15.8, wide + 0.7, 4.7, 10.4, slate).rotateY(PI / 2).translate(0, 0, -7.5),
+      gable(15.6, wide + 0.7, 4.7, 10.4, slate).rotateY(PI / 2).translate(0, 0, -7.7),
       gable(0.5, wide - 0.3, 4.4, 10.4, wall).rotateY(PI / 2).translate(0, 0, 0.12),
     ];
     // Fish-scale shingles in the gable.
@@ -746,7 +749,7 @@ const SIGHTS: Sight[] = [
   { city: SF, from: MARINA, at: [-1276, 734], size: 120, make: palace },
   { city: SF, from: CIVIC, at: [789, 508], size: 70, make: cityHall },
   { city: SF, from: CIVIC, at: [-401, 172], size: 30, make: paintedLadies },
-  { city: SF, from: MARINA, at: [1328, 645], size: 72, make: (t) => lombard(t, [0, 0]) },
+  { city: SF, from: MARINA, at: [1328, 645], size: 72, clear: Array.from({ length: 15 }, (_, i): [number, number, number] => [1266 + i * 9, 632 + i * 1.5, 11]), make: (t) => lombard(t, [0, 0]) },
   { city: SF, from: POTRERO, at: [222, 2010], size: 110, make: ballpark },
   { city: SF, from: DOWNTOWN, at: [-1165, 1790], size: 50, make: (t) => pier39(t, [0, 0]) },
   { city: SF, from: ROCK, at: [-220, 80], size: 110, make: alcatraz },
@@ -756,14 +759,14 @@ const SIGHTS: Sight[] = [
 ];
 
 /** Listed here, not at the top, since these files all lean on each other. */
-const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...PARKS, ...SOUTH, ...ICONS];
+const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...HILLTOPS, ...PARKS, ...SOUTH, ...ICONS];
 
-/** Whether a spot is free of anything that needs its trees kept back. */
-export function openGround(place: Place): (e: number, n: number) => boolean {
+/** Whether a spot is free of anything that needs its trees kept back, or its grass. */
+export function openGround(place: Place, of: 'clear' | 'bare' = 'clear'): (e: number, n: number) => boolean {
   const kept = every().flatMap((s) => {
-    if (s.city !== place.city || !s.clear) return [];
+    if (s.city !== place.city || !s[of]) return [];
     const [de, dn] = toLocal(place.center, ...s.from);
-    return s.clear.map(([e, n, r]) => [e + de, n + dn, r]);
+    return s[of].map(([e, n, r]) => [e + de, n + dn, r]);
   });
   return (e, n) => !kept.some(([x, y, r]) => Math.hypot(e - x, n - y) < r);
 }

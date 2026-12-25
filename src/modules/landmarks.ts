@@ -34,7 +34,20 @@ function stone(night: { value: number }): THREE.MeshStandardMaterial {
 
 // Building blocks. Along is x, up is y, and z points out of the wall.
 
-export const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color, shine, glow });
+const CUBE = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+/** Landmarks are made of tens of thousands of these, so each is a stretched copy of one cube. */
+export function box(w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string): Geo {
+  const from = CUBE.getAttribute('position').array;
+  const at = new Float32Array(from.length);
+  for (let i = 0; i < at.length; i += 3) {
+    at[i] = from[i] * w + x;
+    at[i + 1] = from[i + 1] * h + y;
+    at[i + 2] = from[i + 2] * d + z;
+  }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3));
+  for (const [name, size] of [['normal', 3], ['uv', 2]] as const) g.setAttribute(name, new THREE.BufferAttribute(CUBE.getAttribute(name).array.slice(), size));
+  return piece(g, { color, shine, glow });
+}
 export const drum = (r: number, r2: number, h: number, x: number, y: number, z: number, color: string, sides = 16, shine = 0) => piece(new THREE.CylinderGeometry(r2, r, h, sides).translate(x, y, z), { color, shine });
 const turned = (g: Geo, a: number) => g.clone().rotateY(a);
 export const around = (g: Geo[], n = 4) => Array.from({ length: n }, (_, i) => g.map((x) => turned(x, (i / n) * PI * 2))).flat();

@@ -129,6 +129,19 @@ export const leafy = () => (leafMaterial ??= foliage());
 
 /** Where trees stand in the woods, clear of roads, paths and buildings. */
 export function wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e: number, n: number) => boolean): Point[] {
+  const half = ((cover.size - 1) / 2) * COVER_STEP;
+  const gap = 7.5;
+  const spots: Point[] = [];
+  /** Squares with trees in them or next door. Most roads are nowhere near any. */
+  const wooded = new Set<number>();
+  for (let y = -half; y < half; y += gap) for (let x = -half; x < half; x += gap) {
+    const seed = x * 1.7 + y * 3.3;
+    const [e, n] = [x + hash(seed) * gap, y + hash(seed + 0.5) * gap];
+    const kind = cover.at(e, n);
+    if (kind !== WOOD && !(kind === SCRUB && hash(seed + 0.9) < 0.12)) continue;
+    spots.push([e, n]);
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) wooded.add(square(e / 24 + dx, n / 24 + dy));
+  }
   const used = new Set<number>();
   for (const r of roads) {
     const reach = r.width / 2 + 1.6;
@@ -137,22 +150,13 @@ export function wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e: 
       const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.5) || 1;
       for (let k = 0; k <= steps; k++) {
         const [e, n] = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
+        if (!wooded.has(square(e / 24, n / 24))) continue;
         for (let x = -reach; x <= reach; x += 2.5) for (let y = -reach; y <= reach; y += 2.5) used.add(square((e + x) / 2.5, (n + y) / 2.5));
       }
     }
   }
   const water = new Inside(areas.filter((a) => a.kind === 'water').map((a) => a.ring));
-  const out: Point[] = [];
-  const half = ((cover.size - 1) / 2) * COVER_STEP;
-  const gap = 7.5;
-  for (let y = -half; y < half; y += gap) for (let x = -half; x < half; x += gap) {
-    const seed = x * 1.7 + y * 3.3;
-    const [e, n] = [x + hash(seed) * gap, y + hash(seed + 0.5) * gap];
-    const kind = cover.at(e, n);
-    if (kind !== WOOD && !(kind === SCRUB && hash(seed + 0.9) < 0.12)) continue;
-    if (!used.has(square(e / 2.5, n / 2.5)) && clear(e, n) && !water.has(e, n)) out.push([Math.round(e * 10) / 10, Math.round(n * 10) / 10]);
-  }
-  return out;
+  return spots.filter(([e, n]) => !used.has(square(e / 2.5, n / 2.5)) && clear(e, n) && !water.has(e, n)).map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10]);
 }
 
 /** Every tree in a place, each in the shape and colour of its kind. */
@@ -256,6 +260,7 @@ export class Meadow implements Layer {
   private meshes: THREE.InstancedMesh[];
   private greens: { ring: Point[]; box: [number, number, number, number] }[];
   private water: Inside;
+  private open: (e: number, n: number) => boolean;
   private known = new Map<number, boolean>();
   private paths = new Map<number, { a: Point; b: Point; wide: number }[]>();
   private last = new THREE.Vector3(Infinity, 0, 0);
@@ -264,7 +269,8 @@ export class Meadow implements Layer {
 
   private cover: LandCover;
 
-  constructor(areas: Area[], roads: Road[], site: Site, few: boolean, cover: LandCover) {
+  constructor(areas: Area[], roads: Road[], site: Site, few: boolean, cover: LandCover, open: (e: number, n: number) => boolean = () => true) {
+    this.open = open;
     this.site = site;
     this.cover = cover;
     this.reach = few ? 13 : 26;
@@ -315,7 +321,7 @@ export class Meadow implements Layer {
     let yes = this.known.get(key);
     if (yes === undefined) {
       const [e, n] = [i * size, j * size];
-      yes = (this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) || [GRASS, SCRUB, WOOD, MARSH].includes(this.cover.at(e, n))) && !this.site.built(e, n) && !this.site.pavement(e, n) && !this.onPath(e, n) && !this.water.has(e, n);
+      yes = (this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) || [GRASS, SCRUB, WOOD, MARSH].includes(this.cover.at(e, n))) && !this.site.built(e, n) && !this.site.pavement(e, n) && !this.onPath(e, n) && !this.water.has(e, n) && this.open(e, n);
       if (this.known.size > 60_000) this.known.clear();
       this.known.set(key, yes);
     }

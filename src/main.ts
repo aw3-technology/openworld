@@ -17,7 +17,7 @@ import type { City } from './scene/build.ts';
 import { Clouds } from './scene/clouds.ts';
 import { Globe } from './scene/globe.ts';
 import { loadSurfaces } from './scene/materials.ts';
-import { PlaceScene } from './scene/place.ts';
+import { PlaceScene, rehearse } from './scene/place.ts';
 import { Walker, type Travel } from './scene/walker.ts';
 import { play } from './ui/play.ts';
 import { storyOf } from './ui/history.ts';
@@ -113,6 +113,7 @@ interface Ready {
   far: Far | null;
   cover: LandCover;
 }
+let rehearsed = false;
 /** Districts fetched and built, ready to step into. The last few are kept. */
 const readied = new Map<string, Promise<Ready>>();
 function prepare(place: Place): Promise<Ready> {
@@ -122,7 +123,13 @@ function prepare(place: Place): Promise<Ready> {
       const [features, terrain, details, trees, records, cover, far] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), loadCover(place.id), place.city ? loadFar(place.city) : null]);
       addRecords(features.buildings, records);
       if (details) addStores(features.buildings, details.shops);
-      return { features, terrain, details, trees, far, cover: new LandCover(cover), city: await buildAway(place, features, terrain, details) };
+      const built = buildAway(place, features, terrain, details);
+      // Dealt with where it's awaited, below.
+      built.catch(() => {});
+      // The other threads have the streets, so this one can get on with who's in them.
+      if (!rehearsed) await rehearse(breather(30));
+      rehearsed = true;
+      return { features, terrain, details, trees, far, cover: new LandCover(cover), city: await built };
     })();
     readied.set(place.id, ready);
     ready.catch(() => readied.delete(place.id));

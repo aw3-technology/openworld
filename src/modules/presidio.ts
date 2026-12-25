@@ -82,14 +82,14 @@ function chapel({ put, features, site }: Tools): Made {
   const [white, roof, trim] = ['#f3f1ea', '#5d5f60', '#dcd8cc'];
   // Along the nave from back to front, which looks north-east over Moraga Avenue.
   const front: Point = [0.532, 0.847];
-  const along: Point = [front[1], -front[0]];
+  const along: Point = [-front[1], front[0]];
   const door: Point = [1267.1, -994.4];
   const group = new THREE.Group();
   const g: Geo[] = [];
   const boards = (w: number, h: number, x: number, z: number, y0: number, turn = 0) => Array.from({ length: Math.floor(h / 0.3) }, (_, i) => piece(new THREE.BoxGeometry(w, 0.05, 0.07).rotateY(turn).translate(x, y0 + i * 0.3, z), { color: trim }));
   // Nave, side chapel and porch. The front wall is z = 0 and the nave runs back from it.
   g.push(box(9.4, 6.4, 25, 0, 2.2, -12.5, white), gable(26, 11, 5.4, 5.2, roof).rotateY(PI / 2).translate(0, 0, -12.6), gable(0.4, 9.6, 4.9, 5.2, white).rotateY(PI / 2).translate(0, 0, 0.1));
-  g.push(box(8.6, 5, 9.6, -7.4, 1.5, -16, white), gable(9.6, 10.4, 3.6, 4, roof).translate(-8, 0, -16));
+  g.push(box(8.6, 5, 9.6, 7.4, 1.5, -16, white), gable(9.6, 10.4, 3.6, 4, roof).translate(8, 0, -16));
   for (const s of [-1, 1]) {
     g.push(...boards(25, 5, s * 4.74, -12.5, 0.3, PI / 2));
     for (let i = 0; i < 6; i++) {

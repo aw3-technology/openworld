@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import type { Building, Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
 import { frontsOn, inBlocks } from './fronts.ts';
+import { beside, flight } from './hilltops.ts';
 import { box, cornice, drum, type Geo, type Made, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
 import { arch, area, balusters, buildingOf, chance, every, mass, middle, pane, pillar, sides } from './walls.ts';
 
-/** The high ground: Pacific Heights and Sea Cliff's grand houses, the Lyon Street Steps, Twin Peaks, Sutro Tower and Diamond Heights. */
+/** The high ground: Pacific Heights and Sea Cliff's grand houses, the Lyon Street Steps, Twin Peaks and Diamond Heights. */
 const PI = Math.PI;
 const SF = 'San Francisco';
 const MARINA: [number, number] = [37.7963, -122.4339];
@@ -76,6 +77,10 @@ function mansions({ features, site, stone }: Tools, streets: Record<string, numb
   return Object.assign(inBlocks(pieces, stone), { ids: chosen.map((b) => b.id) });
 }
 
+/** The flights of the Lyon Street Steps, from Broadway down to Green Street. */
+const LYON: [Point, Point][] = [[[-1106.5, -374], [-1110, -346]], [[-1110, -346], [-1114, -311.5]], [[-1116, -295], [-1117, -289]], [[-1119, -271], [-1123.6, -236]]];
+const BESIDE_LYON = LYON.flatMap(([a, b]) => [0, 0.2, 0.4, 0.6, 0.8, 1].map((t): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 6]));
+
 /** Pacific Heights: the mansions of Broadway and Jackson, the Spreckels Mansion, and the Lyon Street Steps down to the Marina. */
 function pacificHeights(t: Tools): Made {
   const { put, features, site } = t;
@@ -105,33 +110,27 @@ function pacificHeights(t: Tools): Made {
     group.add(put(g, mid, [1, 0]));
     instead.push(spreckels);
   }
-  // The steps, in two long flights between clipped hedges and flower beds.
-  const line: Point[] = [[-1106.5, -374], [-1110, -346], [-1111, -339], [-1114, -311], [-1116, -296], [-1117, -289], [-1119, -271], [-1124, -233]];
-  const flight: Geo[] = [];
-  let odd = 0;
-  for (let i = 1; i < line.length; i++) {
-    const [a, b] = [line[i - 1], line[i]];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [x, y] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-    const turn = Math.atan2(y, x);
-    const lay = (g: Geo, d: number, off: number, up: number) => {
-      const [e, n] = [a[0] + x * d - y * off, a[1] + y * d + x * off];
-      flight.push(g.rotateY(turn).translate(e, site.ground(e, n) + up, -n));
-    };
-    for (let d = 0.2; d < len; d += 0.42, odd++) lay(box(0.44, 0.5, 5.2, 0, 0, 0, odd % 2 ? '#c9c3b4' : '#beb8a8'), d, 0, -0.1);
-    for (let d = 0.8; d < len; d += 1.5) for (const s of [-1, 1]) {
-      lay(box(1.56, 1.25, 1.1, 0, 0, 0, odd++ % 2 ? '#3d5f34' : '#446839'), d, s * 3.4, 0.5);
-      lay(box(1.56, 0.45, 1.5, 0, 0, 0, '#5d7a3f'), d, s * 4.8, 0.2);
-      for (let k = 0; k < 3; k++) lay(piece(new THREE.IcosahedronGeometry(0.17, 0), { color: ['#d2566a', '#f0e6d2', '#8a5ab0', '#e8a53a'][Math.floor(chance(odd * 7 + k + s) * 4)] }), d - 0.5 + k * 0.5, s * (4.5 + chance(odd + k) * 0.7), 0.5);
+  // The steps, in long flights between clipped hedges and flower beds. A street crosses below the round bed.
+  const steps: Geo[] = [];
+  const blooms = ['#d2566a', '#f0e6d2', '#8a5ab0', '#e8a53a'];
+  LYON.forEach(([a, b], f) => {
+    steps.push(...flight(site, a, b, 5.2));
+    const { length, lay } = beside(site, a, b);
+    for (let d = 0.75, k = f * 100; d < length; d += 1.5, k++) for (const s of [-1, 1]) {
+      steps.push(lay(box(1.54, 1.25, 1.1, 0, 0, 0, k % 2 ? '#3d5f34' : '#40633a'), d, s * 3.3, 0.5, 1.5), lay(box(1.54, 0.45, 1.5, 0, 0, 0, '#5d7a3f'), d, s * 4.7, 0.2, 1.5));
+      for (let j = 0; j < 4; j++) steps.push(lay(piece(new THREE.IcosahedronGeometry(0.2, 0), { color: blooms[Math.floor(chance(k * 7 + j + s) * 4)] }), d - 0.55 + j * 0.37, s * (4.35 + chance(k * 3 + j) * 0.7), 0.5));
     }
-    // Urns at each landing.
-    for (const s of [-1, 1]) {
-      lay(box(0.8, 1.4, 0.8, 0, 0, 0, '#d9d3c4'), 0.6, s * 2.9, 0.6);
-      lay(piece(new THREE.CylinderGeometry(0.5, 0.22, 0.7, 12), { color: '#e6e1d4' }), 0.6, s * 2.9, 1.65);
-      lay(piece(new THREE.IcosahedronGeometry(0.46, 1), { color: '#4d7a3a' }), 0.6, s * 2.9, 2.15);
-    }
+    // Urns where each flight begins and ends.
+    for (const d of length > 12 ? [0.5, length - 0.5] : [0.5]) for (const s of [-1, 1]) steps.push(
+      lay(box(0.9, 1.7, 0.9, 0, 0, 0, '#d9d3c4'), d, s * 3.2, 0.7), lay(piece(new THREE.CylinderGeometry(0.5, 0.22, 0.7, 12), { color: '#e6e1d4' }), d, s * 3.2, 1.9), lay(piece(new THREE.IcosahedronGeometry(0.46, 1), { color: '#4d7a3a' }), d, s * 3.2, 2.4));
+  });
+  for (let i = 0; i < 150; i++) {
+    const [t, q] = [i * 2.4, Math.sqrt(i / 150) * 4.6];
+    const [e, n] = [-1115 + Math.cos(t) * q, -303.5 + Math.sin(t) * q];
+    const rim = q > 4;
+    steps.push(piece(new THREE.IcosahedronGeometry(rim ? 0.5 : 0.3, rim ? 1 : 0).translate(e, site.ground(e, n) + (rim ? 0.4 : 0.3), -n), { color: rim ? '#3d5f34' : i % 3 ? blooms[Math.floor(q * 1.1) % 4] : '#5d7a3f' }));
   }
-  group.add(inBlocks([{ at: [-1112, -300], geos: flight }], t.stone));
+  group.add(inBlocks([{ at: [-1112, -300], geos: steps }], t.stone));
   return { object: group, instead };
 }
 
@@ -142,49 +141,6 @@ function seaCliff(t: Tools): Made {
   const houses = mansions(t, Object.fromEntries(['Sea Cliff Avenue', 'Seacliff Avenue', 'El Camino del Mar', 'El Camino Del Mar', 'Scenic Way', 'McLaren Avenue', 'Lake Street', '25th Avenue', '26th Avenue', '27th Avenue', '28th Avenue', '29th Avenue', '30th Avenue', '32nd Avenue'].map((n) => [n, reach])), [560, 560, 1120, 930], SHORE, 85);
   group.add(houses);
   return { object: group, instead: houses.ids };
-}
-
-/** Sutro Tower: three legs drawn in at the waist and spread again at the top, 298 metres in orange and white. */
-function sutroTower({ put }: Tools): Made {
-  const at: Point = [-167.7, 837];
-  const [orange, white] = ['#d6492f', '#efece4'];
-  const spread: [number, number][] = [[0, 26.5], [57, 20.5], [116, 14.5], [170, 10.8], [200, 13.6], [232, 17.8]];
-  const reach = (h: number) => {
-    const i = Math.min(spread.length - 2, spread.findIndex(([y]) => y > h) === -1 ? spread.length - 2 : spread.findIndex(([y]) => y > h) - 1);
-    const [[y0, r0], [y1, r1]] = [spread[i], spread[i + 1]];
-    return r0 + ((r1 - r0) * (h - y0)) / (y1 - y0);
-  };
-  const g: Geo[] = [];
-  const beam = (a: THREE.Vector3, b: THREE.Vector3, r: number, color: string, n = 6) => g.push(piece(new THREE.CylinderGeometry(r, r, a.distanceTo(b), n).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), { color }));
-  const foot = (k: number, h: number, off = 0) => {
-    const c = (k / 3) * PI * 2;
-    return new THREE.Vector3(Math.cos(c) * reach(h) + Math.cos(c + PI / 2) * off, h, Math.sin(c) * reach(h) + Math.sin(c + PI / 2) * off);
-  };
-  const paint = (h: number) => (Math.floor(h / 33.2) % 2 ? white : orange);
-  for (let k = 0; k < 3; k++) {
-    g.push(box(9, 5, 9, Math.cos((k / 3) * PI * 2) * 26.5, 0, Math.sin((k / 3) * PI * 2) * 26.5, '#a9a497'));
-    for (let h = 0; h < 232; h += 8.3) {
-      const to = Math.min(232, h + 8.3);
-      // Each leg is a truss: two rails with zigzags between.
-      for (const s of [-1.5, 1.5]) beam(foot(k, h, s), foot(k, to, s), 0.62, paint(h));
-      beam(foot(k, h, -1.5), foot(k, to, 1.5), 0.26, paint(h), 4);
-      beam(foot(k, h, 1.5), foot(k, to, -1.5), 0.26, paint(h), 4);
-    }
-    // Masts above the top deck.
-    const m = foot(k, 232);
-    for (let i = 0; i < 6; i++) g.push(piece(new THREE.CylinderGeometry(1.15 - (i + 1) * 0.13, 1.15 - i * 0.13, 11, 8).translate(m.x, 237.5 + i * 11, m.z), { color: i % 2 ? white : orange }));
-    for (const h of [240, 262, 284, 298]) g.push(piece(new THREE.SphereGeometry(0.75, 10, 8).translate(m.x, h, m.z), { color: '#c8281e', glow: '#ff2a1a' }));
-    for (const [h] of spread.slice(1)) {
-      const [a, b] = [foot(k, h), foot((k + 1) % 3, h)];
-      for (const d of [-1.7, 1.7]) beam(a.clone().setY(h + d), b.clone().setY(h + d), 0.55, paint(h - 1));
-      for (let i = 0; i < 6; i++) beam(a.clone().lerp(b, i / 6).setY(h + (i % 2 ? 1.7 : -1.7)), a.clone().lerp(b, (i + 1) / 6).setY(h + (i % 2 ? -1.7 : 1.7)), 0.26, paint(h - 1), 4);
-      g.push(piece(new THREE.SphereGeometry(0.6, 8, 6).translate(a.x * 1.06, h + 2, a.z * 1.06), { color: '#c8281e', glow: '#ff2a1a' }));
-    }
-    // Guy cables crossing from deck to deck.
-    for (let i = 0; i < 4; i++) beam(foot(k, spread[i][0]), foot((k + 1) % 3, spread[i + 1][0]), 0.12, '#8d9294', 4);
-  }
-  for (const [x, z] of [[-12, 6], [10, -9]]) g.push(box(15, 7, 10, x, 2, z, '#b9b3a4'), box(15.4, 0.5, 10.4, x, 5.6, z, '#8f8b82'));
-  return { object: put(g, at, [1, 0]), instead: ['relation/18290615', 'relation/18290616', 'relation/18290617', 'relation/18290618', 'relation/18290619'] };
 }
 
 /** Twin Peaks: timber stairs up both summits, and the lookout at Christmas Tree Point. */
@@ -262,9 +218,8 @@ function diamondHeights({ put, features, site, stone }: Tools): Made {
 }
 
 export const HEIGHTS: Sight[] = [
-  { city: SF, from: MARINA, at: [-190, -320], size: 960, make: pacificHeights },
+  { city: SF, from: MARINA, at: [-190, -320], size: 960, clear: [...BESIDE_LYON, [-1115, -303.5, 6]], bare: [...BESIDE_LYON, [-1115, -303.5, 5]], make: pacificHeights },
   { city: SF, from: WEST, at: [840, 750], size: 300, make: seaCliff },
-  { city: SF, from: PEAKS, at: [-167, 837], size: 40, make: sutroTower },
   { city: SF, from: PEAKS, at: [320, 640], size: 260, clear: [[329, 749, 130], [293, 450, 150], [310, 600, 130], [392, 860, 80]], make: twinPeaks },
   { city: SF, from: PEAKS, at: [1050, -560], size: 420, clear: [[931, -311, 24], [765, -780, 55], [1376, -700, 12]], make: diamondHeights },
 ];
