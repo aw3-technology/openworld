@@ -4,8 +4,10 @@ import type { Point } from '../geo/types.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
+import { figureGeometry, seated } from './figures.ts';
 import type { Moment } from './layer.ts';
 import { dishOf, type Seat, served } from './meal.ts';
+import { ROLES } from './roles.ts';
 import type { Setting } from '../scene/interior.ts';
 
 /**
@@ -91,26 +93,28 @@ function neon(tall: number, words = 'HILLSTONE'): { shape: Geo; long: number } {
   return { shape: merge(parts).translate(-long / 2, 0, 0), long };
 }
 
-/** Someone at a table, seen side on through the window and nearly flat against it. */
+/** Someone in a booth, seen side on through the window: the usual figure, pressed nearly flat behind the glass. */
 function sitter(x: number, seed: number): Geo[] {
-  const pick = (list: string[], k: number) => list[Math.floor(hash(seed * 1.3 + k) * list.length)];
-  // Only as bright as the lamps make them.
-  const dim = (color: string, by = 0.2) => ({ color, glow: `#${new THREE.Color(color).multiplyScalar(by).getHexString()}` });
-  const [coat, skin, hair] = [dim(pick(['#7c3b34', '#3e5876', '#4f6b52', '#b9a98c', '#5a4a6b', '#a9713c'], 1)), dim(pick(['#e2b594', '#c98f69', '#8d5a3c', '#f0c9ab'], 2), 0.26), dim(pick(['#2a1c14', '#5a3a22', '#b9b2a6', '#15100d'], 3), 0.12)];
-  const way = hash(seed * 2.9) < 0.5 ? 1 : -1;
-  const limb = (r: number, long: number, turn: number, px: number, y: number, look: { color: string; glow: string }) => piece(new THREE.CapsuleGeometry(r, long, 4, 12).rotateZ(turn).translate(px, y, 0), look);
-  return [
-    // The back of the bench behind them.
-    ...[0, 1, 2].map((k) => limb(0.085, 0.02, 0, -0.3, 0.78 + k * 0.17, dim(LEATHER, 0.3))),
-    limb(0.135, 0.3, -0.06, 0, 0.98, coat), limb(0.05, 0.05, 0, 0.03, 1.29, skin),
-    piece(new THREE.SphereGeometry(0.105, 16, 12).scale(0.92, 1.18, 1).translate(0.055, 1.44, 0), skin), piece(new THREE.SphereGeometry(0.018, 8, 6).translate(0.155, 1.425, 0), skin),
-    piece(new THREE.SphereGeometry(0.118, 16, 12, 0, Math.PI * 2, 0, 1.75).rotateZ(0.62).translate(0.03, 1.46, 0), hair),
-    limb(0.052, 0.2, 0.55, 0.06, 1.04, coat), limb(0.042, 0.2, 1.35, 0.23, 0.92, skin),
-  ].map((g, i) => {
-    g.scale(1, 1, 0.08);
-    if (way < 0) g.rotateY(Math.PI);
-    return g.translate(x, 0, -0.085 + i * 0.0015);
-  });
+  const role = ROLES[['diner', 'guest', 'office'][Math.floor(hash(seed * 1.3) * 3)]];
+  const coat = new THREE.Color(['#8c4a3e', '#3e5876', '#4f6b52', '#b9a98c', '#5a4a6b', '#a9713c'][Math.floor(hash(seed * 1.9) * 6)]);
+  const skin = new THREE.Color().setRGB(0.115, 0.055, 0.033).lerp(new THREE.Color().setRGB(0.64, 0.395, 0.285), hash(seed * 2.3));
+  const g = seated(figureGeometry(role.figure, 0.034, 0.02)).toNonIndexed();
+  const [p, n, color, part, glow] = ['position', 'normal', 'color', 'part', 'glow'].map((k) => g.getAttribute(k));
+  const c = new THREE.Color();
+  for (let k = 0; k < p.count; k++) {
+    // Bodies here take no colours of their own, so they're painted in, and lit from the lamp in front.
+    const kind = part.getX(k);
+    c.fromBufferAttribute(color as THREE.BufferAttribute, k);
+    if (kind > 2.5) c.setRGB(0.03, 0.032, 0.04);
+    else if (kind > 1.5) c.copy(skin);
+    else if (kind > 0.5) c.multiply(coat);
+    color.setXYZ(k, c.r, c.g, c.b);
+    c.multiplyScalar(0.1 + 0.3 * Math.max(0, n.getX(k) * 0.8 + n.getZ(k) * 0.4));
+    glow.setXYZ(k, c.r, c.g * 0.82, c.b * 0.6);
+    part.setXYZW(k, 0, 0, 0, 0);
+  }
+  const back = piece(new THREE.BoxGeometry(0.12, 0.72, 0.3).translate(-0.27, 0.8, 0), { color: LEATHER, glow: '#1d0405' });
+  return [back, g].map((o) => o.scale(1, 1, 0.09).translate(x, 0, -0.062));
 }
 export function hillstone(stone: THREE.Material, night: { value: number }): { object: THREE.Object3D; update(now: Moment): void } {
   const parts: Geo[] = [];
