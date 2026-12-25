@@ -46,6 +46,7 @@ import { aside, Queue } from '../sim/queue.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { lanesOf, roadTop } from '../modules/fronts.ts';
+import { evenly } from '../modules/joints.ts';
 import { Meadow, Trees, wild } from '../modules/flora.ts';
 import { cross, crossings, drive, flows, inLanes } from '../sim/flow.ts';
 import { bustle, hash, keepOff, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
@@ -246,8 +247,6 @@ export class PlaceScene {
     }
     yield;
     const signals = details?.props.signal ?? [];
-    const zebra = crossings(f.roads, signals);
-    yield;
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
     yield;
     this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
@@ -288,6 +287,8 @@ export class PlaceScene {
     this.addLamps();
     yield;
     const inRoad = lanesOf(f);
+    const zebra = crossings(f.roads, signals, this.pavement.bind(this));
+    yield;
     this.walkLanes = [...bridgeWalks(bridges).map(steady), ...parkWalks(place).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     yield;
     const grove = yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads));
@@ -1225,7 +1226,7 @@ export class PlaceScene {
         const { coat, stride } = pools[which].geometry.attributes;
         coat.setXYZW(n, c.r, c.g, c.b, hash(l.seed * 5.3 + i));
         // Shorter legs take more steps, so feet stay where they land.
-        stride.setX(n, driving ? p.along : p.along / build);
+        stride.setX(n, driving || p.along < 0 ? p.along : (p.along / build) * (p.whole ? evenly(p.whole / build) : 1));
         pools[which].setMatrixAt(n, this.pose.matrix);
         counts[which]++;
       };

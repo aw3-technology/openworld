@@ -1,5 +1,6 @@
 import { lanesFor } from '../geo/street.ts';
 import type { Point, Road, Route } from '../geo/types.ts';
+import { LIFTED } from '../modules/joints.ts';
 import { hash, lane, type Lane, type Pose } from './movers.ts';
 
 /** Traffic lights everywhere share one cycle, in seconds. Crossing streets take turns. */
@@ -318,40 +319,68 @@ export function drive(l: Flow, seconds: number, busy: number, each: (p: Pose, id
   }
 }
 
+/** Carries on from one spot past another until it's well up on the pavement, or gives up. */
+function reach(from: Point, to: Point, pavement: (e: number, n: number) => boolean): Point {
+  const long = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+  const [e, n] = [(to[0] - from[0]) / long, (to[1] - from[1]) / long];
+  for (let d = 0; d < 6; d += 0.25) if (pavement(to[0] + e * d, to[1] + n * d) && pavement(to[0] + e * (d + 0.6), to[1] + n * (d + 0.6))) return [to[0] + e * (d + 0.9), to[1] + n * (d + 0.9)];
+  return to;
+}
 /** Crossings with lights, where people wait for their turn. */
 export interface Crossing extends Lane {
   half: number;
 }
-export function crossings(roads: Road[], signals: Signal[]): { lit: Crossing[]; open: Lane[] } {
+export function crossings(roads: Road[], signals: Signal[], pavement: (e: number, n: number) => boolean = () => false): { lit: Crossing[]; open: Lane[] } {
   const all = junctions(signals);
   const out: { lit: Crossing[]; open: Lane[] } = { lit: [], open: [] };
+  const seen = new Set<string>();
   chain(roads, ['crossing'], 0.6).forEach((w, i) => {
     const l = lane(w.points, 0.7, 1.35, 14, i * 2 + 41000);
     if (!l) return;
     const near = all.find((s) => Math.hypot(s[0] - l.middle[0], s[1] - l.middle[1]) < 22);
     const [a, b] = [w.points[0], w.points.at(-1)!];
-    if (near && l.total < 45) out.lit.push({ ...l, count: 4, half: halfAt(near, Math.atan2(b[1] - a[1], b[0] - a[0])) });
-    else out.open.push(l);
+    // The stripes stop short of the kerb, but people wait up on the pavement.
+    const waits = lane([reach(w.points[1], a, pavement), ...w.points, reach(w.points.at(-2)!, b, pavement)].filter((p, k, all) => !k || Math.hypot(p[0] - all[k - 1][0], p[1] - all[k - 1][1]) > 0.01), 0, 1.35, 14, i * 2 + 41000);
+    if (near && waits && l.total < 45) {
+      // Each comes up twice, once from either side, but it's the same people going both ways.
+      const name = [a, b].map((p) => `${Math.round(p[0] * 5)},${Math.round(p[1] * 5)}`).sort().join(' ');
+      if (seen.has(name)) return;
+      seen.add(name);
+      out.lit.push({ ...waits, count: 6, half: halfAt(near, Math.atan2(b[1] - a[1], b[0] - a[0])) });
+    } else out.open.push(l);
   });
   return out;
 }
-/** People waiting at the kerb, then crossing with the green. */
+/** Seconds to lift a foot or put it down, and to get up to walking speed. */
+const LIFT = 0.25;
+const PICKUP = 0.6;
+/** How far across someone is, this long after setting off, and how their legs are. */
+export function stroll(far: number, speed: number, t: number): { at: number; along: number } {
+  const time = far / speed + PICKUP;
+  if (t <= 0) return { at: 0, along: 0 };
+  if (t < LIFT) return { at: 0, along: LIFTED - t / LIFT };
+  const on = t - LIFT;
+  if (on >= time) return { at: far, along: on - time < LIFT ? LIFTED - 1 + (on - time) / LIFT : 0 };
+  const at = on < PICKUP ? (speed * on * on) / (2 * PICKUP) : on > time - PICKUP ? far - (speed * (time - on) ** 2) / (2 * PICKUP) : speed * (on - PICKUP / 2);
+  return { at, along: Math.max(0.001, at) };
+}
+/** People waiting at the kerb, crossing with the green, then waiting on the far side to come back. */
 export function cross(l: Crossing, seconds: number, busy: number, each: (p: Pose, id: number) => void) {
   const t = phase(seconds, l.half);
   const cycle = Math.floor((seconds + l.half * (CYCLE.all / 2)) / CYCLE.all);
   for (let i = 0; i < l.count; i++) {
-    // Those who turn up during the red belong to the next green.
-    for (const [turn, into] of [[cycle, t], [cycle + 1, t - CYCLE.all]]) {
-      const id = i + ((turn % 9973) * 8);
-      const late = hash(l.seed + id * 3) * 5;
-      const came = -4 - hash(l.seed * 1.7 + id) * 20;
-      if (hash(l.seed * 31 + id) > busy || into < came) continue;
-      const at = Math.max(0, into - 0.6 - late) * l.speed;
-      if (at >= l.total) continue;
-      const p = placed(l, i % 2 ? l.total - at : at);
-      // Bunch up a little at the kerb instead of standing in one spot.
-      const spread = (hash(l.seed + i * 11) - 0.5) * 2.2;
-      each({ east: p.east - Math.sin(p.angle) * spread, north: p.north + Math.cos(p.angle) * spread, angle: p.angle + (i % 2 ? Math.PI : 0), scale: Math.min(1, (into - came) / 0.6, (l.total - at) / 0.6), along: at }, id);
-    }
+    if (hash(l.seed * 31 + i) > busy) continue;
+    const back = (((i + cycle) % 2) + 2) % 2 === 1;
+    const since = t - 0.6 - hash(l.seed + i * 3 + (((cycle % 997) + 997) % 997) * 7) * 5;
+    // Nobody stands on anyone's toes: each has their own strip, and stops a little short of the end.
+    const [near, end] = [hash(l.seed + i * 5) * 0.5, l.total - hash(l.seed + i * 9) * 0.5];
+    const far = Math.max(1, end - near);
+    const { at, along } = stroll(far, l.speed, since);
+    const on = back ? end - at : near + at;
+    const p = { ...placed(l, on), ...heading(l, on) };
+    const spread = (i / Math.max(1, l.count - 1) - 0.5) * 3.2;
+    // Once across, they look about and turn to face the road again.
+    const turned = Math.max(0, Math.min(1, (since - far / l.speed - 2 - hash(l.seed + i * 13) * 3) / 1.4));
+    each({ east: p.east - Math.sin(p.angle) * spread, north: p.north + Math.cos(p.angle) * spread, angle: p.angle + (back ? Math.PI : 0) + Math.PI * turned * turned * (3 - 2 * turned), scale: 1, along, whole: far }, i);
   }
 }

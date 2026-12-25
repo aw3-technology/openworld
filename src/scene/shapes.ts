@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EYE } from '../modules/joints.ts';
+import { EYE, LIFTED } from '../modules/joints.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { spread } from './quick.ts';
 
@@ -250,7 +250,10 @@ const ROOM = `
 export const clock = { value: 0 };
 /** How legs, arms and bodies move with each metre walked, and how eyes blink. Needs `part`, `stride`, `sit` and `who`. */
 const GAIT = `
-        float beat = sin(stride * 4.2);
+        // Far below nought means standing, with one foot on its way up or down.
+        float raised = stride < ${LIFTED}.0 ? ${LIFTED}.0 - stride : 0.0;
+        float gone = raised > 0.0 ? 0.0 : stride;
+        float beat = sin(gone * 4.2);
         float swing = beat * 0.42 * part.y;
         // Sitting down: thighs forward, and hands out to the bars.
         if (sit > 0.0) swing = abs(part.y) > 0.9 ? sit * 1.12 + swing * 0.55 : part.y == 0.0 ? 0.0 : sit * 0.72;
@@ -260,7 +263,7 @@ const GAIT = `
         #endif
         if (abs(part.y) > 0.9 && transformed.y < 0.5) {
           // The knee folds as the leg comes forward.
-          float bend = 0.95 * max(0.0, cos(stride * 4.2) * part.y) * step(0.001, stride);
+          float bend = 0.95 * (raised > 0.0 ? raised * max(0.0, part.y) : max(0.0, cos(gone * 4.2) * part.y) * step(0.001, gone));
           bend = max(bend, sit * 1.35 - swing * 0.25);
           float low = 0.5 - transformed.y; float fore = transformed.x;
           transformed.x = fore * cos(bend) - low * sin(bend);
@@ -274,7 +277,7 @@ const GAIT = `
           transformed.xy = eye + mat2(cos(shut), sin(shut), -sin(shut), cos(shut)) * (transformed.xy - eye);
         }
         if (part.z > 3.5 && part.w < 1.5) {
-          vec2 hub = vec2(-0.02, 0.302); float roll = -stride / 0.3;
+          vec2 hub = vec2(-0.02, 0.302); float roll = -gone / 0.3;
           transformed.xy = hub + mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (transformed.xy - hub);
         } else
         #endif
@@ -283,7 +286,7 @@ const GAIT = `
         if (part.z > 0.85 && part.z < 2.5 && sit == 0.0) {
           // Bodies sink as the legs part, lean over the foot that's down, and shoulders turn against the hips.
           transformed.y -= 0.045 * beat * beat;
-          transformed.z += 0.016 * cos(stride * 4.2) * smoothstep(0.1, 0.9, transformed.y);
+          transformed.z += 0.016 * cos(gone * 4.2) * smoothstep(0.1, 0.9, transformed.y);
           if (part.z > 1.3 && part.z < 2.5 && !(part.z > 1.55 && part.z < 1.75)) {
             float twist = beat * 0.09 * smoothstep(0.95, 1.4, position.y);
             transformed.x -= transformed.z * twist;

@@ -29,6 +29,8 @@ export interface Pose {
   along: number;
   /** Height above sea level, when not on the ground. */
   up?: number;
+  /** How far they'll walk before they stop, so the last step can end on both feet. */
+  whole?: number;
   /** Squeezing past you, so you can't be stopped by it. */
   slips?: boolean;
 }

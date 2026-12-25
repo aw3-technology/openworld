@@ -3,6 +3,9 @@ import { figureGeometry, FIGURES, seated } from '../src/modules/figures.ts';
 import { BODY, HEAD, LID, RIDING, SEATED } from '../src/modules/joints.ts';
 import { ROLES } from '../src/modules/roles.ts';
 import { roadTop } from '../src/modules/fronts.ts';
+import { evenly } from '../src/modules/joints.ts';
+import { cross, crossings } from '../src/sim/flow.ts';
+import { type Pose } from '../src/sim/movers.ts';
 import { keepOff } from '../src/sim/movers.ts';
 
 const everyone = [...FIGURES, ...Object.values(ROLES).map((r) => r.figure)];
@@ -43,4 +46,31 @@ test('people stand on the road as it is drawn, not under it', () => {
   expect(top(50, 2)).toBe(0.25);
   expect(top(10, 6)).toBe(0);
   expect(top(10, 20)).toBe(0);
+});
+
+test('people wait on the pavement, cross in whole steps and never share a spot', () => {
+  const roads = [{ kind: 'crossing', width: 3, points: [[0, 0], [14, 0]] }] as unknown as Parameters<typeof crossings>[0];
+  const { lit } = crossings(roads, [[7, 5, 0]], (e) => e < -1 || e > 15);
+  expect(lit).toHaveLength(1);
+  let before: Map<number, Pose> | null = null;
+  let waited = 0;
+  for (let t = 0; t < 180; t += 0.05) {
+    const now = new Map<number, Pose>();
+    cross(lit[0], t, 1, (p, id) => now.set(id, p));
+    expect(now.size).toBe(6);
+    const all = [...now.values()];
+    all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(Math.hypot(a.east - b.east, a.north - b.north)).toBeGreaterThan(0.6)));
+    for (const [id, p] of now) {
+      const was = before?.get(id);
+      // Nobody jumps, not even as the lights change.
+      if (was) expect(Math.hypot(p.east - was.east, p.north - was.north)).toBeLessThan(0.08);
+      if (was) expect(Math.cos(p.angle - was.angle)).toBeGreaterThan(0.98);
+      if (p.along !== 0) continue;
+      waited++;
+      expect(p.east < -1 || p.east > 15, `${p.east}`).toBe(true);
+    }
+    before = now;
+  }
+  expect(waited).toBeGreaterThan(1000);
+  expect(Math.cos(evenly(20) * 20 * 4.2)).toBeCloseTo(1);
 });
