@@ -275,7 +275,7 @@ const GAIT = `
         // Lids: down for a moment, then up.
         if ((part.z > 1.65 && part.z < 1.75) || (part.z > 2.75 && part.z < 2.85)) {
           float shut = -0.92 * step(fract(uClock * (0.19 + 0.08 * coat.w) + coat.w * 17.3), 0.028);
-          vec2 eye = vec2(${EYE.x}, part.z > 2.0 ? ${(EYE.y - 0.38).toFixed(4)} : ${EYE.y});
+          vec2 eye = vec2(${EYE.x} + part.y, part.z > 2.0 ? ${(EYE.y - 0.38).toFixed(4)} : ${EYE.y});
           transformed.xy = eye + mat2(cos(shut), sin(shut), -sin(shut), cos(shut)) * (transformed.xy - eye);
         }
         if (part.z > 3.5 && part.w < 1.5) {
@@ -283,8 +283,14 @@ const GAIT = `
           transformed.xy = hub + mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (transformed.xy - hub);
         } else
         #endif
-        if (part.y != 0.0) { float drop = transformed.y - part.z; transformed.x -= sin(swing) * drop; transformed.y = part.z + cos(swing) * drop; }
+        if (part.y != 0.0 && !(part.z > 1.55 && part.z < 2.9)) { float drop = transformed.y - part.z; transformed.x -= sin(swing) * drop; transformed.y = part.z + cos(swing) * drop; }
         #ifdef PEOPLE
+        // Long hair and scarf ends swing a little behind the step, and never hang quite still.
+        if (part.z > 1.55 && part.z < 1.65 && part.x < 0.5 && position.x < -0.02 && position.y < 1.6) {
+          float hang = (1.6 - position.y) / 0.25;
+          transformed.z += hang * hang * (0.016 * sin(gone * 4.2 - 0.7) + 0.004 * sin(uClock * 1.7 + coat.w * 40.0));
+          transformed.x -= hang * hang * 0.008 * (0.5 - 0.5 * cos(gone * 8.4 - 0.7));
+        }
         if (part.z > 0.85 && part.z < 2.5 && sit == 0.0) {
           // Bodies sink as the legs part, lean over the foot that's down, and shoulders turn against the hips.
           transformed.y -= 0.045 * beat * beat;
@@ -339,7 +345,7 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
           vColor.rgb = which < 0.35 ? vec3(0.050, 0.085, 0.155) : which < 0.6 ? vec3(0.030, 0.032, 0.036) : which < 0.8 ? vec3(0.245, 0.190, 0.125) : vec3(0.020, 0.027, 0.055);
           vColor.rgb *= color.rgb;
         } else if (part.x > 1.5) vColor.rgb = color.rgb * mix(vec3(0.115, 0.055, 0.033), vec3(0.640, 0.395, 0.285), coat.w);
-        else vColor.rgb *= mix(vec3(1.0), coat.rgb, part.x);
+        else vColor.rgb *= mix(vec3(1.0), coat.rgb - step(2.0, coat.rgb) * 4.0, part.x);
         vGlow = glow; vShine = part.w; vSpot = position; vRay = vec3(0.0); vRoom = vec4(0.0); vWho = vec2(coat.w, 0.0);
         if (part.w > 1.5) {
           // Look at the window from the car's own point of view.
@@ -354,7 +360,7 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
         '#include <begin_vertex>',
         `#include <begin_vertex>
         ${GAIT}
-        if (part.w < 1.5 && glance != 0.0) transformed.xz = mat2(cos(glance), sin(glance), -sin(glance), cos(glance)) * transformed.xz;`,
+        if (part.w < 1.5 && glance != 0.0) { transformed.x -= part.y; transformed.xz = mat2(cos(glance), sin(glance), -sin(glance), cos(glance)) * transformed.xz; transformed.x += part.y; }`,
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -370,6 +376,9 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
           float turn = fract(sin(floor(t) * 12.9898 + who) * 43758.5453) * 2.0 - 1.0;
           float next = fract(sin((floor(t) + 1.0) * 12.9898 + who) * 43758.5453) * 2.0 - 1.0;
           glance = mix(turn * turn * turn, next * next * next, smoothstep(0.82, 1.0, fract(t))) * 0.75;
+          // Two people talking take turns to look across.
+          float chat = coat.r > 2.0 ? 1.0 : coat.g > 2.0 ? -1.0 : 0.0;
+          if (chat != 0.0) glance = mix(glance * 0.4, chat * 0.85, smoothstep(-0.25, 0.35, sin(uClock * 0.55 + chat * 0.9 + coat.b * 9.0)));
           vec3 to = (cameraPosition - there[3].xyz) * mat3(there);
           float way = atan(to.z, to.x);
           float near = smoothstep(5.5, 3.2, distance(cameraPosition.xz, there[3].xz)) * smoothstep(1.35, 0.95, abs(way));
