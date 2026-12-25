@@ -23,6 +23,7 @@ import { OffStreet } from '../geo/street.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
+import { Dressing } from '../modules/dressing.ts';
 import { Trim } from '../modules/trim.ts';
 import { anyCar, CAR_KINDS, livery } from '../modules/cars.ts';
 import { CAR_SHAPES, crowdOf, WALKER_SHAPES, whoIs } from '../modules/crowd.ts';
@@ -182,6 +183,7 @@ export class PlaceScene {
   spots: Spots | null = null;
   private decks = new Decks([]);
   private trim: Trim | null = null;
+  private dressing: Dressing | null = null;
   /** Moving cars within earshot. */
   traffic = 0;
   /** How bright lightning is right now, 0 to 1. */
@@ -332,7 +334,8 @@ export class PlaceScene {
       if (this.spots?.boxes.length) this.add(new SkatePlaza(site));
       yield;
     }
-    this.add(new Shore(place, f, site), new Harbor(place, site, few));
+    this.dressing = new Dressing(this.solids.list, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, few);
+    this.add(new Shore(place, f, site), new Harbor(place, site, few), this.dressing);
     yield;
     yield* landmarks();
     yield;
@@ -342,7 +345,9 @@ export class PlaceScene {
     yield coming.houses.then((h) => { this.buildingMeshes = this.addBuildings(h); });
     const { instead } = this.landmarks;
     signs?.without(instead);
-    this.trim?.strip(new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : []))));
+    const replaced = new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : [])));
+    this.trim?.strip(replaced);
+    this.dressing.strip(replaced);
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
 
@@ -566,6 +571,7 @@ export class PlaceScene {
     const gone = new Set(parts.map((p) => this.solids.list.indexOf(p)));
     this.hide(gone, this.hidden);
     this.trim?.open(gone);
+    this.dressing?.open(gone);
     this.landmarks.open(parts.map((p) => p.building.id.split('#')[0]));
     this.scene.add(inside.object);
     this.within = inside;
@@ -605,6 +611,7 @@ export class PlaceScene {
     this.hidden = [];
     this.landmarks.open([]);
     this.trim?.open(new Set());
+    this.dressing?.open(new Set());
   }
 
   /** Height of the water above sea level, waves and all. */
