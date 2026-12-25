@@ -3,7 +3,7 @@ import { STYLES, type Style } from '../geo/presidio.ts';
 import type { Building, Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
 import { type Roof, roofOver } from '../scene/roof.ts';
-import { type Front, frontsOn, inBlocks, lanesOf, onWall } from './fronts.ts';
+import { type Front, blocksOf, frontsOn, lanesOf, onWall } from './fronts.ts';
 import { box, type Geo, type Made, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
 import { arch, chance, every, middle, pane } from './walls.ts';
@@ -183,7 +183,7 @@ function* garrison({ features, site, stone }: Tools): Generator<void, Made> {
     g.push(piece(new THREE.ExtrudeGeometry(crown, { depth: 0.45, bevelEnabled: false, curveSegments: 8 }).translate(0, eaves - 0.4, 0.1), { color }), piece(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 20).rotateX(PI / 2).translate(0, eaves + 1.4, 0.58), { color: '#4a4238' }));
     pieces.push({ at: best.at, geos: onWall(g, best, up) });
   }
-  return { object: inBlocks(pieces, stone) };
+  return { object: yield* blocksOf(pieces, stone) };
 }
 
 export const GARRISON: Sight[] = [{ city: 'San Francisco', from: GATE, at: [900, -800], size: 1240, make: garrison }];
