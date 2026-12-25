@@ -79,7 +79,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     // Along the lane until there's a gap between the parked cars and the traffic.
     for (const d of [0, 6, -6, 12, -12, 20, -20]) {
       const [e, n] = [spot.at[0] + Math.sin(spot.heading) * d, spot.at[1] + Math.cos(spot.heading) * d];
-      if (!world.clear(e, n)) continue;
+      if (!world.clear(e, n) || world.touching({ east: e, north: n, facing: spot.heading, long: 2.6, wide: 1 }, world.ground(e, n)) > 0) continue;
       return walker.goTo(e, n, spot.heading);
     }
   };
@@ -798,7 +798,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
         // The fire is a few steps off, so you're facing it rather than standing in it.
         blaze.show([step.at[0] + 4, step.at[1] + 3], 1 - run.stayed / (step.stay ?? Infinity), putting ? walker.head.add({ x: 0, y: -0.6, z: 0 } as THREE.Vector3) : null);
       } else if (blaze.object.visible) blaze.show(null);
-      world.yieldTo = walker.travel === 'drive' ? { east: walker.east, north: walker.north, reach: 5.5 } : null;
+      world.yieldTo = walker.outline;
       if ((since += dt) < 1 / 24) return;
       since = 0;
       mini.draw({ here: here(), look: walker.look, target, route }, walker.travel === 'fly' || walker.travel === 'sail' ? 330 : walker.travel === 'walk' ? 130 : 210);
