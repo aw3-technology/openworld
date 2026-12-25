@@ -19,6 +19,7 @@ npm run dev
 | `npm run import -- …` | Builds a place from OpenStreetMap |
 | `npm run details -- --id …` | Adds street furniture, shops and transit to a place |
 | `npm run places -- --id …` | Adds theatres, churches, hotels and shops that have a building to themselves |
+| `npm run spots -- --city …` | Adds a city’s parks, viewpoints, hilltops, beaches and public toilets to the map’s search |
 | `npm run trees -- --id …` | San Francisco only: adds every city street tree with its species |
 | `npm run records -- --id …` | San Francisco only: adds measured heights, build years, uses and landmarks |
 | `npm run streets -- --id …` | San Francisco only: adds measured widths, lanes, kerbside parking and pavements |
