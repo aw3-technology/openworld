@@ -25,8 +25,8 @@ export function unpack({ center, names, roads }: CityRoads, here: [number, numbe
 }
 
 const loaded = new Map<string, Promise<CityRoads | null>>();
-/** Loads the city's streets the first time a trip needs them. */
-export async function cityStreets(city: string, here: [number, number]): Promise<Streets | null> {
+/** Every street in the city, as lines. Loads the first time something needs them. */
+export async function cityRoads(city: string, here: [number, number]): Promise<Road[] | null> {
   const id = city.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   let all = loaded.get(id);
   if (!all) {
@@ -35,5 +35,10 @@ export async function cityStreets(city: string, here: [number, number]): Promise
     void all.then((r) => r || loaded.delete(id));
   }
   const roads = await all;
-  return roads && new Streets(unpack(roads, here), 1.2);
+  return roads && unpack(roads, here);
+}
+/** The same, joined up for finding the way. */
+export async function cityStreets(city: string, here: [number, number]): Promise<Streets | null> {
+  const roads = await cityRoads(city, here);
+  return roads && new Streets(roads, 1.2);
 }

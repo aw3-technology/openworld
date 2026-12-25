@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import type { Details } from '../geo/types.ts';
+import { contains, signedArea } from '../geo/geometry.ts';
+import type { Building, Details } from '../geo/types.ts';
+import { FLOOR, look } from '../scene/look.ts';
 import { hash } from '../sim/movers.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 
@@ -24,7 +26,7 @@ const KNOWN: [RegExp, string, string][] = [
   [/^super duper/i, '#f7941d', '#ffffff'], [/^sightglass|^ritual/i, '#1b1b1c', '#f4f1ea'], [/^bi-rite/i, '#1f5f3b', '#ffffff'], [/^the home depot|^home depot/i, '#f96302', '#ffffff'],
 ];
 /** Shops drawn by hand in part of a building, which hang their own signs. */
-const BY_HAND = /^(cafe tosca|molinari delicatessen|original joe's|tony's pizza napoletana|the saloon|savoy tivoli)$/i;
+const BY_HAND = /^(cafe tosca|molinari delicatessen|original joe's|tony's pizza napoletana|the saloon|the stinking rose|golden boy pizza|savoy tivoli|big al's|broadway cigar & liquors|piazza pellegrini|bimbo's 365 club)$/i;
 /** Places with a sign standing out from the wall, read from the bottom up. */
 const TALL = /^(theatre|cinema|music_venue|hotel|motel|hostel)$/;
 const SHOWS = /^(theatre|cinema|music_venue)$/;
@@ -32,10 +34,30 @@ const QUIET = /^(bank|place_of_worship|library|school|college|university|hospita
 
 type Shop = Details['shops'][number];
 
+/** Whether a bay window pushes out over a shop, low enough to hide a board on the wall behind it. */
+export function underBay(s: Shop, up: number, buildings: Building[], site: Pick<Site, 'ground'>): boolean {
+  const a = (s.turn * Math.PI) / 180;
+  const [e, n] = [s.at[0] - Math.sin(a) * 1.2, s.at[1] - Math.cos(a) * 1.2];
+  const i = buildings.findIndex((b) => !(b.base > 0) && Math.abs(b.rings[0][0][0] - e) < 90 && Math.abs(b.rings[0][0][1] - n) < 90 && contains(b.rings[0], e, n));
+  if (i < 0 || !look(buildings[i], i).bays) return false;
+  const ring = signedArea(buildings[i].rings[0]) > 0 ? buildings[i].rings[0] : [...buildings[i].rings[0]].reverse();
+  // Bays start one storey above the lowest ground the building touches.
+  if (Math.min(...ring.map((p) => site.ground(...p))) - 0.3 + FLOOR > up + 3.45) return false;
+  return ring.some((p, k) => {
+    const q = ring[(k + 1) % ring.length];
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (len < 5 || len > 16) return false;
+    const d = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+    const along = (s.at[0] - p[0]) * d[0] + (s.at[1] - p[1]) * d[1];
+    const off = (s.at[0] - p[0]) * d[1] - (s.at[1] - p[1]) * d[0];
+    return along > 0 && along < len && Math.abs(off) < 1.2 && d[1] * Math.sin(a) - d[0] * Math.cos(a) > 0.8;
+  });
+}
+
 /** Real shop names on their buildings. Only the nearest are drawn, all on one shared image. */
 export class Signs implements Layer {
   object = new THREE.Group();
-  private shops: { s: Shop; up: number }[];
+  private shops: { s: Shop; up: number; under: boolean }[];
   private slots: (number | null)[] = Array(SLOTS).fill(null);
   private last = new THREE.Vector3(Infinity, 0, 0);
   private canvas = document.createElement('canvas');
@@ -44,10 +66,11 @@ export class Signs implements Layer {
   private awnings: THREE.InstancedMesh;
   private blades: THREE.InstancedMesh;
 
-  constructor(shops: Shop[], site: Site) {
+  constructor(shops: Shop[], site: Site, buildings: Building[]) {
     this.shops = shops.filter((s) => !s.signed && !BY_HAND.test(s.name)).map((s) => {
       const a = (s.turn * Math.PI) / 180;
-      return { s, up: site.floor(s.at[0] + Math.sin(a) * 1.5, s.at[1] + Math.cos(a) * 1.5) };
+      const up = site.floor(s.at[0] + Math.sin(a) * 1.5, s.at[1] + Math.cos(a) * 1.5);
+      return { s, up, under: !s.building && underBay(s, up, buildings, site) };
     });
     this.canvas.width = 512 * COLS;
     this.canvas.height = 64 * ROWS;
@@ -150,7 +173,7 @@ export class Signs implements Layer {
     for (const { i } of near) {
       if (held.has(i)) continue;
       const slot = free.pop()!;
-      const { s, up } = this.shops[i];
+      const { s, up, under } = this.shops[i];
       this.slots[slot] = i;
       this.paint(slot, s, i + 1);
       painted = true;
@@ -165,7 +188,14 @@ export class Signs implements Layer {
       // Theatres have a canopy over the pavement, with the name along its edge.
       o.scale.set(wide, wide / 8 + 0.12, show ? 2.2 : 0.14);
       o.updateMatrix();
+      if (under) {
+        // Under a bay window the name goes along the front edge of the awning.
+        o.position.set(s.at[0] + Math.sin(a) * 1.13, up + high - 1.02, -s.at[1] - Math.cos(a) * 1.13);
+        o.scale.set(wide * 0.8, wide * 0.1 + 0.08, 0.05);
+        o.updateMatrix();
+      }
       this.boards.setMatrixAt(slot, o.matrix);
+      if (under) o.position.set(s.at[0], up + high, -s.at[1]);
       const upright = whole && TALL.test(s.kind) && (s.height ?? 0) > 9;
       const long = Math.min(9, (s.height ?? 9) - high - 1.6, 1.5 + s.name.length * 0.42);
       if (upright && long > 2.4) {
@@ -174,7 +204,7 @@ export class Signs implements Layer {
         o.updateMatrix();
         this.blades.setMatrixAt(slot, o.matrix);
       }
-      const covered = !show && !QUIET.test(s.kind) && hash(i + 40) < 0.42;
+      const covered = under || (!show && !QUIET.test(s.kind) && hash(i + 40) < 0.42);
       o.position.y = up + high - 0.32;
       o.scale.set(covered ? wide + 0.2 : 0, covered ? 1 : 0, covered ? 1.15 : 0);
       o.updateMatrix();

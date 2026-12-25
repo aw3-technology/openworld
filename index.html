@@ -106,6 +106,7 @@
       <section class="panel" aria-label="This place">
         <h1 id="place-name"></h1>
         <p id="conditions"></p>
+        <button id="describe" class="link" type="button" title="What’s around me (N)">What’s around me?</button>
         <details id="options">
         <summary><svg class="icon" aria-hidden="true"><use href="#i-tune" /></svg>Rides and weather</summary>
         <label for="garage">What you’re on</label>
@@ -115,6 +116,7 @@
           <select id="line"><option value="">Choose a line</option></select>
         </div>
         <label class="tick"><input id="sound" type="checkbox" checked />Sound</label>
+        <label class="tick"><input id="aloud" type="checkbox" />Read directions and places aloud</label>
         <label class="tick"><input id="eyes" type="checkbox" />See through your own eyes</label>
         <label for="quality">Graphics</label>
         <select id="quality"><option value="">Automatic</option><option value="high">Best looking</option><option value="low">Fastest</option></select>
@@ -194,12 +196,14 @@
         <form method="dialog"><button class="close" aria-label="Close">×</button></form>
         <canvas id="paper"></canvas>
         <form id="search-form" role="search">
-          <input id="search" type="search" placeholder="Search streets, buildings and shops" aria-label="Search streets, buildings and shops" autocomplete="off" />
+          <input id="search" type="search" placeholder="Try “18th and Valencia” or “coffee”" aria-label="Search streets, buildings and shops" autocomplete="off" />
           <ul id="results"></ul>
         </form>
         <div id="famous" class="famous" aria-label="Famous places" role="group" hidden></div>
         <div id="picked" class="picked" hidden>
           <h2 id="picked-name"></h2>
+          <p id="picked-trip" role="status"></p>
+          <label id="picked-gentle" class="tick" hidden><input id="gentle" type="checkbox" />Avoid steep hills</label>
           <div class="row"><button id="picked-route" class="button" type="button">Show me the way</button><button id="picked-go" class="link" type="button">Go there now</button><button id="picked-stop" class="link" type="button" hidden>Add as a stop</button></div>
         </div>
         <button id="share-spot" class="button quiet" type="button">Copy a link to where I am</button>

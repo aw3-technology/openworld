@@ -1,5 +1,5 @@
-/** Something round standing in the way, seen from above. */
-export type Round = [east: number, north: number, radius: number];
+/** Something round standing in the way, seen from above. Low things say how high they are, so you can jump over. */
+export type Round = [east: number, north: number, radius: number, top?: number];
 /** The outline of whoever is moving: half its length and half its width, about its middle. */
 export interface Outline {
   east: number;
@@ -38,13 +38,13 @@ export class Posts {
     if (list) list.push(post);
     else this.cells.set(key, [post]);
   }
-  /** The deepest any of them reaches into an outline. */
-  depth(o: Outline): number {
+  /** The deepest any of them reaches into an outline that's `high` off the ground. */
+  depth(o: Outline, high = 0): number {
     const reach = Math.hypot(o.long, o.wide) + 1;
     let most = -Infinity;
     for (let x = Math.floor((o.east - reach) / CELL); x <= Math.floor((o.east + reach) / CELL); x++) {
       for (let y = Math.floor((o.north - reach) / CELL); y <= Math.floor((o.north + reach) / CELL); y++) {
-        for (const p of this.cells.get(`${x},${y}`) ?? []) most = Math.max(most, depth(o, p));
+        for (const p of this.cells.get(`${x},${y}`) ?? []) if (high < (p[3] ?? Infinity) - 0.2) most = Math.max(most, depth(o, p));
       }
     }
     return most;

@@ -8,6 +8,8 @@ import { BODY, COAT, EYE, HEAD, LEGS, LID, PLAIN, RIDING, SKIN, WHEEL } from './
 type V = [number, number, number];
 type Geo = THREE.BufferGeometry;
 const PI = Math.PI;
+/** How far forward an older person carries their head. */
+const STOOP = 0.075;
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const noise = (x: number) => { const v = Math.sin(x * 127.1) * 43758.5453; return v - Math.floor(v); };
@@ -530,6 +532,15 @@ export function tailor(f: Figure, cell: number, face: number): Geo {
   const whole = mergeGeometries(g);
   const part = whole.getAttribute('part');
   for (let i = 0; i < part.count; i++) if (!part.getZ(i)) part.setZ(i, BODY);
+  if (f.old) {
+    // Years bring the head and shoulders forward.
+    const at = whole.getAttribute('position');
+    for (let i = 0; i < at.count; i++) {
+      at.setX(i, at.getX(i) + STOOP * smooth(1.02, 1.62, at.getY(i)));
+      // Heads turn, and eyelids close, about where they are now.
+      if (part.getZ(i) > HEAD - 0.01 && part.getZ(i) < LID + 0.01) part.setY(i, STOOP);
+    }
+  }
   return f.with === 'wheelchair' ? mergeGeometries([seated(whole), ...wheelchair(fine)]) : whole;
 }
 

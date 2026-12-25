@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Features, Place, Point } from '../geo/types.ts';
+import type { Features, Place, Point, Shop } from '../geo/types.ts';
 import type { FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
 import { cuboid, merge, piece, squeeze } from '../scene/shapes.ts';
@@ -111,6 +111,8 @@ export interface Tools {
   features: Features;
   /** Where the street lamps stand. */
   lamps: { p: Point; turn: number }[];
+  /** The shops the map knows. */
+  shops: Shop[];
   /** Puts something at a spot, turned so its x axis runs along `along`. */
   put(g: Geo[] | THREE.Object3D, at: Point, along: Point, up?: number): THREE.Object3D;
 }
@@ -444,7 +446,7 @@ export class Landmarks implements Layer {
    * Builds them, pausing after each. `lamps` answers null until the pavements are laid. Until then, any landmark
    * that asks about either is put aside, and built from the start on the next call.
    */
-  *build(place: Place, features: Features, ground: Site, facade: FacadeUniforms, lamps: () => Tools['lamps'] | null): Generator<void> {
+  *build(place: Place, features: Features, ground: Site, facade: FacadeUniforms, lamps: () => Tools['lamps'] | null, shops: Shop[] = []): Generator<void> {
     const { id, radius } = place;
     const wait = () => {
       if (!lamps()) throw WAIT;
@@ -468,7 +470,7 @@ export class Landmarks implements Layer {
     for (const [i, make] of makes.entries()) {
       if (this.done.has(i)) continue;
       try {
-        const making = make({ site, stone: material, facade, features, get lamps() { wait(); return lamps()!; }, put });
+        const making = make({ site, stone: material, facade, features, shops, get lamps() { wait(); return lamps()!; }, put });
         const m = 'next' in making ? yield* making : making;
         this.done.set(i, null);
         // Some stand just beyond what's been built so far, and wait until the place grows.
