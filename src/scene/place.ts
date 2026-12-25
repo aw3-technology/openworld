@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lampMap, lamplit, underLamps, useLamps } from './lamplight.ts';
 import { contains, Inside, square, toLocal } from '../geo/geometry.ts';
 import { BARE, COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { Masts } from '../modules/masts.ts';
@@ -15,7 +16,7 @@ import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Moment, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
 import { Props } from '../modules/props.ts';
-import { Harbor, harborDecks } from '../modules/harbor.ts';
+import { Harbor, harborDecks, harborPaving } from '../modules/harbor.ts';
 import { Shore } from '../modules/shore.ts';
 import { openGround } from '../modules/sights.ts';
 import { parkDeck, parkSitters, parkWalks } from '../modules/transitcenter.ts';
@@ -34,6 +35,8 @@ import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { clock, discard, gaitShadow, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
+import { lineUp, Queues } from '../modules/queues.ts';
+import { Manners, type Passer } from '../sim/manners.ts';
 import { Lawns } from '../modules/lawns.ts';
 import { Folk } from '../modules/folk.ts';
 import { CLUB } from '../modules/club.ts';
@@ -105,12 +108,30 @@ function unpack(shape: Shape): THREE.BufferGeometry {
 }
 
 /** Grass, scrub, woodland and bare ground as the four channels of a small picture. */
-function coverPicture({ cells, size }: LandCover): THREE.DataTexture {
+function coverPicture({ cells, size }: LandCover, roads: Features['roads']): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   cells.forEach((v, i) => {
     const channel = v === GRASS || v === MARSH ? 0 : v === SCRUB ? 1 : v === WOOD ? 2 : v === BARE ? 3 : -1;
     if (channel >= 0) data[i * 4 + channel] = 255;
   });
+  // Freeways run through rough grass and scrub, not paving, wherever the map has nothing to say.
+  for (const r of roads) {
+    if (r.kind !== 'major' || !r.oneway || !r.walk || r.walk[0] || r.walk[1]) continue;
+    const reach = (r.width / 2 + 16) / COVER_STEP;
+    for (let i = 1; i < r.points.length; i++) {
+      const [a, b] = [r.points[i - 1], r.points[i]].map((p) => p.map((v) => v / COVER_STEP + (size - 1) / 2));
+      const long = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
+      const span = (k: 0 | 1) => [Math.max(0, Math.ceil(Math.min(a[k], b[k]) - reach)), Math.min(size - 1, Math.floor(Math.max(a[k], b[k]) + reach))];
+      const [[x0, x1], [y0, y1]] = [span(0), span(1)];
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const t = long ? Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / long)) : 0;
+        const at = (y * size + x) * 4;
+        if (Math.hypot(a[0] + (b[0] - a[0]) * t - x, a[1] + (b[1] - a[1]) * t - y) > reach || data[at] + data[at + 1] + data[at + 2] + data[at + 3]) continue;
+        data[at] = 160;
+        data[at + 1] = 95;
+      }
+    }
+  }
   const t = new THREE.DataTexture(data, size, size);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
@@ -200,6 +221,9 @@ export class PlaceScene {
   private warmth: Warmth = 'mild';
   /** Where you're looking from, so that people further off needn't be worked out. */
   private watched: Point = [0, 0];
+  private manners = new Manners();
+  private queues: Queues | null = null;
+  private walkable: (east: number, north: number) => boolean = () => true;
   /** Every pavement people walk along, and the crossings they wait at. */
   private strolls: { along: Lane[]; lit: Stream[] } = { along: [], lit: [] };
   private mirror: THREE.PMREMGenerator | null = null;
@@ -221,7 +245,7 @@ export class PlaceScene {
   }
 
   private constructor(place: Place, f: Features, terrain: Terrain, far: Far | null, cover: LandCover) {
-    this.cover = cover.clearUnder(f.buildings).pave((PLAZAS[place.id]?.boxes ?? []).map((b) => b.at), 16);
+    this.cover = cover.clearUnder(f.buildings).pave([...(PLAZAS[place.id]?.boxes ?? []).map((b) => b.at), ...harborPaving(place)], 16);
     this.place = place;
     this.far = far;
     this.terrain = terrain;
@@ -342,6 +366,10 @@ export class PlaceScene {
       const props = new Props(details.props, site);
       for (const p of props.solid) this.posts.add(p);
       this.add(new Lawns(place, f, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, few, meadow.under.bind(meadow)));
+      const { folk } = this;
+      this.queues = new Queues(lineUp(details, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, (e, n) => folk.nearest(e, n, 0.7) !== null || folk.tables.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1.35)), site, few);
+      this.add(this.queues);
+      yield;
       this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
       signs = new Signs(details.shops, site, f.buildings);
@@ -856,7 +884,8 @@ export class PlaceScene {
 
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uWet: this.wet, uCover: { value: coverPicture(this.cover) }, uSpan: { value: this.cover.size * COVER_STEP }, uDry: { value: dryness(this.place.center[0]) } });
+      lamplit(s);
+      Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uWet: this.wet, uCover: { value: coverPicture(this.cover, this.features.roads) }, uSpan: { value: this.cover.size * COVER_STEP }, uDry: { value: dryness(this.place.center[0]) } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float kind; varying float vKind; varying vec3 vGround; varying vec3 vUp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vGround = position; vUp = normal;');
@@ -956,11 +985,12 @@ export class PlaceScene {
           reflectedLight.indirectSpecular *= mix(1.0, mix(0.2, 1.0, open), uWet);`);
     };
     const meshes = [...roads.ground, ...this.city.ground].map((g) => new THREE.Mesh(unpack(g), material));
-    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    const stone = underLamps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
     // Shores and the walls beside roads are rock and old concrete, so they get a surface to look at up close.
     const worn = (rough: number) => {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
       m.onBeforeCompile = (s) => {
+        lamplit(s);
         Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uRough: { value: rough } });
         s.vertexShader = s.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vRock; varying vec3 vOut;')
@@ -1002,10 +1032,12 @@ export class PlaceScene {
     return mesh;
   }
 
+  private lampMap: THREE.DataTexture | null = null;
   /** Lamps along both kerbs, kept clear of buildings and other streets. */
   private addLamps() {
     const { lamps: spots } = this.city;
     if (!spots.length) return;
+    this.lampMap = lampMap(spots, this.place.radius, this.ground.bind(this));
     const dark = '#2f3a40';
     const shape = merge([
       paint(new THREE.CylinderGeometry(0.06, 0.1, 6.4, 8).translate(0, 3.2, 0), dark),
@@ -1162,7 +1194,8 @@ export class PlaceScene {
     this.grown = this.crowd.filter((i) => !FIGURES[i].child);
     const cast = casting(this.crowd);
     const inRoad = lanesOf(this.features);
-    const ground = { height: this.ground.bind(this), stands: (e: number, n: number) => this.canStand(e, n) && (!inRoad(e, n) || this.pavement(e, n)), seen: (e: number, n: number) => (e - this.watched[0]) ** 2 + (n - this.watched[1]) ** 2 < (WALKER_RANGE + 2) ** 2 };
+    this.walkable = (e, n) => this.canStand(e, n) && (!inRoad(e, n) || this.pavement(e, n));
+    const ground = { height: this.ground.bind(this), stands: this.walkable, seen: (e: number, n: number) => (e - this.watched[0]) ** 2 + (n - this.watched[1]) ** 2 < (WALKER_RANGE + 2) ** 2 };
     this.walkLanes = [...this.strolls.along.map((l): Stream => [l, walkers(l, cast, ground)]), ...this.strolls.lit];
   }
   /** Moves the world to a moment in time, under the given weather. */
@@ -1216,9 +1249,9 @@ export class PlaceScene {
     this.dome.drift.value = ((time.getTime() / 1000) * (2 + (weather?.wind ?? 8)) * 0.000004) % 1;
     this.dome.cloudLight.value.copy(mix('#232c40', '#f4f7fa', day).lerp(shade('#eba08c'), low * 0.42 * (1 - cloud * 0.5))).multiplyScalar(1 - cloud * 0.22);
     const grey = mix('#2a3040', '#b9c4ce', day);
-    this.dome.top.value.copy(mix('#0a1330', '#3f86d6', day).lerp(grey, cloud * 0.55));
+    this.dome.top.value.copy(mix('#070c1c', '#3f86d6', day).lerp(grey, cloud * 0.55));
     this.dome.horizon.value.copy(
-      mix('#3d4668', '#cfe4f5', day).lerp(shade('#e3a59a'), low * 0.5 * (1 - cloud * 0.6)).lerp(grey, cloud * 0.4),
+      mix('#414858', '#cfe4f5', day).lerp(shade('#e3a59a'), low * 0.5 * (1 - cloud * 0.6)).lerp(grey, cloud * 0.4),
     );
 
     // After dark the same light stands in for the moon.
@@ -1243,6 +1276,7 @@ export class PlaceScene {
     this.wet.value += (wet - this.wet.value) * 0.02;
     this.awake.value = localHour < 5 ? 0.5 : localHour > 21 ? THREE.MathUtils.lerp(0.95, 0.65, (localHour - 21) / 3) : 0.95;
     this.night.value = 1 - THREE.MathUtils.smoothstep(s.altitude, -4, 6);
+    useLamps(this.lampMap, this.night.value);
 
     const seen = THREE.MathUtils.clamp(weather?.visibility ?? 20_000, 150, 20_000);
     const fog = this.scene.fog as THREE.Fog;
@@ -1280,6 +1314,8 @@ export class PlaceScene {
     if (driving) this.traffic = 0;
     this.camera.updateMatrixWorld();
     this.view.setFromProjectionMatrix(this.lens.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    // Everyone near you on foot, who'll make room for each other before they're drawn.
+    const close: (Passer & { draw: (p: Pose) => void })[] = [];
     for (const [l, all] of lanes) {
       if (Math.hypot(l.middle[0] - focus.x, l.middle[1] + focus.z) - l.reach > range) continue;
       const { yieldTo } = this;
@@ -1333,7 +1369,21 @@ export class PlaceScene {
         // On a bridge, what's underneath is no concern of yours.
         if (!l.ups || cars.some((c) => Math.abs((c.pose.up ?? 0) - yieldTo.up) < 3)) this.queue.hold(l, cars, yieldTo, seconds, dt);
         for (const c of cars) draw(c.pose, c.id);
-      } else all(seconds, busy, draw);
+      } else if (driving) all(seconds, busy, draw);
+      else all(seconds, busy, (pose, i) => {
+        if (Math.hypot(pose.east - focus.x, pose.north + focus.z) > 26) draw(pose, i);
+        else close.push({ pose, key: l.seed * 1024 + (pose.chat && i >= 500 ? i - 500 : i), draw: (p) => draw(p, i) });
+      });
+    }
+    if (!driving) {
+      const you = this.yieldTo && !this.yieldTo.car && Math.abs(this.yieldTo.up - this.ground(this.yieldTo.east, this.yieldTo.north)) < 3 ? this.yieldTo : null;
+      this.queues?.near(focus.x, -focus.z, 26).forEach(({ at: [east, north], turn }, i) => close.push({ pose: { east, north, angle: turn, scale: 1, along: 0 }, key: -1 - i, draw: () => {} }));
+      this.manners.step(close, you, dt, this.walkable);
+      for (const { pose, draw } of close) {
+        draw(pose);
+        // You can't walk through someone who's standing still.
+        if (you && pose.along <= 0 && pose.scale > 0.9 && Math.hypot(pose.east - you.east, pose.north - you.north) < 6) this.moving.push({ round: [pose.east, pose.north, 0.2], up: pose.up ?? this.ground(pose.east, pose.north) });
+      }
     }
     pools.forEach((mesh, i) => {
       mesh.count = counts[i];

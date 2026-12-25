@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from './lamplight.ts';
 import { EYE, LIFTED } from '../modules/joints.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { spread } from './quick.ts';
@@ -329,6 +330,7 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
   if (people) m.defines = { ...m.defines, PEOPLE: '' };
   m.customProgramCacheKey = () => `mover-${solo}-${people}`;
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     s.uniforms.uNight = night;
     s.uniforms.uAboard = { value: aboard };
     s.uniforms.uClock = clock;

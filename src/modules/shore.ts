@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from '../scene/lamplight.ts';
 import { BEACHES, type Beach } from '../geo/beaches.ts';
 import { toLocal } from '../geo/geometry.ts';
 import type { Features, Place, Point } from '../geo/types.ts';
@@ -260,6 +261,7 @@ const box = (w: number, h: number, d: number, x: number, y: number, z: number, c
 function glowing(night: { value: number }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     s.uniforms.uNight = night;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 glow; varying vec3 vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGlow; uniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * uNight * 2.0;');

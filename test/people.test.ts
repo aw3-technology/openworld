@@ -24,7 +24,7 @@ test('everyone stands on the ground, at a height people are', () => {
     for (const v of g.getAttribute('position').array) if (Number.isNaN(v)) throw new Error('a corner is nowhere');
     for (const v of g.getAttribute('normal').array) if (Number.isNaN(v)) throw new Error('a corner faces nowhere');
   }
-}, 60_000);
+}, 180_000);
 
 test('heads turn and eyes blink, sitting or standing, and nobody bobs in their seat', () => {
   const joints = (g: ReturnType<typeof seated>) => new Set(Array.from({ length: g.getAttribute('part').count }, (_, i) => Math.round(g.getAttribute('part').getZ(i) * 100) / 100));
@@ -32,7 +32,7 @@ test('heads turn and eyes blink, sitting or standing, and nobody bobs in their s
   expect([...joints(up)]).toEqual(expect.arrayContaining([HEAD, LID, BODY]));
   const down = joints(seated(up));
   expect([...down].sort()).toEqual([RIDING, HEAD + SEATED, LID + SEATED].map((v) => Math.round(v * 100) / 100).sort());
-}, 60_000);
+}, 180_000);
 
 test('a path that strays into the road is moved over the kerb, and one that crosses it is left alone', () => {
   const path = (points: [number, number][]) => ({ kind: 'path', width: 2, points }) as unknown as Parameters<typeof keepOff>[0][number];

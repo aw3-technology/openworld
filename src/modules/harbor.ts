@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from '../scene/lamplight.ts';
 import { toLocal } from '../geo/geometry.ts';
 import type { Bridge, Place, Point } from '../geo/types.ts';
 import { WATER_Y } from '../scene/build.ts';
@@ -23,6 +24,12 @@ function shift(place: Place): Point | null {
   if (place.city !== 'San Francisco') return null;
   const [e, n] = toLocal(place.center, ...HOME);
   return Math.hypot(MIDDLE[0] + e, MIDDLE[1] + n) + 280 < place.radius ? [e, n] : null;
+}
+
+/** Paving by Pier 40 that satellites mistake for sand. */
+export function harborPaving(place: Place): Point[] {
+  const by = shift(place);
+  return by ? ([[840, -1372], [848, -1362], [852, -1344], [862, -1338]] as Point[]).map(([e, n]) => [e + by[0], n + by[1]]) : [];
 }
 
 /** The docks as decks, so you can walk out along them. */
@@ -97,6 +104,7 @@ const launch = () => merge([...hull(7, 2.5, 0.85), box(1, 0.7, 1.7, 0.5, 1.1, 0,
 function paint(night: { value: number }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     s.uniforms.uNight = night;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 part; attribute vec3 glow; varying vec3 vGlow; varying float vShine;')
@@ -204,10 +212,6 @@ export class Harbor implements Layer {
     const mesh = new THREE.Mesh(merge(g), material);
     mesh.castShadow = mesh.receiveShadow = true;
     this.object.add(mesh);
-    const name = letters('SOUTH BEACH HARBOR', 12, 1.05, site.night, '#1f4a6b', '#ffe3ac');
-    name.position.set(858, site.ground(858 + by[0], -1441 + by[1]) + 3.7, 1441);
-    name.rotation.y = -Math.PI / 2;
-    this.object.add(name);
 
     [sloop, cruiser, launch].forEach((shape, kind) => {
       const own = berths.filter((b) => b.kind === kind);

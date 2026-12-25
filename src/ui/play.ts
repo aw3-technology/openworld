@@ -12,10 +12,10 @@ import { TOUR_JOBS } from '../play/tours.ts';
 
 const JOBS = [...TOUR_JOBS, ...GENERAL];
 import { fromLink, readMission, Run, toLink, type Mission, type Step, type Way } from '../play/mission.ts';
-import { cityRoads, cityStreets } from '../play/city-streets.ts';
+import { cityGround, cityRoads, citySpots, cityStreets } from '../play/city-streets.ts';
 import { distance as farOff, measure, pointAt, progress, type Turn, turns } from '../play/directions.ts';
 import { type By, lengthOf, Streets, type Way as Trip } from '../play/streets.ts';
-import { around, climbOf, meant, spoken } from '../play/finding.ts';
+import { around, climbOf, kindOf, meant, type Places, spoken } from '../play/finding.ts';
 import { Combo, TRICKS, type TrickId } from '../play/tricks.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Travel, Walker } from '../scene/walker.ts';
@@ -212,6 +212,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   }
   const gentle = $<HTMLInputElement>('gentle');
   gentle.checked = store.get('gentle', false);
+  /** The ground beyond this district, in less detail. */
+  const wider = far ? cityGround(far.map, far.numbers, place.center) : undefined;
   /** The best way there on real streets, or null when it needs streets that haven't loaded. */
   function find(to: Point, how: By, facing?: number): Trip | null {
     const local = (p: Point) => Math.hypot(...p) < place.radius - 30;
@@ -219,7 +221,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       const w = streets.way(here(), to, how, facing, gentle.checked && how !== 'drive' ? world.ground.bind(world) : undefined);
       if (w.found) return w;
     }
-    return everywhere?.way(here(), to, how, facing) ?? null;
+    return everywhere?.way(here(), to, how, facing, gentle.checked && how !== 'drive' ? wider : undefined) ?? null;
   }
   const board = $('way');
   const by = (): By | null => (walker.travel === 'drive' || walker.travel === 'bike' || walker.travel === 'walk' ? walker.travel : null);
@@ -608,7 +610,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     const line = $('picked-trip');
     const how = by() ?? 'walk';
     const trip = chosen && find(chosen.at, how);
-    $('picked-gentle').hidden = how === 'drive' || !chosen || Math.hypot(...chosen.at) > place.radius - 30;
+    $('picked-gentle').hidden = how === 'drive' || !chosen || (!wider && Math.hypot(...chosen.at) > place.radius - 30);
     if (!chosen || !trip?.found) {
       line.textContent = '';
       if (chosen && !everywhere) reachOut(sum);
@@ -618,10 +620,13 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     const long = along.at(-1)!;
     const time = Math.max(1, Math.round(long / PACE[how] / 60));
     let text = `${farOff(long)}, about ${time} min ${WAY[how]}.`;
-    // Further off, the ground hasn't loaded.
-    if (how !== 'drive' && trip.line.every((p) => Math.hypot(...p) < place.radius)) {
-      const { up, steepest } = climbOf(trip.line, along, pointAt, world.ground.bind(world));
-      text += up < 5 ? ' Mostly flat.' : ` Climbs ${Math.round((up * 3.281) / 10) * 10} ft, and the steepest part is ${Math.round(steepest * 100)}%.`;
+    // Further off, the ground is only known well enough to add up the climb.
+    const close = trip.line.every((p) => Math.hypot(...p) < place.radius);
+    const ground = close ? world.ground.bind(world) : wider;
+    if (how !== 'drive' && ground) {
+      const { up, steepest } = climbOf(trip.line, along, pointAt, ground);
+      const feet = Math.round((up * 3.281) / 10) * 10;
+      text += up < 5 ? ' Mostly flat.' : close ? ` Climbs ${feet} ft, and the steepest part is ${Math.round(steepest * 100)}%.` : ` Climbs about ${feet} ft.`;
     }
     line.textContent = text;
   }
@@ -647,6 +652,14 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if (place.city && roads === features.roads) void cityRoads(place.city, place.center).then((all) => {
       if (!all) return;
       roads = [...features.roads, ...all];
+      if (look.value && !chosen) seek();
+    });
+    if (place.city && far && places.spots === details?.shops) void citySpots(place.city, far.map.center, place.center).then((all) => {
+      if (!all) return;
+      places = { ...places, spots: all };
+      const known = new Set(names.map((f) => f.name));
+      wide = [...names];
+      for (const s of all) if (!known.has(s.name)) known.add(s.name), wide.push({ name: s.name, kind: kindOf(s), at: s.at });
       if (look.value && !chosen) seek();
     });
     paper.width = paper.clientWidth * Math.min(2, devicePixelRatio);
@@ -689,9 +702,12 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   const look = $<HTMLInputElement>('search');
   const results = $('results');
   let roads: Road[] = features.roads;
+  let places: Places = { spots: details?.shops ?? [], props: details?.props };
+  /** Every name in the city, once they've loaded. */
+  let wide = names;
   function seek() {
-    const special = meant(look.value, { roads, details, center: place.center, here: here() });
-    const list = [...special.slice(0, 8), ...search(names, look.value).filter((f) => !special.includes(f))].slice(0, 8);
+    const special = meant(look.value, { roads, places, center: place.center, here: here() });
+    const list = [...special.slice(0, 8), ...search(wide, look.value).filter((f) => !special.some((s) => s.name === f.name))].slice(0, 8);
     results.replaceChildren(...list.map((f) => el('li', {}, button(f.name, () => {
       middle = f.at;
       zoom = Math.max(zoom, 0.9);
@@ -699,8 +715,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       look.value = f.name;
       choose(f);
     }))));
-    list.forEach((f, i) => special.includes(f) && results.children[i].firstElementChild!.append(el('small', { textContent: [f.kind, farOff(Math.hypot(f.at[0] - walker.east, f.at[1] - walker.north))].filter(Boolean).join(', ') })));
-    if (look.value.trim() && !list.length) results.append(el('li', { textContent: 'Nothing found here. Try a name, two streets that cross, or a word like coffee.' }));
+    list.forEach((f, i) => special.includes(f) && results.children[i].firstElementChild!.append(el('small', { textContent: [f.name.toLowerCase().includes(f.kind.toLowerCase()) ? '' : f.kind, farOff(Math.hypot(f.at[0] - walker.east, f.at[1] - walker.north))].filter(Boolean).join(', ') })));
+    if (look.value.trim() && !list.length) results.append(el('li', { textContent: 'Nothing found here. Try a name, two streets that cross, or a word like coffee or park.' }));
   }
   look.addEventListener('input', seek);
   $('search-form').addEventListener('submit', (e) => {

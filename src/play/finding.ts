@@ -58,7 +58,10 @@ export function corners(roads: Road[], a: string, b: string, here: Point): Found
 
 // Kinds of place
 
-const KINDS: [RegExp, (s: Shop) => boolean][] = [
+/** Anywhere the map can find by what it is. */
+export type Spot = Pick<Shop, 'name' | 'kind' | 'sells' | 'at'>;
+const only = (...kinds: string[]) => (s: Spot) => kinds.includes(s.kind);
+const KINDS: [RegExp, (s: Spot) => boolean][] = [
   [/^(coffee|cafes?|coffee shops?|espresso)$/, (s) => s.kind === 'cafe' && s.sells !== 'bubble_tea'],
   [/^(food|restaurants?|dinner|lunch|somewhere to eat|places? to eat)$/, (s) => s.kind === 'restaurant'],
   [/^(fast food|takeaways?|takeout)$/, (s) => s.kind === 'fast_food'],
@@ -73,6 +76,26 @@ const KINDS: [RegExp, (s: Shop) => boolean][] = [
   [/^(bakery|bakeries|bread)$/, (s) => s.sells === 'bakery' || s.sells === 'pastry'],
   [/^(bike shops?|bicycles?)$/, (s) => s.sells === 'bicycle'],
   [/^(flowers?|florists?)$/, (s) => s.sells === 'florist'],
+  [/^(parks?|green spaces?)$/, only('park', 'nature_reserve')],
+  [/^(gardens?|community gardens?)$/, only('garden')],
+  [/^(playgrounds?|play areas?)$/, only('playground')],
+  [/^(dog parks?|dog runs?)$/, only('dog_park')],
+  [/^(beach|beaches)$/, only('beach')],
+  [/^(views?|viewpoints?|view points?|lookouts?|overlooks?|vistas?|vista points?|photo spots?)$/, only('viewpoint')],
+  [/^(hills?|peaks?|hill ?tops?|summits?|mountains?)$/, only('peak')],
+  [/^(public )?(toilets?|restrooms?|bathrooms?|washrooms?|wc)$/, only('toilets')],
+  [/^(water|drinking water|(water|drinking) fountains?)$/, only('drinking_water')],
+  [/^(hotels?|hostels?|motels?|places? to stay)$/, only('hotel', 'hostel', 'motel')],
+  [/^(museums?)$/, only('museum')],
+  [/^(gallery|galleries|art)$/, (s) => s.kind === 'gallery' || s.sells === 'art'],
+  [/^(library|libraries)$/, only('library')],
+  [/^(church|churches|temples?|mosques?|synagogues?|places? of worship)$/, only('place_of_worship')],
+  [/^(post offices?)$/, only('post_office')],
+  [/^(hospitals?)$/, only('hospital')],
+  [/^(gyms?|fitness)$/, only('fitness_centre', 'sports_centre')],
+  [/^(gas|gas stations?|petrol|petrol stations?)$/, only('fuel')],
+  [/^(live music|music venues?|concerts?)$/, only('music_venue')],
+  [/^(clubs?|night ?clubs?|dancing)$/, only('nightclub')],
 ];
 const THINGS: [RegExp, PropKind, string][] = [
   [/^(bench|benches|seats?|somewhere to sit)$/, 'bench', 'Bench'],
@@ -82,18 +105,23 @@ const THINGS: [RegExp, PropKind, string][] = [
   [/^(stations?|bart|muni metro|subway)$/, 'station', 'Station entrance'],
 ];
 const label = (s: string) => s.replaceAll('_', ' ').replace(/^./, (l) => l.toUpperCase());
-const kindOf = (s: Shop) => label(s.kind === 'cafe' ? 'café' : s.kind === 'shop' && s.sells ? s.sells : s.kind);
+const TITLES: Record<string, string> = { cafe: 'café', peak: 'hilltop', toilets: 'toilet', place_of_worship: 'place of worship', fuel: 'gas station', fitness_centre: 'gym', sports_centre: 'sports centre', dog_park: 'dog park' };
+export const kindOf = (s: Spot) => label(TITLES[s.kind] ?? (s.kind === 'shop' && s.sells ? s.sells : s.kind));
 
-/** Shops, food and street furniture of one kind, nearest first. Empty unless the words name a kind. */
-export function ofKind(details: Details | null, text: string, here: Point): Found[] {
+export interface Places {
+  spots: Spot[];
+  props?: Details['props'];
+}
+/** Shops, food, parks and street furniture of one kind, nearest first. Empty unless the words name a kind. */
+export function ofKind({ spots, props }: Places, text: string, here: Point): Found[] {
   const q = plain(text).replace(/^(?:the )?(?:nearest|closest) /, '').replace(/ (?:near|around|by) (?:me|here)$| nearby$/, '');
-  if (!details || q.length < 3) return [];
+  if (q.length < 2) return [];
   const thing = THINGS.find(([words]) => words.test(q));
   const by = (f: Found, g: Found) => away(f.at, here) - away(g.at, here);
-  if (thing) return (details.props[thing[1]] ?? []).map(([e, n]): Found => ({ name: thing[2], kind: '', at: [e, n] })).sort(by);
+  if (thing) return (props?.[thing[1]] ?? []).map(([e, n]): Found => ({ name: thing[2], kind: '', at: [e, n] })).sort(by);
   const one = q.replace(/s$/, '');
-  const is = KINDS.find(([words]) => words.test(q))?.[1] ?? ((s: Shop) => !!s.sells && s.sells.replaceAll('_', ' ').replace(/s$/, '') === one);
-  return details.shops.filter(is).map((s) => ({ name: s.name, kind: kindOf(s), at: s.at })).sort(by);
+  const is = KINDS.find(([words]) => words.test(q))?.[1] ?? ((s: Spot) => q.length > 2 && !!s.sells && s.sells.replaceAll('_', ' ').replace(/s$/, '') === one);
+  return spots.filter(is).map((s) => ({ name: s.name, kind: kindOf(s), at: s.at })).sort(by);
 }
 
 /** A latitude and longitude, if that's what was typed and it's within a day's drive. */
@@ -107,11 +135,11 @@ export function position(text: string, center: [number, number]): Found | null {
 }
 
 /** Everything the words could mean besides a name: a position, a corner or a kind of place. */
-export function meant(text: string, { roads, details, center, here }: { roads: Road[]; details: Details | null; center: [number, number]; here: Point }): Found[] {
+export function meant(text: string, { roads, places, center, here }: { roads: Road[]; places: Places; center: [number, number]; here: Point }): Found[] {
   const spot = position(text, center);
   if (spot) return [spot];
   const cross = /^\s*(.+?)(?:\s+(?:and|at|n)\s+|\s*[&@/+]\s*)(.+?)\s*$/i.exec(text);
-  return cross ? corners(roads, cross[1], cross[2], here) : ofKind(details, text, here);
+  return cross ? corners(roads, cross[1], cross[2], here) : ofKind(places, text, here);
 }
 
 // What's around you

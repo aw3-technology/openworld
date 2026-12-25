@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from '../scene/lamplight.ts';
 import type { Point } from '../geo/types.ts';
 import { LIT_ROOMS, type FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
@@ -265,6 +266,7 @@ export function shellMaterial(u: ShellUniforms, away = false): THREE.MeshStandar
   m.fog = !away;
   m.customProgramCacheKey = () => `shell-${away}`;
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     Object.assign(s.uniforms, { uNight: u.night, uAwake: u.awake, uTop: u.top, uHorizon: u.horizon, uClock: u.clock, uSee: u.see, ...surfaces });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>

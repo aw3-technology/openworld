@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from '../scene/lamplight.ts';
 import type { Features, Place, Point, Shop } from '../geo/types.ts';
 import type { FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
@@ -16,6 +17,7 @@ const PI = Math.PI;
 function stone(night: { value: number }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     Object.assign(s.uniforms, { uNight: night, ...surfaces });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 part; attribute vec3 glow; varying vec3 vGlow; varying float vShine; varying vec3 vAt; varying vec3 vUp;')

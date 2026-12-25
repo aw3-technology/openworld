@@ -22,7 +22,8 @@
     "streets": "node --max-old-space-size=6000 scripts/import-sf-streets.ts",
     "trees": "node scripts/import-sf-trees.ts",
     "details": "node scripts/import-details.ts",
-    "places": "node scripts/import-places.ts"
+    "places": "node scripts/import-places.ts",
+    "spots": "node scripts/import-spots.ts"
   },
   "dependencies": {
     "@fontsource-variable/gabarito": "^5.3.1",

@@ -19,7 +19,7 @@ const SF = 'San Francisco';
 const HOME: [number, number] = [37.7936, -122.3975];
 const DARK = '#23262a';
 
-interface Wall {
+export interface Wall {
   /** Middle of the wall, and the way it faces. */
   at: Point;
   out: Point;
@@ -30,7 +30,7 @@ interface Wall {
 type Dress = (w: Wall, i: number) => Geo[];
 
 /** A building from the map, redrawn on its own outline. Heights count from the ground at its middle. */
-class House {
+export class House {
   group = new THREE.Group();
   id: string;
   ring: Point[];
@@ -86,10 +86,10 @@ class House {
     return { object: this.group, instead: [this.id], ...more };
   }
 }
-const looks = (w: Wall, east: number, north: number, least = 0.8) => (w.out[0] * east + w.out[1] * north) / Math.hypot(east, north) > least;
+export const looks = (w: Wall, east: number, north: number, least = 0.8) => (w.out[0] * east + w.out[1] * north) / Math.hypot(east, north) > least;
 
 /** A painted or printed panel. `lit` is how brightly it shows after dark. */
-function picture(wide: number, high: number, night: { value: number }, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, { lit = 0.12, clear = false, detail = 64 } = {}): THREE.Mesh {
+export function picture(wide: number, high: number, night: { value: number }, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, { lit = 0.12, clear = false, detail = 64 } = {}): THREE.Mesh {
   const c = document.createElement('canvas');
   const scale = Math.min(detail, 1024 / Math.max(wide, high));
   [c.width, c.height] = [Math.round(wide * scale), Math.round(high * scale)];
@@ -702,7 +702,7 @@ function stinkingRose(t: Tools): Made {
 }
 
 /** Buildings drawn in this file, which have their own shopfronts. */
-const REDRAWN = new Set(['relation/12657661', 'way/937954552', 'way/937954553', 'way/1395041690', 'way/307077936', 'way/262435071', 'way/148666773', 'way/206629810', 'way/206629811', 'way/260958974', 'way/262076706', 'way/262079667', 'way/288485994', 'way/288487235', 'way/32610420', 'way/32611696', 'way/32858591', 'way/32858754', 'way/32866034', 'way/35537202']);
+const REDRAWN = new Set(['way/260942544', 'way/70077928', 'way/161843742', 'way/70948785', 'way/70948786', 'way/35065740', 'way/182919854', 'relation/12657661', 'way/937954552', 'way/937954553', 'way/1395041690', 'way/307077936', 'way/262435071', 'way/148666773', 'way/206629810', 'way/206629811', 'way/260958974', 'way/262076706', 'way/262079667', 'way/288485994', 'way/288487235', 'way/32610420', 'way/32611696', 'way/32858591', 'way/32858754', 'way/32866034', 'way/35537202']);
 /** Golden Boy Pizza: a red awning, and a hand that points the way in. */
 function goldenBoy(t: Tools): Made {
   const { night } = t.site;
@@ -1236,6 +1236,264 @@ function bimbos(t: Tools): Made {
     sign.add(m);
   }
   return h.hang(sign, front, 0, ground(0) + 3.35 + high / 2, 2.3, PI / 2).done();
+}
+
+/** Stars and stripes, or something close to it from the pavement. */
+const stripes = (g: CanvasRenderingContext2D, w: number, y: number) => {
+  for (let k = 0; k < 13; k++) {
+    g.fillStyle = k % 2 ? '#f0ede6' : '#a83238';
+    g.fillRect(0, (k * y) / 13, w, y / 13 + 1);
+  }
+  g.fillStyle = '#2f3d66';
+  g.fillRect(0, 0, w * 0.4, (y * 7) / 13);
+  g.fillStyle = '#f0ede6';
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) g.fillRect(w * (0.03 + c * 0.062), y * (0.05 + r * 0.1), w * 0.018, y * 0.035);
+};
+
+/** The Beat Museum, on the other corner of Romolo Place: cream brick with round bays, over a long red canopy. */
+function beatMuseum(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/260942544');
+  const [wall, trim, marble, red] = ['#ddd2ae', '#ece5cc', '#8f6f5a', '#96444a'];
+  const street = h.facing(0.16, -0.98);
+  h.top = Math.max(h.top, street.low + 12);
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  const deli = 5.6;
+  h.walls((w, i) => {
+    const y = w.low;
+    if (looks(w, 0.16, -0.98) && w.length > 8) {
+      const g: Geo[] = [box(w.length, 5, 0.14, 0, y + 2.4, 0.03, marble), ...cornice(w.length, h.top - 0.6, 0.1, trim, 0.7)];
+      g.push(...shopfront(11, y, 3, '#2b2a2c', '#7a5547').map((q) => q.translate(-2.4, 0, 0)), ...shopfront(4.4, y, 3, '#3a3a34', '#7a5547').map((q) => q.translate(deli, 0, 0)));
+      // The canopy is a deep box, white underneath, with brick piers below it.
+      g.push(box(11.4, 1.35, 1.5, -2.4, y + 3.75, 0.78, red), box(11.3, 0.06, 1.4, -2.4, y + 3.06, 0.78, '#e8e6e0', 0.2, '#fff0d0'), box(4.6, 1.35, 1.1, deli, y + 3.75, 0.6, '#d0b53a'));
+      for (const x of [-5, 3.2]) g.push(box(0.6, 3.1, 0.5, x, y + 1.5, 0.2, '#7a5547'));
+      for (const [k, x] of [-6.7, 0.2, 6.6].entries()) g.push(...roundBay(x, y + 5.7, h.top - 1, 2, wall, trim, k * 7));
+      const tall = (h.top - 1 - y - 5.7) / 2;
+      for (const x of [-4, -2.7, 2.9, 4.2]) for (const f of [0, 1]) g.push(...pane(0.95, 1.8, x, y + 6.2 + f * tall, 0.02, trim, x * 5 + f));
+      return g;
+    }
+    if (looks(w, -0.98, 0.16) && w.length > 8) {
+      const g: Geo[] = [...cornice(w.length, h.top - 0.6, 0.1, trim, 0.7), ...windows(w, y + 5.2, 2, 3, trim, i * 7, [0.95, 1.8], 3.2)];
+      // The canopy turns the corner on to the steep side street.
+      g.push(box(7, 4.6, 0.14, w.length / 2 - 3.5, street.low + 2.2, 0.03, marble), box(6, 1.35, 1, w.length / 2 - 3, street.low + 3.75, 0.5, red));
+      return g;
+    }
+    return [];
+  });
+  const name = () => picture(2.7, 1.25, night, (g, w, y) => {
+    g.translate(w / 2, y / 2);
+    g.rotate(-0.09);
+    g.fillStyle = '#1d1c1e';
+    g.fillRect(-w * 0.44, -y * 0.36, w * 0.88, y * 0.72);
+    g.fillStyle = '#f2efe6';
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `900 ${y * 0.32}px Gabarito Variable, Gabarito, sans-serif`;
+    g.fillText('THE BEAT', 0, -y * 0.15, w * 0.76);
+    g.fillText('MUSEUM', 0, y * 0.17, w * 0.8);
+  }, { clear: true, lit: 0.7, detail: 160 });
+  h.hang(name(), street, -6.3, street.low + 3.75, 1.56).hang(name(), street, 1.5, street.low + 3.75, 1.56);
+  return h.hang(board('NORTH BEACH DELI', 4.2, 0.8, night, '#d0b53a', '#1f1f1f', { lit: 0.6 }), street, deli, street.low + 3.75, 1.17).done();
+}
+
+/** The Green Tortoise Hostel: green boards, two bays and a fire escape, with the old ballroom in the low wing beside it. */
+function greenTortoise(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/70077928');
+  const [pale, green, dark, white, maroon] = ['#b9c6a4', '#8aa273', '#5d7a55', '#e8e8dc', '#6b3a38'];
+  const [a, b, c, d] = h.ring;
+  const between = (p: Point, q: Point, k: number): Point => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+  const share = 0.41;
+  const street = h.facing(0.16, -0.98);
+  const [split, half] = [street.length * (share - 0.5), street.length / 2];
+  const [low, high] = [street.low + 8.8, street.low + 14];
+  h.top = high;
+  h.solid(-6, low, '#c9d0b6').solid(low, low + 0.1, '#5a5650', -0.4);
+  const hotel = [[between(a, d, share), between(b, c, share), c, d]];
+  h.add(mass(hotel, h.mid, low - 0.2, high, pale), mass(hotel, h.mid, high, high + 0.1, '#5a5650', -0.4));
+  h.walls((w) => {
+    if (looks(w, -0.98, 0.16)) return [box(w.length, w.low + 4 + 6, 0.1, 0, (w.low + 4 - 6) / 2, 0.03, maroon), ...cornice(w.length, low - 0.6, 0.1, white, 0.6), ...every(w.length, 4.5, 1).flatMap((x) => arch(2, 3, x, w.low + 4.8, 0.05, '#4b4a34', white, '#d9a456'))];
+    if (!looks(w, 0.16, -0.98)) return [];
+    const y = w.low;
+    const wing = (split - half) / 2;
+    const mid = (split + half) / 2;
+    const wide = half - split;
+    // The wing: a maroon ground floor, a green band, and big round-headed ballroom windows.
+    const g: Geo[] = [...shopfront(half + split, y, 3.2, maroon, '#583230').map((q) => q.translate(wing, 0, 0)), box(half + split, 0.75, 0.2, wing, y + 3.75, 0.04, green), box(half + split, 0.5, 0.16, wing, low - 1.4, 0.04, green), ...cornice(half + split, low - 0.6, 0.1, white, 0.6).map((q) => q.translate(wing, 0, 0))];
+    for (const x of [-2.9, 0, 2.9]) g.push(...arch(1.9, 2.7, wing + x, y + 4.45, 0.05, '#4b4a34', '#b39a4c', '#d9a456'), piece(new THREE.TorusGeometry(0.72, 0.05, 6, 24).translate(wing + x, y + 6, 0.13), { color: '#b39a4c' }));
+    // The hotel: its own green door, a bar next to it, and three floors above.
+    g.push(box(wide, 3.9, 0.12, mid, y + 1.9, 0.03, maroon), box(1.7, 2.7, 0.14, split + 1.6, y + 1.35, 0.06, green), box(1.1, 1.3, 0.04, split + 1.6, y + 1.7, 0.14, '#3b474c', 0.7, '#e0c080'));
+    g.push(...shopfront(8.6, y, 2.9, '#4a2c2a', maroon).map((q) => q.translate(mid + 1.9, 0, 0)), ...awning(9, mid + 1.9, y + 3.6, 1.3, ['#7d3a36'], 0.1));
+    g.push(...every(high - y - 4.6, 0.2, 0).map((k) => box(wide - 0.1, 0.025, 0.03, mid, (high + y + 4) / 2 + k, 0.02, '#a5b38f')));
+    const [left, right] = [mid - 2.7, mid + 3.2];
+    for (const [k, x] of [left, right].entries()) g.push(...slantBay(x, y + 4.1, 3, 3.1, green, white, 40 + k * 17));
+    for (const x of [split + 1.1, half - 1]) for (let f = 0; f < 3; f++) g.push(...pane(0.85, 1.8, x, y + 4.85 + f * 3.1, 0.02, white, x * 3 + f));
+    const escape = (left + right) / 2;
+    for (let f = 0; f < 3; f++) {
+      const z = y + 4.5 + f * 3.1;
+      g.push(box(2.3, 0.06, 0.95, escape, z, 0.55, pale), ...[0.5, 1].map((r) => box(2.3, 0.04, 0.04, escape, z + r, 1, pale)), ...every(2.3, 0.19, 0).map((x) => box(0.025, 1, 0.025, escape + x, z + 0.5, 1, pale)), ...pane(1, 1.8, escape, z + 0.35, 0.02, white, f * 11));
+      if (f < 2) for (const s of [-0.25, 0.25]) g.push(box(0.05, 3.35, 0.05, 0, 0, 0, pale).rotateZ(f % 2 ? 0.45 : -0.45).translate(escape, z + 1.55, 0.6 + s));
+    }
+    g.push(...cornice(wide, high - 0.6, 0.12, white, 0.8).map((q) => q.translate(mid, 0, 0)), box(wide, 0.25, 0.3, mid, high - 0.85, 0.1, dark));
+    return g;
+  });
+  const bar = (split + half) / 2 + 1.9;
+  h.hang(board('SCORE  BAR AND LOUNGE', 6.5, 0.34, night, '#7d3a36', '#f0e8dc', { lit: 0.8 }), street, bar, street.low + 3.12, 1.43);
+  const sign = flag(1.7, 2.7, night, (g, w, y) => {
+    g.fillStyle = '#2f5a3a';
+    g.fillRect(0, 0, w, y);
+    g.strokeStyle = g.fillStyle = '#e0c84c';
+    g.lineWidth = w * 0.03;
+    g.strokeRect(w * 0.04, w * 0.04, w * 0.92, y - w * 0.08);
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `800 ${w * 0.26}px Georgia, serif`;
+    ['GREEN', 'TORTOISE', 'HOSTEL'].forEach((r, i) => g.fillText(r, w / 2, y * (0.2 + i * 0.3), w * 0.82));
+  }, 0.9);
+  return h.hang(sign, street, (split + half) / 2 - 0.7, street.low + 6, 1.95, PI / 2).done();
+}
+
+/** Fire Station 28 on Stockton Street: plain tan brick, five slits of window over two engine doors. */
+function fireStation(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/161843742');
+  const [brick, stone] = ['#96796a', '#d3cbb8'];
+  const front = h.facing(-0.98, 0.16);
+  h.top = Math.max(h.top, front.low + 9.2);
+  h.solid(-6, h.top, brick).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  h.walls((w) => {
+    if (!looks(w, -0.98, 0.16) || w.length < 8) return [];
+    const y = w.low;
+    const g: Geo[] = [box(w.length, 0.16, 0.3, 0, h.top, 0.04, '#8d8a82'), box(w.length - 0.5, 0.35, 0.24, 0, y + 3.6, 0.06, stone), ...every(h.top - y - 4, 0.11, 0).map((k) => box(w.length, 0.012, 0.012, 0, (h.top + y + 3.8) / 2 + k, 0.003, '#a98f80'))];
+    for (const x of every(w.length, 1.75, 0.9)) g.push(box(0.62, 1.95, 0.2, x, y + 6.7, 0.04, stone), piece(new THREE.PlaneGeometry(0.36, 1.65).translate(x, y + 6.72, 0.15), { color: '#39454c', shine: 0.8, glow: x > 0 ? '#e6cf9a' : undefined }));
+    for (const x of [-2.65, 2.65]) {
+      g.push(box(4.2, 3.4, 0.16, x, y + 1.7, 0.04, stone), box(3.75, 3.2, 0.1, x, y + 1.6, 0.09, '#c4c9c9', 0.4), ...[0.65, 1.3, 1.95, 2.6].map((k) => box(3.75, 0.04, 0.03, x, y + k, 0.15, '#8f9696')));
+      g.push(piece(new THREE.PlaneGeometry(3.5, 0.55).translate(x, y + 2.27, 0.15), { color: '#5a6a72', shine: 0.8, glow: '#f0dcae' }), box(0.18, 0.5, 0.2, x * 1.88, y + 2.5, 0.16, '#8a2a2a', 0.3, '#ff5a48'));
+    }
+    return g;
+  });
+  h.hang(lettering('SFFD ENGINE CO. 28', 4.4, 0.36, night, '#2a2622'), front, 0, front.low + 4.15, 0.08);
+  h.add(piece(new THREE.CylinderGeometry(0.05, 0.08, 7, 8).translate(front.at[0] - h.mid[0] - front.out[0] * 2, h.top + 3.5, -(front.at[1] - h.mid[1] - front.out[1] * 2)), { color: '#d5d8d8', shine: 0.6 }));
+  return h.hang(flag(1.9, 1.05, night, stripes, 0.15), front, 0, h.top + 6.3, -1, PI / 2).done();
+}
+/** Words cut out and fixed to the wall. */
+const lettering = (text: string, wide: number, high: number, night: { value: number }, color: string, lit = 0.1) =>
+  picture(wide, high, night, (g, w, y) => {
+    g.fillStyle = color;
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `700 ${y * 0.85}px Gabarito Variable, Gabarito, sans-serif`;
+    g.fillText(text, w / 2, y * 0.54, w * 0.96);
+  }, { clear: true, lit, detail: 200 });
+
+/** The pool and the clubhouse at the Joe DiMaggio Playground: cream walls, a high band of glass, and wide sloping roofs. */
+function playground(t: Tools): Made {
+  const { night } = t.site;
+  const parts = [['way/70948785', 'POOL'], ['way/70948786', 'CLUBHOUSE']].map(([id, name]) => {
+    const h = new House(t, id);
+    const [cream, white, metal] = ['#cdb88a', '#dcdcd6', '#a9aeae'];
+    const south = h.facing(0.16, -0.98);
+    const deep = Math.abs((h.ring[0][0] - h.ring[1][0]) * south.out[0] + (h.ring[0][1] - h.ring[1][1]) * south.out[1]);
+    const wide = south.length;
+    const turn = Math.atan2(south.out[0], -south.out[1]);
+    const y = south.low;
+    const [front, back] = [y + 5.5, y + 4.2];
+    h.solid(-6, y + 2.9, cream);
+    // Glass up to a roof that rises to the south, towards the courts.
+    const side = new THREE.Shape([[-deep / 2 + 0.3, y + 2.8], [deep / 2 - 0.3, y + 2.8], [deep / 2 - 0.3, front], [-deep / 2 + 0.3, back]].map(([a, b]) => new THREE.Vector2(a, b)));
+    h.add(piece(new THREE.ExtrudeGeometry(side, { depth: wide - 0.6, bevelEnabled: false }).rotateY(-PI / 2).translate((wide - 0.6) / 2, 0, 0).rotateY(turn), { color: '#8b9a9e', shine: 0.6, glow: '#8f8260' }));
+    const tilt = Math.atan2(front - back, deep);
+    h.add(box(wide + 2.2, 0.32, deep + 2.8, 0, 0, 0, metal, 0.3).rotateX(-tilt).translate(0, (front + back) / 2 + 0.16, 0).rotateY(turn), box(wide + 2.3, 0.4, 0.1, 0, front + 0.24, deep / 2 + 1.42, white).rotateY(turn));
+    h.walls((w) => {
+      const lit = looks(w, 0.16, -0.98);
+      const head = lit ? front : back;
+      const g: Geo[] = [box(w.length + 0.2, 0.18, 0.5, 0, y + 2.95, 0.1, white), ...every(w.length, 1.4, 0).map((x) => box(0.08, head - y - 2.9, 0.1, x, (head + y + 2.9) / 2, -0.24, white))];
+      if (!lit) return g;
+      g.push(box(w.length + 1, 0.16, 1.7, 0, y + 2.85, 0.8, white));
+      for (const x of every(w.length, 5.5, 0.6)) g.push(box(2.6, 2.3, 0.1, x, y + 1.15, 0.04, '#4d4a42'), piece(new THREE.PlaneGeometry(2.3, 1.2).translate(x, y + 1.6, 0.1), { color: '#46535a', shine: 0.7, glow: '#d9b878' }));
+      return g;
+    });
+    return h.hang(lettering(name, Math.min(4, wide * 0.4), 0.6, night, '#f6f6f2', 0.5), south, -wide / 4, y + 3.35, 1.62).done();
+  });
+  const object = new THREE.Group();
+  object.add(...parts.map((p) => p.object));
+  return { object, instead: parts.flatMap((p) => p.instead ?? []) };
+}
+
+/** The North Beach Library, 2014: a triangle in dark tile, with tall narrow windows and glass at all three corners. */
+function library(t: Tools): Made {
+  const h = new House(t, 'way/35065740');
+  const [tile, joint, metal] = ['#5c5650', '#4b4641', '#a4a9aa'];
+  h.solid(-6, h.top, tile);
+  h.add(mass([h.ring], h.mid, h.top, h.top + 0.35, metal, 0.7), mass([h.ring], h.mid, h.top + 0.35, h.top + 0.75, '#8b9192', -1.5));
+  h.walls((w, i) => {
+    const ground = (x: number) => t.site.ground(w.at[0] - w.out[1] * x + w.out[0], w.at[1] + w.out[0] * x + w.out[1]) - h.base;
+    const g: Geo[] = [];
+    const reading = 5;
+    // The reading rooms: glass from the pavement to the roof.
+    for (const s of [-1, 1]) {
+      const x = s * (w.length / 2 - reading / 2);
+      const y = ground(x) + 0.45;
+      const tall = h.top - 0.35 - y;
+      g.push(box(reading, tall, 0.16, x, y + tall / 2, 0.02, '#33373a'), piece(new THREE.PlaneGeometry(reading - 0.16, tall - 0.2).translate(x, y + tall / 2, 0.12), { color: '#6f838c', shine: 0.85, glow: '#e8c98e' }));
+      for (const k of every(reading, 1.2, 0)) g.push(box(0.07, tall, 0.2, x + k, y + tall / 2, 0.08, '#33373a'));
+      for (const k of [0.36, 0.68]) g.push(box(reading, 0.07, 0.18, x, y + tall * k, 0.08, '#33373a'));
+    }
+    const plain = w.length - reading * 2;
+    for (const k of every(h.top + 2, 0.6, 0)) g.push(box(plain, 0.02, 0.02, 0, h.top / 2 - 1 + k, 0.01, joint));
+    every(plain, 2.3, 0.3).forEach((x, n) => {
+      const y = ground(x);
+      // The way in is halfway along Columbus Avenue, and again from the lane behind.
+      if (Math.abs(x) < 1.3 && !looks(w, -0.16, 0.98)) {
+        g.push(box(2.1, 2.7, 0.2, x, y + 1.35, 0.03, '#33373a'), piece(new THREE.PlaneGeometry(1.8, 2.4).translate(x, y + 1.3, 0.15), { color: '#6f838c', shine: 0.8, glow: '#f0d6a0' }), box(2.8, 0.16, 1.5, x, y + 2.95, 0.7, metal));
+        return;
+      }
+      const from = y + 0.9 + (n % 3 === 1 ? 1 : 0);
+      const tall = h.top - 0.9 - from;
+      g.push(box(1, tall + 0.16, 0.2, x, from + tall / 2, 0.02, metal), piece(new THREE.PlaneGeometry(0.78, tall).translate(x, from + tall / 2, 0.14), { color: '#5d7079', shine: 0.85, glow: chance(i * 13 + n) > 0.3 ? '#e6c78c' : undefined }), box(0.8, 0.22, 0.1, x, from + tall * 0.48, 0.12, '#33373a'));
+    });
+    return g;
+  });
+  return h.done();
+}
+
+/** The San Remo Hotel, 1906: three floors of yellow boards on Mason Street, with a red awning and a flag. */
+function sanRemo(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/182919854');
+  const [yellow, white] = ['#d8c48a', '#efe9d8'];
+  const front = h.facing(0.98, -0.16);
+  h.top = Math.max(h.top, front.low + 11.2);
+  h.solid(-6, h.top, yellow).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  h.walls((w, i) => {
+    const y = w.low;
+    const street = looks(w, 0.98, -0.16) || looks(w, 0.98, 0.16);
+    const g: Geo[] = [...every(h.top - y, 0.22, 0).map((k) => box(w.length, 0.025, 0.03, 0, (h.top + y) / 2 + k, 0.01, '#c6b27a'))];
+    if (w.length < 5) return g;
+    if (!street) return [...g, ...windows(w, y + 1.2, 3, 3.3, white, i * 9, [0.95, 1.8], 3.4)];
+    g.push(...shopfront(w.length, y, 3.1, white, '#a89a74'), box(w.length, 0.3, 0.12, 0, y + 3.95, 0.04, white), ...dentils(w.length, h.top - 0.7, white));
+    // Tall Italianate windows, a small bracketed hood over each.
+    for (const x of every(w.length, 2.2, 0.4)) for (const f of [0, 1]) g.push(...pane(0.95, 2, x, y + 4.4 + f * 3.4, 0.02, white, i * 5 + x + f), box(1.4, 0.16, 0.38, x, y + 6.62 + f * 3.4, 0.14, white), ...[-0.55, 0.55].map((e) => box(0.12, 0.3, 0.24, x + e, y + 6.42 + f * 3.4, 0.1, white)));
+    g.push(...awning(3.4, -1, y + 3.4, 1.9, ['#8f3a38'], 0.1));
+    return g;
+  });
+  h.hang(board('SAN REMO HOTEL', 3, 0.3, night, '#8f3a38', '#f3ead6', { lit: 0.9 }), front, -1, front.low + 2.8, 2.02);
+  const cloth = flag(2.1, 1.2, night, stripes, 0.2);
+  return h.hang(cloth, front, 2.8, front.low + 4.9, 1.3, PI / 2).done();
+}
+
+/** Mama’s on Washington Square: a green scalloped awning and yellow half-curtains on the corner. */
+function mamas(t: Tools): Made {
+  const { night } = t.site;
+  const [at, turn] = [[-1058.8, 876] as Point, 82];
+  const a = (turn * PI) / 180;
+  const up = t.site.floor(at[0] + Math.sin(a) * 1.5, at[1] + Math.cos(a) * 1.5);
+  const green = '#3f6b57';
+  const geos = [...awning(4.2, 0, 3.05, 1.2, [green], 0.14), box(1.9, 0.45, 0.02, -0.5, 1.15, 0.115, '#dcb24a'), ...every(4.2, 0.35, 0).map((x) => piece(new THREE.CircleGeometry(0.175, 10, PI, PI).translate(x, 2.49, 1.35), { color: green }))];
+  const object = new THREE.Group();
+  object.add(inBlocks([{ at, geos: against(geos, at, turn, up) }], t.stone));
+  const name = board('MAMA’S', 1.5, 0.25, night, green, '#f3ead0', { lit: 0.7 });
+  name.rotation.y = PI - a;
+  name.position.set(at[0] + Math.sin(a) * 1.4, up + 2.63, -at[1] - Math.cos(a) * 1.4);
+  object.add(name);
+  return { object };
 }
 
 /** Two of the figures scratched into the plaster of the Malloch Building, in greys. */
@@ -1870,6 +2128,13 @@ export const NORTH_BEACH: Sight[] = [
   { city: SF, from: HOME, at: [-1215, 785], size: 32, make: palace },
   { city: SF, from: HOME, at: [-1214, 805], size: 16, make: pellegrini },
   { city: SF, from: HOME, at: [-1598, 1125], size: 45, make: bimbos },
+  { city: SF, from: HOME, at: [-763, 514], size: 30, make: beatMuseum },
+  { city: SF, from: HOME, at: [-688, 518], size: 26, make: greenTortoise },
+  { city: SF, from: HOME, at: [-1047, 994], size: 20, make: fireStation },
+  { city: SF, from: HOME, at: [-1308, 1011], size: 40, make: playground },
+  { city: SF, from: HOME, at: [-1381, 1000], size: 34, make: library },
+  { city: SF, from: HOME, at: [-1419, 1185], size: 26, make: sanRemo },
+  { city: SF, from: HOME, at: [-1057, 876], size: 6, make: mamas },
   { city: SF, from: HOME, at: [-1025, 685], size: 330, make: shopfronts },
   { city: SF, from: HOME, at: [-872, 680], size: 110, make: grantLights },
   { city: SF, from: HOME, at: [-1115, 800], size: 75, clear: [[-1102.1, 801.4, 3.5], [-1161.1, 803.4, 5], [-1165, 820, 7], [-1157.2, 757.2, 3], [-1151.7, 754.7, 2]], make: washingtonSquare },
