@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from './lamplight.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 
@@ -37,6 +38,7 @@ export interface FacadeUniforms {
 export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
   material.onBeforeCompile = (s) => {
+    lamplit(s);
     Object.assign(s.uniforms, { uNight: u.night, uAwake: u.awake, uTop: u.top, uHorizon: u.horizon, uNoise: { value: billows() }, ...surfaces });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 wall; varying vec4 vWall; varying vec3 vSpot; varying vec3 vOut;')

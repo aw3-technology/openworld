@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lampMap, lamplit, underLamps, useLamps } from './lamplight.ts';
 import { contains, Inside, square, toLocal } from '../geo/geometry.ts';
 import { BARE, COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { Masts } from '../modules/masts.ts';
@@ -105,12 +106,30 @@ function unpack(shape: Shape): THREE.BufferGeometry {
 }
 
 /** Grass, scrub, woodland and bare ground as the four channels of a small picture. */
-function coverPicture({ cells, size }: LandCover): THREE.DataTexture {
+function coverPicture({ cells, size }: LandCover, roads: Features['roads']): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   cells.forEach((v, i) => {
     const channel = v === GRASS || v === MARSH ? 0 : v === SCRUB ? 1 : v === WOOD ? 2 : v === BARE ? 3 : -1;
     if (channel >= 0) data[i * 4 + channel] = 255;
   });
+  // Freeways run through rough grass and scrub, not paving, wherever the map has nothing to say.
+  for (const r of roads) {
+    if (r.kind !== 'major' || !r.oneway || !r.walk || r.walk[0] || r.walk[1]) continue;
+    const reach = (r.width / 2 + 16) / COVER_STEP;
+    for (let i = 1; i < r.points.length; i++) {
+      const [a, b] = [r.points[i - 1], r.points[i]].map((p) => p.map((v) => v / COVER_STEP + (size - 1) / 2));
+      const long = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2;
+      const span = (k: 0 | 1) => [Math.max(0, Math.ceil(Math.min(a[k], b[k]) - reach)), Math.min(size - 1, Math.floor(Math.max(a[k], b[k]) + reach))];
+      const [[x0, x1], [y0, y1]] = [span(0), span(1)];
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const t = long ? Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / long)) : 0;
+        const at = (y * size + x) * 4;
+        if (Math.hypot(a[0] + (b[0] - a[0]) * t - x, a[1] + (b[1] - a[1]) * t - y) > reach || data[at] + data[at + 1] + data[at + 2] + data[at + 3]) continue;
+        data[at] = 160;
+        data[at + 1] = 95;
+      }
+    }
+  }
   const t = new THREE.DataTexture(data, size, size);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
@@ -856,7 +875,8 @@ export class PlaceScene {
 
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uWet: this.wet, uCover: { value: coverPicture(this.cover) }, uSpan: { value: this.cover.size * COVER_STEP }, uDry: { value: dryness(this.place.center[0]) } });
+      lamplit(s);
+      Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uWet: this.wet, uCover: { value: coverPicture(this.cover, this.features.roads) }, uSpan: { value: this.cover.size * COVER_STEP }, uDry: { value: dryness(this.place.center[0]) } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float kind; varying float vKind; varying vec3 vGround; varying vec3 vUp;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind; vGround = position; vUp = normal;');
@@ -956,11 +976,12 @@ export class PlaceScene {
           reflectedLight.indirectSpecular *= mix(1.0, mix(0.2, 1.0, open), uWet);`);
     };
     const meshes = [...roads.ground, ...this.city.ground].map((g) => new THREE.Mesh(unpack(g), material));
-    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    const stone = underLamps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
     // Shores and the walls beside roads are rock and old concrete, so they get a surface to look at up close.
     const worn = (rough: number) => {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
       m.onBeforeCompile = (s) => {
+        lamplit(s);
         Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uRough: { value: rough } });
         s.vertexShader = s.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vRock; varying vec3 vOut;')
@@ -1002,10 +1023,12 @@ export class PlaceScene {
     return mesh;
   }
 
+  private lampMap: THREE.DataTexture | null = null;
   /** Lamps along both kerbs, kept clear of buildings and other streets. */
   private addLamps() {
     const { lamps: spots } = this.city;
     if (!spots.length) return;
+    this.lampMap = lampMap(spots, this.place.radius, this.ground.bind(this));
     const dark = '#2f3a40';
     const shape = merge([
       paint(new THREE.CylinderGeometry(0.06, 0.1, 6.4, 8).translate(0, 3.2, 0), dark),
@@ -1216,9 +1239,9 @@ export class PlaceScene {
     this.dome.drift.value = ((time.getTime() / 1000) * (2 + (weather?.wind ?? 8)) * 0.000004) % 1;
     this.dome.cloudLight.value.copy(mix('#232c40', '#f4f7fa', day).lerp(shade('#eba08c'), low * 0.42 * (1 - cloud * 0.5))).multiplyScalar(1 - cloud * 0.22);
     const grey = mix('#2a3040', '#b9c4ce', day);
-    this.dome.top.value.copy(mix('#0a1330', '#3f86d6', day).lerp(grey, cloud * 0.55));
+    this.dome.top.value.copy(mix('#070c1c', '#3f86d6', day).lerp(grey, cloud * 0.55));
     this.dome.horizon.value.copy(
-      mix('#3d4668', '#cfe4f5', day).lerp(shade('#e3a59a'), low * 0.5 * (1 - cloud * 0.6)).lerp(grey, cloud * 0.4),
+      mix('#414858', '#cfe4f5', day).lerp(shade('#e3a59a'), low * 0.5 * (1 - cloud * 0.6)).lerp(grey, cloud * 0.4),
     );
 
     // After dark the same light stands in for the moon.
@@ -1243,6 +1266,7 @@ export class PlaceScene {
     this.wet.value += (wet - this.wet.value) * 0.02;
     this.awake.value = localHour < 5 ? 0.5 : localHour > 21 ? THREE.MathUtils.lerp(0.95, 0.65, (localHour - 21) / 3) : 0.95;
     this.night.value = 1 - THREE.MathUtils.smoothstep(s.altitude, -4, 6);
+    useLamps(this.lampMap, this.night.value);
 
     const seen = THREE.MathUtils.clamp(weather?.visibility ?? 20_000, 150, 20_000);
     const fog = this.scene.fog as THREE.Fog;

@@ -583,7 +583,7 @@ export function streetFinder(f: Features): (p: Point, slack: number, except?: st
 type OnStreet = ReturnType<typeof streetFinder>;
 
 /** Pavements down both sides of every street, stopping wherever another street or drive crosses. */
-export function pavements(f: Features, onStreet: OnStreet, land: Solids['land']): Kerb[] {
+export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'], ground: Solids['ground'] = () => 0): Kerb[] {
   const out: Kerb[] = [];
   // Tracks run through the open, so nothing is raised over them.
   const rails = streetFinder({ ...f, roads: f.roads.filter((r) => r.kind === 'rail').map((r) => ({ ...r, kind: 'service', width: 2.6 })) });
@@ -617,8 +617,13 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
         const deep = depthOf(r, side as -1 | 1, on, len);
         const back = Math.min(1.6, deep * 0.8);
         let from = -1;
+        // Where the ground falls away or climbs too steeply to stand on, there's only a kerb, and room for a wall.
+        const steep = (k: number) => deep > 1 && Math.abs(ground(...on(((k + 0.5) * len) / steps, kerb + deep)) - ground(...on(((k + 0.5) * len) / steps, kerb))) > deep * 0.42;
+        let narrow = false;
         for (let k = 0; k <= steps; k++) {
           const at = ((k + 0.5) * len) / steps;
+          const was: boolean = narrow;
+          narrow = k < steps && steep(k);
           const middle = cell(on(at, kerb + back));
           const clear = k < steps && !onStreet(on(at, kerb + 0.15), 0.05) && !onStreet(on(at, kerb + back), 0) && dry(on(at, kerb + 1))
             && [0.2, 1.6, 3].every((off) => !rails(on(at, kerb + off), 0)) && (taken.get(middle) ?? id) === id;
@@ -627,11 +632,11 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
             if (!taken.has(spot)) taken.set(spot, id);
           }
           if (clear && from < 0) from = k;
-          if (!clear && from >= 0) {
+          if ((!clear || narrow !== was) && from >= 0) {
             // Overlap the next stretch a little so bends don't gape.
             const [s, e] = [(from * len) / steps - (from ? 0 : 0.25), (k * len) / steps + (k === steps ? 0.25 : 0)];
-            if (e - s > 1.5) out.push({ a: on(s, kerb), b: on(e, kerb), n, width: r.width, deep, ...(r.oneway && { oneway: true }), ...(r.kind === 'major' && r.oneway && r.walk && !r.walk[0] && !r.walk[1] && { fast: true }), ...(r.lanes && { ruled: true }) });
-            from = -1;
+            if (e - s > 1.5) out.push({ a: on(s, kerb), b: on(e, kerb), n, width: r.width, deep: was ? 0.35 : deep, ...(r.oneway && { oneway: true }), ...(r.kind === 'major' && r.oneway && r.walk && !r.walk[0] && !r.walk[1] && { fast: true }), ...(r.lanes && { ruled: true }) });
+            from = clear ? k : -1;
           }
         }
       }
@@ -875,7 +880,7 @@ export function buildKerbs(place: Place, f: Features, terrain: Terrain, props: D
   terrain = graded(terrain, f);
   const solids = new Solids(place, f, terrain);
   const onStreet = streetFinder(f);
-  const { kerbs, corners } = roundCorners(joinKerbs(pavements(f, onStreet, solids.land)), onStreet);
+  const { kerbs, corners } = roundCorners(joinKerbs(pavements(f, onStreet, solids.land, solids.ground.bind(solids))), onStreet);
   const ramps = rampsAt(f.roads, kerbs, corners);
   const red = redKerbs(kerbs, spots(props.hydrant), spots(props.shelter));
   // Paths, stairs and crossings need a way through.
