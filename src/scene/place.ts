@@ -5,7 +5,7 @@ import { Masts } from '../modules/masts.ts';
 import { grading } from '../geo/grade.ts';
 import { slopeAt } from '../geo/terrain.ts';
 import type { Bridge, Building, Details, Features, Place, Point, Shop, StreetTrees, Terrain } from '../geo/types.ts';
-import { farFigure, type Figure, FIGURES, figureGeometry } from '../modules/figures.ts';
+import { FIGURES } from '../modules/figures.ts';
 import { Fogbank } from '../modules/fogbank.ts';
 import { Beyond, type Far } from '../modules/beyond.ts';
 import { cutOut, Horizon, shoreline, sketch } from '../modules/horizon.ts';
@@ -24,9 +24,10 @@ import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
-import { anyCar, CAR_KINDS, PARKED_KINDS, carGeometry, farCar, livery, midCar } from '../modules/cars.ts';
+import { anyCar, CAR_KINDS, livery } from '../modules/cars.ts';
+import { CAR_SHAPES, WALKER_SHAPES } from '../modules/crowd.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
-import { at, WATER_Y, type City, type Shape } from './build.ts';
+import { at, WATER_Y, type City, type Coming, type Kerbs, type Laid, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
@@ -75,27 +76,11 @@ const CAR_RANGE = 700;
 const WALKER_RANGE = 260;
 
 /** How finely to draw what's within `to` metres, and how many of each kind at most. Any more get the next one down. */
-const CAR_DETAIL = [{ shape: carGeometry, to: 16, max: 4 }, { shape: midCar, to: 70, max: 24 }, { shape: farCar, to: CAR_RANGE, max: 120 }];
+const CAR_DETAIL = [{ to: 16, max: 4 }, { to: 70, max: 24 }, { to: CAR_RANGE, max: 120 }].map((d, i) => ({ shape: CAR_SHAPES[i], ...d }));
 const LIVERY = CAR_KINDS.map((k) => { const c = livery(k); return c ? new THREE.Color(c) : null; });
 /** Who's out walking: mostly the first ten, with fewer of those further down the list. */
 const CROWD = FIGURES.flatMap((f, i) => Array<number>(f.with === 'wheelchair' || f.with === 'white cane' || f.with === 'frame' ? 1 : f.child ? 2 : i < 10 ? 5 : 4).fill(i));
-const WALKER_DETAIL = [
-  { shape: (f: Figure) => figureGeometry(f, 0.021), to: 20, max: 12 },
-  { shape: (f: Figure) => figureGeometry(f, 0.05), to: 70, max: 36 },
-  { shape: farFigure, to: WALKER_RANGE, max: 90 },
-];
-
-/** Sculpts the cars and people that every district shares, for doing while the streets are still being laid. */
-export async function rehearse(rest: () => Promise<void>) {
-  for (const { shape } of CAR_DETAIL) for (const kind of new Set([...CAR_KINDS, ...PARKED_KINDS])) {
-    shape(kind);
-    await rest();
-  }
-  for (const { shape } of WALKER_DETAIL) for (const figure of FIGURES) {
-    shape(figure);
-    await rest();
-  }
-}
+const WALKER_DETAIL = [{ to: 20, max: 12 }, { to: 70, max: 36 }, { to: WALKER_RANGE, max: 90 }].map((d, i) => ({ shape: WALKER_SHAPES[i], ...d }));
 
 /** Buildings laid out by hand. Add one here and people can walk into it. */
 const HALLS: HallPlan[] = [FERRY, CLUB];
@@ -142,7 +127,7 @@ export class PlaceScene {
   private far: Far | null;
   private features: Features;
   private solids: Solids;
-  private city: City;
+  private city!: Kerbs;
   private cover: LandCover;
   private terrain: Terrain;
   private buildingMeshes!: THREE.Mesh[];
@@ -207,31 +192,33 @@ export class PlaceScene {
   private ambient: THREE.WebGLRenderTarget | null = null;
 
   /** Builds a place, stopping for breath wherever `rest` says to, so the screen never freezes. */
-  static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far, cover]: [Place, Features, Terrain, City, Details | null, StreetTrees | null, Far | null, LandCover]): Promise<PlaceScene> {
+  static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far, cover]: [Place, Features, Terrain, Coming, Details | null, StreetTrees | null, Far | null, LandCover]): Promise<PlaceScene> {
     const work = grading(terrain, f);
     let step = work.next();
     for (; !step.done; step = work.next()) await rest();
-    const world = new PlaceScene(place, f, step.value, city, far, cover);
-    for (const _ of world.fill(f, city, details, trees, far)) await rest();
+    const world = new PlaceScene(place, f, step.value, far, cover);
+    for (const wait of world.fill(f, city, details, trees, far)) {
+      if (wait) await wait;
+      await rest();
+    }
     return world;
   }
 
-  private constructor(place: Place, f: Features, terrain: Terrain, city: City, far: Far | null, cover: LandCover) {
+  private constructor(place: Place, f: Features, terrain: Terrain, far: Far | null, cover: LandCover) {
     this.cover = cover.clearUnder(f.buildings);
     this.place = place;
     this.far = far;
     this.terrain = terrain;
     this.features = f;
     this.solids = new Solids(place, f, terrain);
-    this.city = city;
   }
 
   /** Everything in the place, a piece at a time. */
-  private *fill(f: Features, city: City, details: Details | null, trees: StreetTrees | null, far: Far | null): Generator<void> {
+  /** Does what it can before the other threads are done, and hands back whichever part it has to wait for. */
+  private *fill(f: Features, coming: Coming, details: Details | null, trees: StreetTrees | null, far: Far | null): Generator<Promise<unknown> | void> {
     const { place } = this;
     let signs: Signs | null = null;
     this.road = roadTop(f);
-    this.indexPavements();
     if (place.id === 'downtown-san-francisco') {
       const { seats, people, blocks } = hillstonePatio;
       const base = this.ground(...ORIGIN) + 0.1;
@@ -243,11 +230,6 @@ export class PlaceScene {
     this.scene.fog = new THREE.Fog('#ffffff', 100, 3000);
     this.addSky();
     this.water = this.waterMaterial();
-    this.addGround();
-    yield;
-    this.buildingMeshes = this.addBuildings();
-    yield;
-    this.addLamps();
     yield;
 
     const [e0, n0] = far ? toLocal(far.map.center, ...place.center) : [0, 0];
@@ -268,9 +250,19 @@ export class PlaceScene {
     yield;
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
     yield;
-    const inRoad = lanesOf(f);
-    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...parkWalks(place).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
+    const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
+    const few = matchMedia('(pointer: coarse)').matches;
+    const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
+    const woods = yield* wild(this.cover, f.roads, f.areas, this.canStand.bind(this));
     yield;
+    // These stand on the bare land, or far away.
+    this.add(new Horizon(place, () => this.dome.horizon.value, !!far), new Masts(place, site));
+    yield;
+    if (far) this.add(new Beyond(place, far, () => this.dome.horizon.value, few));
+    yield;
+
+    yield coming.crowd;
     this.cars = [];
     for (const [detail, { shape, max }] of CAR_DETAIL.entries()) for (const kind of CAR_KINDS) {
       this.cars.push(this.addInstances(shared(`${kind} ${detail}`, () => shape(kind)), max));
@@ -282,11 +274,22 @@ export class PlaceScene {
       this.people.push(this.addInstances(shared(`${FIGURES.indexOf(figure)} on foot ${max}`, () => shape(figure)), max, true));
       yield;
     }
-    this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
-    const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
-    const few = matchMedia('(pointer: coarse)').matches;
-    const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
-    const woods = yield* wild(this.cover, f.roads, f.areas, this.canStand.bind(this));
+
+    // Most landmarks stand on bare land too. The rest are built further down.
+    this.landmarks = new Landmarks();
+    const landmarks = () => this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, () => this.city?.lamps ?? null);
+    yield* landmarks();
+
+    // Everything from here on may stand on a pavement.
+    yield coming.kerbs.then((k) => { this.city = k; });
+    const { city } = this;
+    this.indexPavements();
+    yield;
+    this.addLamps();
+    yield;
+    const inRoad = lanesOf(f);
+    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...parkWalks(place).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    yield;
     const grove = yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads));
     for (const t of grove.trunks) this.posts.add(t);
     for (const { p } of city.lamps) this.posts.add([...p, 0.13]);
@@ -321,13 +324,12 @@ export class PlaceScene {
     }
     this.add(new Shore(place, f, site), new Harbor(place, site, few));
     yield;
-    this.landmarks = new Landmarks();
-    yield* this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, this.city.lamps);
+    yield* landmarks();
     yield;
-    this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far), new Masts(place, site));
+    this.add(this.landmarks);
     yield;
-    if (far) this.add(new Beyond(place, far, () => this.dome.horizon.value, few));
-    yield;
+    yield coming.roads.then((r) => this.addGround(r));
+    yield coming.houses.then((h) => { this.buildingMeshes = this.addBuildings(h); });
     const { instead } = this.landmarks;
     signs?.without(instead);
     this.trim?.strip(new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : []))));
@@ -613,9 +615,9 @@ export class PlaceScene {
     return (this.lawns ??= new Inside(this.features.areas.filter((a) => a.kind === 'green').map((a) => a.ring))).has(east, north);
   }
 
-  private addBuildings(): THREE.Mesh[] {
+  private addBuildings(buildings: City['buildings']): THREE.Mesh[] {
     const material = facadeMaterial({ night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
-    return this.city.buildings.map((b) => {
+    return buildings.map((b) => {
       const mesh = new THREE.Mesh(unpack(b.shape), material);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.owners = b.owners;
@@ -782,7 +784,7 @@ export class PlaceScene {
     old?.dispose();
   }
 
-  private addGround() {
+  private addGround(roads: Laid) {
     const { radius } = this.place;
     // Past the edge isn't built yet. Around the bay the land is a plain sketch and the water carries on.
     const land = shoreline(this.place);
@@ -900,9 +902,9 @@ export class PlaceScene {
         .replace('#include <normal_fragment_maps>', `vec3 lift = normalize(vUp + vec3(bump.x, 0.0, bump.y) * (1.0 - puddle) * 0.9);
           normal = normalize((viewMatrix * vec4(lift, 0.0)).xyz);`);
     };
-    const meshes = this.city.ground.map((g) => new THREE.Mesh(unpack(g), material));
+    const meshes = [...roads.ground, ...this.city.ground].map((g) => new THREE.Mesh(unpack(g), material));
     const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
-    const sides = this.city.edges.map((g) => new THREE.Mesh(unpack(g), stone));
+    const sides = [...roads.edges, ...this.city.edges].map((g) => new THREE.Mesh(unpack(g), stone));
     for (const m of [...sides, water, blank, ...meshes]) m.receiveShadow = true;
     for (const m of [...sides, ...meshes]) still(m);
     this.scene.add(blank, water, ...sides, ...meshes);

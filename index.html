@@ -12,8 +12,8 @@
       (() => {
         const id = /^\/place\/([a-z0-9-]+)\/?$/.exec(location.pathname)?.[1];
         if (!id) return;
-        for (const file of ['features', 'terrain', 'details', 'trees', 'records', 'cover']) {
-          const link = Object.assign(document.createElement('link'), { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: `/world/places/${id}/${file}.json` });
+        for (const file of ['index', ...['features', 'terrain', 'details', 'trees', 'records', 'cover'].map((f) => `places/${id}/${f}`)]) {
+          const link = Object.assign(document.createElement('link'), { rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: `/world/${file}.json` });
           document.head.append(link);
         }
       })();

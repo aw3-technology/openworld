@@ -800,8 +800,7 @@ export function sightsIn(place: Place): ((t: Tools) => Making)[] {
         areas: t.features.areas.filter((x) => near(x.ring[0])).map((x) => ({ ...x, ring: x.ring.map(back) })),
         roads: t.features.roads.filter((r) => r.points.some(near)).map((r) => ({ ...r, points: r.points.map(back) })),
       };
-      const lamps = t.lamps.filter(({ p }) => near(p)).map(({ p, turn }) => ({ p: back(p), turn }));
-      const making = s.make({ ...t, site, features, lamps, put: (g, at, along, up) => {
+      const making = s.make({ stone: t.stone, facade: t.facade, site, features, get lamps() { return t.lamps.filter(({ p }) => near(p)).map(({ p, turn }) => ({ p: back(p), turn })); }, put: (g, at, along, up) => {
         const o = t.put(g, moved(at), along, up);
         // Everything is gathered in one group that's already been moved.
         o.position.x -= de;

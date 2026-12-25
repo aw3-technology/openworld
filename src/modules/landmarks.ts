@@ -429,14 +429,28 @@ const PLACES: Record<string, ((t: Tools) => Making)[]> = {
 };
 
 /** Buildings and monuments made by hand, because the map alone can't describe them. */
+/** Thrown at a landmark that asks about pavements before there are any. */
+const WAIT = Symbol('wait');
+
 export class Landmarks implements Layer {
   object = new THREE.Group();
   private made: Made[] = [];
+  private makes: ((t: Tools) => Making)[] | null = null;
+  /** What became of each, by its place in the list. Nothing, if it stands too far out or couldn't be built. */
+  private done = new Map<number, Made | null>();
+  private material: THREE.Material | null = null;
 
-  /** Builds them, pausing after each. */
-  *build(place: Place, features: Features, site: Site, facade: FacadeUniforms, lamps: Tools['lamps']): Generator<void> {
+  /**
+   * Builds them, pausing after each. `lamps` answers null until the pavements are laid. Until then, any landmark
+   * that asks about either is put aside, and built from the start on the next call.
+   */
+  *build(place: Place, features: Features, ground: Site, facade: FacadeUniforms, lamps: () => Tools['lamps'] | null): Generator<void> {
     const { id, radius } = place;
-    const material = stone(site.night);
+    const wait = () => {
+      if (!lamps()) throw WAIT;
+    };
+    const site: Site = { ...ground, floor: (e, n) => (wait(), ground.floor(e, n)), pavement: (e, n) => (wait(), ground.pavement(e, n)) };
+    const material = (this.material ??= stone(site.night));
     const put: Tools['put'] = (g, [e, n], [x, y], up = 0) => {
       let o: THREE.Object3D;
       if (Array.isArray(g)) {
@@ -450,19 +464,25 @@ export class Landmarks implements Layer {
       o.rotation.y = Math.atan2(y, x);
       return o;
     };
-    for (const make of [...(PLACES[id] ?? []), ...sightsIn(place)]) {
+    const makes = (this.makes ??= [...(PLACES[id] ?? []), ...sightsIn(place)]);
+    for (const [i, make] of makes.entries()) {
+      if (this.done.has(i)) continue;
       try {
-        const making = make({ site, stone: material, facade, features, lamps, put });
+        const making = make({ site, stone: material, facade, features, get lamps() { wait(); return lamps()!; }, put });
         const m = 'next' in making ? yield* making : making;
+        this.done.set(i, null);
         // Some stand just beyond what's been built so far, and wait until the place grows.
         if (Math.hypot(m.object.position.x, m.object.position.z) > radius) continue;
-        this.made.push(m);
+        this.done.set(i, m);
         this.object.add(m.object);
       } catch (e) {
+        if (e === WAIT) continue;
+        this.done.set(i, null);
         console.warn('A landmark couldn’t be built.', e);
       }
       yield;
     }
+    this.made = makes.flatMap((_, i) => this.done.get(i) ?? []);
   }
   /** Buildings on the map that shouldn't be drawn. */
   get instead(): string[] {

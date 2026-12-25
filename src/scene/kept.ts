@@ -1,7 +1,9 @@
 /** Keeps finished districts on your device, so coming back to one doesn't build it again. Everything here may fail quietly. */
 const STORE = 'pieces';
-/** A district is four pieces and around 100 MB, so only the last two stay. */
-const MOST = 8;
+/** A district is four pieces and around 100 MB, so only the last two stay, beside the cars and people they share. */
+const MOST = 9;
+/** Where those are kept. Each release writes over the last one's. */
+export const CROWD = 'crowd';
 
 const asked = <T>(r: IDBRequest<T>) => new Promise<T>((done, fail) => {
   r.onsuccess = () => done(r.result);
@@ -31,7 +33,7 @@ export function keep(db: IDBDatabase, key: string, made: unknown): Promise<void>
     const t = db.transaction(STORE, 'readwrite');
     t.oncomplete = t.onerror = t.onabort = () => done();
     const store = t.objectStore(STORE);
-    store.put({ key, at: Date.now(), made });
+    store.put({ key, at: key === CROWD ? Infinity : Date.now(), made });
     // Oldest first, until few enough are left.
     const count = store.count();
     count.onsuccess = () => {
