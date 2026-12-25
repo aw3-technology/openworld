@@ -917,8 +917,10 @@ async function start() {
 
 start().catch((e) => {
   console.error(e);
+  const able = !!document.createElement('canvas').getContext('webgl2');
+  if (able && (window as { renew?: () => boolean }).renew?.()) return;
   problem(
-    document.createElement('canvas').getContext('webgl2')
+    able
       ? 'The world didn’t load. Check your connection, then reload the page.'
       : 'OpenWorld needs WebGL 2. Turn on hardware acceleration in your browser settings, or try another browser.',
   );

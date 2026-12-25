@@ -8,6 +8,22 @@
     <meta property="og:description" content="The whole Earth, built by everyone. An open-source replica that starts blank and fills in as people build it." />
     <meta property="og:url" content="https://openworld.one" />
     <script>
+      // A new release replaces the files of the one before. If that happens as you arrive, start again with the new ones, but only once.
+      window.renew = () => {
+        try {
+          if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem('renewed')) < 60_000) return false;
+          sessionStorage.setItem('renewed', String(Date.now()));
+        } catch {
+          return false;
+        }
+        setTimeout(() => location.reload(), 800);
+        return true;
+      };
+      addEventListener('error', ({ target }) => {
+        if (target instanceof HTMLScriptElement && target.src.includes('/assets/')) window.renew();
+      }, true);
+    </script>
+    <script>
       // Coming straight to a place, ask for what it's made of before the rest of the page has even arrived.
       (() => {
         const id = /^\/place\/([a-z0-9-]+)\/?$/.exec(location.pathname)?.[1];
