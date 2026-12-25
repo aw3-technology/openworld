@@ -27,6 +27,8 @@ export interface Kerb {
   /** How far the pavement goes back from the kerb. */
   deep?: number;
   oneway?: boolean;
+  /** A road made for speed, with nobody walking beside it. */
+  fast?: boolean;
   /** The map already says where cars may park here. */
   ruled?: boolean;
 }
@@ -97,7 +99,7 @@ export function joinKerbs(kerbs: Kerb[]): Kerb[] {
     const u = unit(sub(k.b, k.a));
     for (const j of starts.get(k.b)) {
       const o = kerbs[j];
-      if (j === i || led.has(j) || o.width !== k.width || o.deep !== k.deep || o.oneway !== k.oneway || o.ruled !== k.ruled || dot(o.n, k.n) < 0.996) continue;
+      if (j === i || led.has(j) || o.width !== k.width || o.deep !== k.deep || o.oneway !== k.oneway || o.ruled !== k.ruled || o.fast !== k.fast || dot(o.n, k.n) < 0.996) continue;
       const d = sub(o.a, k.b);
       if (Math.abs(dot(d, k.n)) > 0.2 || Math.abs(dot(d, u)) > 0.8 || dot(sub(o.b, o.a), u) < 0) continue;
       next.set(i, j);

@@ -302,6 +302,12 @@ export class PlaceScene {
     const grove = yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads));
     for (const t of grove.trunks) this.posts.add(t);
     for (const { p } of city.lamps) this.posts.add([...p, 0.13]);
+    // Walls and barriers, as a row of posts too close to slip between.
+    for (let i = 0; i < city.barriers.length; i += 4) {
+      const [ax, ay, bx, by] = city.barriers.subarray(i, i + 4);
+      const count = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.55));
+      for (let k = 0; k <= count; k++) this.posts.add([ax + ((bx - ax) * k) / count, ay + ((by - ay) * k) / count, 0.24]);
+    }
     this.add(grove);
     yield;
     this.add(new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare')));
@@ -512,11 +518,15 @@ export class PlaceScene {
     this.beam.target.position.set(nose + 24, -1.1, 0).applyMatrix4(from.matrixWorld);
     this.beam.target.updateMatrixWorld();
   }
-  /** How deep an outline is into a tree, a lamp post or moving traffic. Below nought it's clear of them. */
+  /** How deep an outline is into a tree, a lamp post, a wall or moving traffic. Below nought it's clear of them. */
   touching(o: Outline, up: number): number {
-    let most = Math.abs(up - this.ground(o.east, o.north)) < 4 ? this.posts.depth(o) : -Infinity;
+    return Math.max(...this.touches(o, up));
+  }
+  /** The same for things that stay put and for traffic, apart: a nudge from a car is no way through a wall. */
+  touches(o: Outline, up: number): [fixed: number, moving: number] {
+    let most = -Infinity;
     for (const m of this.moving) if (Math.abs(m.up - up) < 2) most = Math.max(most, depth(o, m.round));
-    return most;
+    return [Math.abs(up - this.ground(o.east, o.north)) < 4 ? this.posts.depth(o) : -Infinity, most];
   }
   /** Whether there's room here, counting parked cars. */
   clear(east: number, north: number): boolean {
@@ -854,6 +864,10 @@ export class PlaceScene {
             vec2 off = vec2(fine + coarse, texture2D(uNoise, at / 9.1 + 0.37).r - 0.5 + coarse) * 11.0;
             grows = texture2D(uCover, vec2(at.x + off.x, -at.y + off.y) / uSpan + 0.5);
             wildness = min(1.0, dot(grows, vec4(1.0)));
+            // Nobody paves a hillside, whatever the map says.
+            float bankside = earth ? smoothstep(0.955, 0.9, vUp.y + fine * 0.05) : 0.0;
+            grows = mix(vec4(0.55, 0.35, 0.0, 0.1), grows, smoothstep(0.0, 0.35, wildness));
+            wildness = max(wildness, bankside);
             if (earth) wildness = smoothstep(0.32, 0.6, wildness + fine * 0.25);
           }
           bool land = earth && wildness < 0.5; bool wild = (earth || (vKind > 2.5 && vKind < 3.5)) && !land;
@@ -887,7 +901,14 @@ export class PlaceScene {
             diffuseColor.rgb = vKind < 3.5 ? mix(lawn, natural, clamp(grows.g + grows.b * 0.85 + grows.a, 0.0, 1.0)) : natural;
             // Too steep for soil.
             float cliff = smoothstep(0.86, 0.7, vUp.y + fine * 0.12);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.155, 0.11) * (1.0 + coarse * 0.9 + 0.35 * sin(vGround.y * 1.7 + coarse * 9.0)) * matColour(5.0, vec2(at.x + at.y, vGround.y) / 5.0), cliff);
+            // Rock in tilted beds, broken by cracks, with scrub holding on where it can.
+            vec2 face = vec2((at.x + at.y) * 0.7, vGround.y + (at.x - at.y) * 0.22);
+            float beds = texture2D(uNoise, face * vec2(0.021, 0.16)).r - 0.5;
+            float chips = texture2D(uNoise, face * vec2(0.13, 0.21) + 0.3).r;
+            vec3 rock = mix(vec3(0.17, 0.135, 0.105), vec3(0.3, 0.255, 0.2), clamp(0.45 + beds * 1.8 + wide, 0.0, 1.0)) * (0.8 + (chips - 0.5) * 1.1) * matColour(5.0, face / 5.0);
+            rock *= 1.0 - 0.45 * smoothstep(0.05, 0.0, abs(chips - 0.47));
+            rock = mix(rock, bush, smoothstep(0.08, 0.3, coarse + fine * 0.7) * 0.75 * smoothstep(0.45, 0.75, vUp.y));
+            diffuseColor.rgb = mix(diffuseColor.rgb, rock, cliff);
           } else if (vKind > 3.5 && vKind < 4.5) {
             // Kerbstones, a little lighter, with a joint every couple of metres.
             diffuseColor.rgb *= matColour(5.0, at / 1.7) * (1.0 + coarse * 0.3);
@@ -925,7 +946,34 @@ export class PlaceScene {
     };
     const meshes = [...roads.ground, ...this.city.ground].map((g) => new THREE.Mesh(unpack(g), material));
     const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
-    const sides = [...roads.edges, ...this.city.edges].map((g) => new THREE.Mesh(unpack(g), stone));
+    // Shores and the walls beside roads are rock and old concrete, so they get a surface to look at up close.
+    const worn = (rough: number) => {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+      m.onBeforeCompile = (s) => {
+        Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uRough: { value: rough } });
+        s.vertexShader = s.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vRock; varying vec3 vOut;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = position; vOut = normal;');
+        s.fragmentShader = s.fragmentShader
+          .replace('#include <common>', `#include <common>\nvarying vec3 vRock, vOut; uniform sampler2D uNoise; uniform float uRough;\n${SURFACE_GLSL}
+            float creases(vec2 p) { float a = texture2D(uNoise, p / 7.0).r, b = texture2D(uNoise, p / 2.3 + 0.4).r; return a * 0.6 + b * 0.4; }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            vec3 w = pow(abs(normalize(vOut)), vec3(4.0)); w /= w.x + w.y + w.z;
+            vec3 r = vRock; r.y = r.y * 1.8 + r.x * 0.25;
+            vec3 scan = matColour(5.0, r.zy / 4.0) * w.x + matColour(5.0, r.xz / 4.0) * w.y + matColour(5.0, r.xy / 4.0) * w.z;
+            float crease = creases(r.zy) * w.x + creases(r.xz) * w.y + creases(r.xy) * w.z;
+            float split = smoothstep(0.035, 0.0, abs(crease - 0.5));
+            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.0), scan, 0.85) * (1.02 + (crease - 0.5) * 1.8) * (1.0 - split * 0.4), uRough);`)
+          .replace('#include <normal_fragment_maps>', `vec3 dx = dFdx(vViewPosition), dy = dFdy(vViewPosition);
+            float hx = dFdx(crease), hy = dFdy(crease);
+            vec3 c1 = cross(dy, normal), c2 = cross(normal, dx); float area = dot(dx, c1);
+            float seen = 1.0 - smoothstep(0.1, 0.6, max(length(dx), length(dy)));
+            normal = normalize(abs(area) * normal - sign(area) * (hx * c1 + hy * c2) * 1.6 * uRough * seen);`);
+      };
+      return m;
+    };
+    const [shore, walls] = [worn(1), worn(0.22)];
+    const sides = [...roads.edges.map((g) => new THREE.Mesh(unpack(g), shore)), ...this.city.edges.map((g, i) => new THREE.Mesh(unpack(g), i ? walls : stone))];
     for (const m of [...sides, water, blank, ...meshes]) m.receiveShadow = true;
     for (const m of [...sides, ...meshes]) still(m);
     this.scene.add(blank, water, ...sides, ...meshes);

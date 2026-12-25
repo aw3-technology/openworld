@@ -3,6 +3,8 @@
  * takes a few seconds and the page has to stay smooth meanwhile.
  */
 import * as THREE from 'three';
+import { beachesNear, coast } from './coast.ts';
+import { roadside } from './roadside.ts';
 import { contains, signedArea, square } from '../geo/geometry.ts';
 import { graded } from '../geo/grade.ts';
 import { groundAt, splitOnTerrain } from '../geo/terrain.ts';
@@ -30,6 +32,8 @@ export interface City {
   corners: Float32Array;
   /** Where kerbs drop at crossings: the spot, then the way up. Four numbers each. */
   ramps: Float32Array;
+  /** Walls and barriers beside the road, each a line from a to b. Four numbers each. */
+  barriers: Float32Array;
   /** The kerbs with room to park beside them, in the same form. */
   parking: Float32Array;
 }
@@ -443,25 +447,6 @@ class Drape {
   }
 }
 
-/** The cut side of the land, from below the water up to wherever the ground is. */
-function edge(ring: Ring, solids: Solids): THREE.BufferGeometry {
-  const pos: number[] = [];
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length];
-    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
-    const on = (k: number): Point => [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
-    for (let k = 0; k < steps; k++) {
-      const [p, q] = [on(k), on(k + 1)];
-      const [hp, hq] = [solids.ground(...p), solids.ground(...q)];
-      const low = WATER_Y - 0.5;
-      pos.push(p[0], low, -p[1], q[0], low, -q[1], q[0], hq, -q[1], p[0], low, -p[1], q[0], hq, -q[1], p[0], hp, -p[1]);
-    }
-  });
-  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return paint(g, '#a19c92');
-}
-
 /** The bays that push out over San Francisco's pavements, on walls with open air in front. */
 function bayWindows(solids: Solids, b: Building, bottom: number, eaves: number, seed: number, era: number): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
@@ -611,6 +596,8 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
   const depthOf = (r: Features['roads'][number], side: -1 | 1, on: (along: number, off: number) => Point, len: number): number => {
     const wide = r.walk?.[side < 0 ? 0 : 1] ?? PAVEMENT_WIDTH;
     if (wide) return wide;
+    // Freeways have a barrier there instead.
+    if (r.kind === 'major' && r.oneway && r.walk) return 0.35;
     for (let off = 0.6; off < 9; off += 0.6) if (onStreet(on(len / 2, r.width / 2 + off), 0)) return Math.max(0.35, Math.round(off * 5) / 10);
     return 0.35;
   };
@@ -643,7 +630,7 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
           if (!clear && from >= 0) {
             // Overlap the next stretch a little so bends don't gape.
             const [s, e] = [(from * len) / steps - (from ? 0 : 0.25), (k * len) / steps + (k === steps ? 0.25 : 0)];
-            if (e - s > 1.5) out.push({ a: on(s, kerb), b: on(e, kerb), n, width: r.width, deep, ...(r.oneway && { oneway: true }), ...(r.lanes && { ruled: true }) });
+            if (e - s > 1.5) out.push({ a: on(s, kerb), b: on(e, kerb), n, width: r.width, deep, ...(r.oneway && { oneway: true }), ...(r.kind === 'major' && r.oneway && r.walk && !r.walk[0] && !r.walk[1] && { fast: true }), ...(r.lanes && { ruled: true }) });
             from = -1;
           }
         }
@@ -832,13 +819,15 @@ function covers(f: Features, onStreet: OnStreet): THREE.BufferGeometry | null {
   return sheet.shape();
 }
 
-function ground(f: Features, terrain: Terrain, solids: Solids, onStreet: OnStreet, controls: Point[]): Laid {
+function ground(place: Place, f: Features, terrain: Terrain, solids: Solids, onStreet: OnStreet, controls: Point[]): Laid {
   const drape = new Drape(terrain);
   const add = drape.add.bind(drape);
   const edges: THREE.BufferGeometry[] = [];
+  const beaches = place.city ? beachesNear(place) : [];
+  const streets = streetFinder({ ...f, roads: f.roads.filter((r) => r.kind === 'major' || r.kind === 'street').map((r) => ({ ...r, width: r.width + 6 })) });
   for (const ring of f.land) {
     add(flat([ring], 0), '#96918a', LAND);
-    edges.push(edge(ring, solids));
+    edges.push(...coast(ring, solids, streets, beaches));
   }
   const area = { plaza: ['#aba497', 0.05, PAVING], green: ['#5d7440', 0.07, GRASS], water: ['#4a86bb', 0.09, PLAIN] } as const;
   for (const a of f.areas) add(flat([a.ring], area[a.kind][1]), area[a.kind][0], area[a.kind][2]);
@@ -879,7 +868,7 @@ const spots = (list: [number, number, number][] = []) => list.map(([e, n]): Poin
 /** The land itself, with its roads and markings. */
 export function buildRoads(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Laid {
   const land = graded(terrain, f);
-  return ground(f, land, new Solids(place, f, land), streetFinder(f), [...spots(props.signal), ...spots(props.stop)]);
+  return ground(place, f, land, new Solids(place, f, land), streetFinder(f), [...spots(props.signal), ...spots(props.stop)]);
 }
 /** Pavements, and all that follows from where they are. */
 export function buildKerbs(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Omit<City, 'buildings'> {
@@ -889,11 +878,15 @@ export function buildKerbs(place: Place, f: Features, terrain: Terrain, props: D
   const { kerbs, corners } = roundCorners(joinKerbs(pavements(f, onStreet, solids.land)), onStreet);
   const ramps = rampsAt(f.roads, kerbs, corners);
   const red = redKerbs(kerbs, spots(props.hydrant), spots(props.shelter));
+  // Paths, stairs and crossings need a way through.
+  const afoot = streetFinder({ ...f, roads: f.roads.filter((r) => r.kind === 'path' || r.kind === 'crossing').map((r) => ({ ...r, kind: 'service' })) });
+  const sides = roadside(kerbs, solids, onStreet, afoot);
   const drape = new Drape(terrain);
   const edges = lay({ kerbs, corners, ramps, red }, solids, drape.add.bind(drape));
   return {
     ground: drape.shapes(),
-    edges: [compact(pack(edges))],
+    edges: [compact(pack(edges)), ...(sides.shapes.length ? [compact(pack(merge(sides.shapes)))] : [])],
+    barriers: Float32Array.from(sides.lines.flat()),
     lamps: lampSpots(f, solids, onStreet),
     parking: Float32Array.from([...f.roads.flatMap(bays), ...kerbs.flatMap(({ a, b, n, width, oneway, ruled }) => {
       if (ruled || width < 6.5) return [];

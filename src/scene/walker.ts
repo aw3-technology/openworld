@@ -524,9 +524,9 @@ export class Walker {
     const ends = this.skating ? [0, long * (step < 0 ? -1 : 1)] : [-long, 0, long];
     const ledge = (a: number, x: number, y: number) => ends.some((f) => (this.skating ? [0] : [-wide, wide]).some((r) => this.ledge(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r)));
     // Trees, lamp posts and traffic. If one's already touching you, you can still move away.
-    const touch = (east: number, north: number, a: number) => this.world.touching({ east, north, facing: a, long, wide }, this.floor);
-    let touched = this.trip ? Infinity : Math.max(0, touch(this.east, this.north, this.facing));
-    const clear = (a: number, x = e, y = n) => (touched === Infinity || touch(x, y, a) <= touched) &&
+    const touch = (east: number, north: number, a: number) => this.world.touches({ east, north, facing: a, long, wide }, this.floor);
+    let touched = touch(this.east, this.north, this.facing);
+    const clear = (a: number, x = e, y = n) => (this.trip || touch(x, y, a).every((deep, i) => deep <= Math.max(0, touched[i]))) &&
       (!ledge(a, x, y) || ledge(this.facing, this.east, this.north)) &&
       [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].every(([f, r]) => this.room(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r));
     // Flat out, a frame covers metres, so it's taken a bit at a time. Nothing slips through a wall.
@@ -549,7 +549,7 @@ export class Walker {
         break;
       }
       if (this.stood > -Infinity) this.stood = this.world.under(this.east, this.north, this.stood);
-      if (touched && touched !== Infinity) touched = Math.max(0, touch(this.east, this.north, this.facing));
+      if (Math.max(...touched) > 0) touched = touch(this.east, this.north, this.facing);
     }
     if (Math.hypot(e, n) > this.world.place.radius - 4) this.onEdge();
     this.follow(dt);
@@ -697,9 +697,9 @@ export class Walker {
   private free(e: number, n: number, up: number): boolean {
     if (this.inside) return this.inside.canGo([this.east, this.north], [e, n]);
     if (this.travel === 'walk') {
-      const touch = (east: number, north: number) => this.world.touching({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor);
-      const deep = touch(e, n);
-      if (deep > 0 && deep > touch(this.east, this.north)) return false;
+      const touch = (east: number, north: number) => this.world.touches({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor);
+      const now = touch(this.east, this.north);
+      if (touch(e, n).some((deep, i) => deep > 0 && deep > now[i])) return false;
     }
     if (this.travel !== 'fly') return this.room(e, n) && (!this.ledge(e, n) || this.ledge(this.east, this.north));
     return Math.hypot(e, n) < this.world.place.radius - 1 && !this.world.solidAt(e, n, this.floor + up + 0.3) && !this.world.solidAt(e, n, this.floor + up + 1.6);
