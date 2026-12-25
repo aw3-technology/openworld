@@ -195,7 +195,7 @@ export class Folk implements Layer {
     };
     setTimeout(next, 1500);
   }
-  private material = moverMaterial({ value: 0 });
+  private material = moverMaterial({ value: 0 }, undefined, undefined, undefined, undefined, 1, true);
   private stalls: Scatter[] = [];
   private asked = -Infinity;
   private day = '';

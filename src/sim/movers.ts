@@ -84,6 +84,31 @@ export function walkLanes(roads: Road[]): Lane[] {
   });
 }
 
+/**
+ * Paths as people really walk them. Where a mapped path strays into the road it runs beside, it's moved over the kerb.
+ * `astray` says whether a spot is in the road; `kerb` finds the nearest spot on the pavement going the same way.
+ */
+export function keepOff(roads: Road[], astray: (e: number, n: number) => boolean, kerb: (e: number, n: number, angle: number) => Point | null): Road[] {
+  return roads.map((r) => {
+    let moved = false;
+    const points: Point[] = [];
+    for (let i = 0; i < r.points.length; i++) {
+      const [a, b] = [r.points[i], r.points[i + 1] ?? r.points[i]];
+      const [c, d] = r.points[i + 1] ? [a, b] : [r.points[Math.max(0, i - 1)], a];
+      const angle = Math.atan2(d[1] - c[1], d[0] - c[0]);
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
+      for (let k = 0; k < steps; k++) {
+        const p: Point = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
+        const to = astray(...p) ? kerb(...p, angle) : null;
+        if (to) moved = true;
+        if (to || k === 0) points.push(to ?? p);
+        else if (moved) points.push(p);
+      }
+    }
+    return moved ? { ...r, points } : r;
+  });
+}
+
 /** How busy a street is, 0 to 1, by local hour. */
 export function bustle(hour: number): number {
   const peak = (at: number, spread: number) => Math.exp(-(((hour - at) / spread) ** 2));

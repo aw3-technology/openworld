@@ -29,7 +29,7 @@ import { Slopes } from './kerb.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
-import { discard, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
+import { clock, discard, gaitShadow, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
 import { Folk } from '../modules/folk.ts';
 import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
@@ -40,9 +40,10 @@ import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
+import { lanesOf } from '../modules/fronts.ts';
 import { Meadow, Trees, wild } from '../modules/flora.ts';
 import { cross, crossings, drive, flows, inLanes } from '../sim/flow.ts';
-import { bustle, hash, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
+import { bustle, hash, keepOff, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
 import { aroundPole, direction, litPart, moonAt, siderealTime, type Vec } from '../sim/heavens.ts';
 import { phases, SEA_GLSL, seaFor, swell } from '../sim/sea.ts';
 import { sunFrom } from '../sim/sun.ts';
@@ -72,10 +73,12 @@ const WALKER_RANGE = 260;
 /** How finely to draw what's within `to` metres, and how many of each kind at most. Any more get the next one down. */
 const CAR_DETAIL = [{ shape: carGeometry, to: 16, max: 4 }, { shape: midCar, to: 70, max: 24 }, { shape: farCar, to: CAR_RANGE, max: 120 }];
 const LIVERY = CAR_KINDS.map((k) => { const c = livery(k); return c ? new THREE.Color(c) : null; });
+/** Who's out walking: mostly the first ten, with fewer of those further down the list. */
+const CROWD = FIGURES.flatMap((f, i) => Array<number>(f.with === 'wheelchair' || f.with === 'white cane' || f.with === 'frame' ? 1 : f.child ? 2 : i < 10 ? 5 : 4).fill(i));
 const WALKER_DETAIL = [
-  { shape: (f: Figure) => figureGeometry(f, 0.021), to: 20, max: 24 },
-  { shape: (f: Figure) => figureGeometry(f, 0.05), to: 70, max: 60 },
-  { shape: farFigure, to: WALKER_RANGE, max: 150 },
+  { shape: (f: Figure) => figureGeometry(f, 0.021), to: 20, max: 12 },
+  { shape: (f: Figure) => figureGeometry(f, 0.05), to: 70, max: 36 },
+  { shape: farFigure, to: WALKER_RANGE, max: 90 },
 ];
 
 /** Sculpts the cars and people that every district shares, for doing while the streets are still being laid. */
@@ -254,7 +257,8 @@ export class PlaceScene {
     yield;
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
     yield;
-    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    const inRoad = lanesOf(f);
+    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     yield;
     this.cars = [];
     for (const [detail, { shape, max }] of CAR_DETAIL.entries()) for (const kind of CAR_KINDS) {
@@ -264,7 +268,7 @@ export class PlaceScene {
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [];
     for (const { shape, max } of WALKER_DETAIL) for (const figure of FIGURES) {
-      this.people.push(this.addInstances(shared(`${FIGURES.indexOf(figure)} on foot ${max}`, () => shape(figure)), max));
+      this.people.push(this.addInstances(shared(`${FIGURES.indexOf(figure)} on foot ${max}`, () => shape(figure)), max, true));
       yield;
     }
     this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
@@ -373,6 +377,23 @@ export class PlaceScene {
         return along >= 0 && along <= (bx - ax) ** 2 + (by - ay) ** 2;
       }) ?? false
     ) || this.rounded(east, north);
+  }
+  /** The middle of the nearest pavement that runs the same way, if there's one within a few metres. */
+  private kerbside(east: number, north: number, angle: number): [number, number] | null {
+    const q = this.city.pavements;
+    let best: [number, number] | null = null;
+    let least = 5;
+    for (const de of [-6, 0, 6]) for (const dn of [-6, 0, 6]) for (const i of this.pavements.get(square((east + de) / 12, (north + dn) / 12)) ?? []) {
+      const [ax, ay, bx, by, nx, ny, deep] = [q[i], q[i + 1], q[i + 2], q[i + 3], q[i + 4], q[i + 5], q[i + 6]];
+      const long = Math.hypot(bx - ax, by - ay) || 1;
+      if (deep < 1 || Math.abs(((bx - ax) * Math.cos(angle) + (by - ay) * Math.sin(angle)) / long) < 0.85) continue;
+      const along = Math.max(0, Math.min(1, ((east - ax) * (bx - ax) + (north - ay) * (by - ay)) / (long * long)));
+      const into = Math.min(deep * 0.5, 1.5);
+      const at: [number, number] = [ax + (bx - ax) * along + nx * into, ay + (by - ay) * along + ny * into];
+      const far = Math.hypot(at[0] - east, at[1] - north);
+      if (far < least) [least, best] = [far, at];
+    }
+    return best;
   }
   /** Whether a spot is on the pavement inside a rounded corner. */
   private rounded(east: number, north: number): boolean {
@@ -850,11 +871,12 @@ export class PlaceScene {
     if (!land) this.scene.add(bank);
   }
 
-  private addInstances(shape: THREE.BufferGeometry, max: number) {
+  private addInstances(shape: THREE.BufferGeometry, max: number, people = false) {
     shape.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4));
     shape.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
-    const mesh = new THREE.InstancedMesh(shape, moverMaterial(this.night), max);
+    const mesh = new THREE.InstancedMesh(shape, moverMaterial(this.night, undefined, undefined, undefined, undefined, 1, people), max);
     mesh.castShadow = true;
+    if (people) mesh.customDepthMaterial = gaitShadow();
     mesh.frustumCulled = false;
     this.scene.add(still(mesh));
     return mesh;
@@ -1017,6 +1039,7 @@ export class PlaceScene {
   /** Moves the world to a moment in time, under the given weather. */
   update(time: Date, localHour: number, weather: Weather | null, focus: THREE.Vector3) {
     const now = this.shine(time, localHour, weather, focus);
+    clock.value = now.seconds % 86400;
     for (const l of this.layers) l.update?.(now);
     const busy = bustle(localHour);
     this.move(this.cars, this.carLanes, CARS, CAR_RANGE, focus, now.seconds, busy, 0.22);
@@ -1126,7 +1149,7 @@ export class PlaceScene {
         // Out of sight, with room for a shadow to reach back into view.
         this.around.center.set(p.east, up, -p.north);
         if (away > 40 && !this.view.intersectsSphere(this.around)) return;
-        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : Math.floor(hash(l.seed * 1.9 + i * 7) * kinds);
+        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : CROWD[Math.floor(hash(l.seed * 1.9 + i * 7) * CROWD.length)];
         let level = detail.findIndex((d) => away <= d.to);
         while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
         const which = level * kinds + kind;
@@ -1137,12 +1160,16 @@ export class PlaceScene {
         const rise = !driving || p.up !== undefined ? 0 : (this.ground(p.east + de, p.north + dn) - this.ground(p.east - de, p.north - dn)) / 2;
         this.pose.position.set(p.east, p.up !== undefined || driving ? up + y : this.floor(p.east, p.north), -p.north);
         this.pose.rotation.set(0, p.angle, driving ? Math.atan(rise) : 0, 'YXZ');
-        this.pose.scale.setScalar(Math.max(0.001, p.scale) * (driving ? 1 : 0.92 + hash(l.seed + i * 3) * 0.16));
+        const build = driving ? 1 : (0.94 + hash(l.seed + i * 3) * 0.12) * (FIGURES[kind].size ?? 1);
+        // Up on the toes for a climb, and back on the heels coming down.
+        if (!driving && away < 40) this.pose.rotation.z = -Math.max(-0.07, Math.min(0.11, (this.ground(p.east + de, p.north + dn) - this.ground(p.east - de, p.north - dn)) * 0.22));
+        this.pose.scale.setScalar(Math.max(0.001, p.scale) * build);
         this.pose.updateMatrix();
         const c = (driving && LIVERY[kind]) || colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
         const { coat, stride } = pools[which].geometry.attributes;
         coat.setXYZW(n, c.r, c.g, c.b, hash(l.seed * 5.3 + i));
-        stride.setX(n, p.along);
+        // Shorter legs take more steps, so feet stay where they land.
+        stride.setX(n, driving ? p.along : p.along / build);
         pools[which].setMatrixAt(n, this.pose.matrix);
         counts[which]++;
       });

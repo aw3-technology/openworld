@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EYE } from '../modules/joints.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function paint(g: THREE.BufferGeometry, color: string, shade = 1): THREE.BufferGeometry {
@@ -230,16 +231,75 @@ const ROOM = `
     return col;
   }`;
 
+/** Seconds, for anything that moves by itself in the shader. */
+export const clock = { value: 0 };
+/** How legs, arms and bodies move with each metre walked, and how eyes blink. Needs `part`, `stride`, `sit` and `who`. */
+const GAIT = `
+        float beat = sin(stride * 4.2);
+        float swing = beat * 0.42 * part.y;
+        // Sitting down: thighs forward, and hands out to the bars.
+        if (sit > 0.0) swing = abs(part.y) > 0.9 ? sit * 1.12 + swing * 0.55 : part.y == 0.0 ? 0.0 : sit * 0.72;
+        #ifdef PEOPLE
+        // Some swing their arms more than others.
+        else if (part.z > 1.3 && part.z < 1.5) swing *= 0.65 + 0.6 * fract(coat.w * 5.1);
+        #endif
+        if (abs(part.y) > 0.9 && transformed.y < 0.5) {
+          // The knee folds as the leg comes forward.
+          float bend = 0.95 * max(0.0, cos(stride * 4.2) * part.y) * step(0.001, stride);
+          bend = max(bend, sit * 1.35 - swing * 0.25);
+          float low = 0.5 - transformed.y; float fore = transformed.x;
+          transformed.x = fore * cos(bend) - low * sin(bend);
+          transformed.y = 0.5 - low * cos(bend) - fore * sin(bend);
+        }
+        #ifdef PEOPLE
+        // Lids: down for a moment, then up.
+        if ((part.z > 1.65 && part.z < 1.75) || (part.z > 2.75 && part.z < 2.85)) {
+          float shut = -0.92 * step(fract(uClock * (0.19 + 0.08 * coat.w) + coat.w * 17.3), 0.028);
+          vec2 eye = vec2(${EYE.x}, part.z > 2.0 ? ${(EYE.y - 0.38).toFixed(4)} : ${EYE.y});
+          transformed.xy = eye + mat2(cos(shut), sin(shut), -sin(shut), cos(shut)) * (transformed.xy - eye);
+        }
+        if (part.z > 3.5 && part.w < 1.5) {
+          vec2 hub = vec2(-0.02, 0.302); float roll = -stride / 0.3;
+          transformed.xy = hub + mat2(cos(roll), sin(roll), -sin(roll), cos(roll)) * (transformed.xy - hub);
+        } else
+        #endif
+        if (part.y != 0.0) { float drop = transformed.y - part.z; transformed.x -= sin(swing) * drop; transformed.y = part.z + cos(swing) * drop; }
+        #ifdef PEOPLE
+        if (part.z > 0.85 && part.z < 2.5 && sit == 0.0) {
+          // Bodies sink as the legs part, lean over the foot that's down, and shoulders turn against the hips.
+          transformed.y -= 0.045 * beat * beat;
+          transformed.z += 0.016 * cos(stride * 4.2) * smoothstep(0.1, 0.9, transformed.y);
+          if (part.z > 1.3 && part.z < 2.5 && !(part.z > 1.55 && part.z < 1.75)) {
+            float twist = beat * 0.09 * smoothstep(0.95, 1.4, position.y);
+            transformed.x -= transformed.z * twist;
+          }
+        }
+        #endif`;
+
+/** Shadows that walk along with the people who cast them. */
+export function gaitShadow(): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.defines = { PEOPLE: '' };
+  m.customProgramCacheKey = () => 'gait-shadow';
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uClock = clock;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 part; attribute vec4 coat; attribute float stride; const float sit = 0.0; uniform float uClock;').replace('#include <begin_vertex>', `#include <begin_vertex>${GAIT}`);
+  };
+  return m;
+}
+
 /** One material for everything that moves: coats, walking limbs and lights. */
-export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }, cloth = { value: 0.5 }, aboard = 1): THREE.MeshStandardMaterial {
+export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }, cloth = { value: 0.5 }, aboard = 1, people = !!sit): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 1.2 });
   // Shells are open underneath, so both faces have to cast the shadow.
   m.shadowSide = THREE.DoubleSide;
   const solo = coat !== undefined;
-  m.customProgramCacheKey = () => `mover-${solo}`;
+  if (people) m.defines = { ...m.defines, PEOPLE: '' };
+  m.customProgramCacheKey = () => `mover-${solo}-${people}`;
   m.onBeforeCompile = (s) => {
     s.uniforms.uNight = night;
     s.uniforms.uAboard = { value: aboard };
+    s.uniforms.uClock = clock;
     if (solo) {
       if (typeof coat === 'string') {
         const c = new THREE.Color(coat);
@@ -251,13 +311,14 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
     }
     const kind = solo ? 'uniform' : 'attribute';
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec4 part; attribute vec3 glow; ${kind} vec4 coat; ${kind} float stride; ${solo ? 'uniform' : 'const'} float sit${solo ? '; uniform float cloth' : ' = 0.0'}; varying vec3 vGlow; varying float vShine; varying vec3 vSpot; varying vec3 vRay; varying vec4 vRoom; varying vec2 vWho;`)
+      .replace('#include <common>', `#include <common>\nattribute vec4 part; attribute vec3 glow; uniform float uClock; ${kind} vec4 coat; ${kind} float stride; ${solo ? 'uniform' : 'const'} float sit${solo ? '; uniform float cloth' : ' = 0.0'}; varying vec3 vGlow; varying float vShine; varying vec3 vSpot; varying vec3 vRay; varying vec4 vRoom; varying vec2 vWho;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         if (part.x > 2.5) {
           // Trousers: denim, charcoal, khaki or navy.
           float which = ${solo ? 'cloth' : 'fract(coat.w * 7.3)'};
           vColor.rgb = which < 0.35 ? vec3(0.050, 0.085, 0.155) : which < 0.6 ? vec3(0.030, 0.032, 0.036) : which < 0.8 ? vec3(0.245, 0.190, 0.125) : vec3(0.020, 0.027, 0.055);
-        } else if (part.x > 1.5) vColor.rgb = mix(vec3(0.115, 0.055, 0.033), vec3(0.640, 0.395, 0.285), coat.w);
+          vColor.rgb *= color.rgb;
+        } else if (part.x > 1.5) vColor.rgb = color.rgb * mix(vec3(0.115, 0.055, 0.033), vec3(0.640, 0.395, 0.285), coat.w);
         else vColor.rgb *= mix(vec3(1.0), coat.rgb, part.x);
         vGlow = glow; vShine = part.w; vSpot = position; vRay = vec3(0.0); vRoom = vec4(0.0); vWho = vec2(coat.w, 0.0);
         if (part.w > 1.5) {
@@ -272,20 +333,31 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        float beat = sin(stride * 4.2);
-        float swing = beat * 0.42 * part.y;
-        // Sitting down: thighs forward, and hands out to the bars.
-        if (sit > 0.0) swing = abs(part.y) > 0.9 ? sit * 1.12 + swing * 0.55 : part.y == 0.0 ? 0.0 : sit * 0.72;
-        if (abs(part.y) > 0.9 && transformed.y < 0.5) {
-          // The knee folds as the leg comes forward.
-          float bend = 0.95 * max(0.0, cos(stride * 4.2) * part.y) * step(0.001, stride);
-          bend = max(bend, sit * 1.35 - swing * 0.25);
-          float low = 0.5 - transformed.y; float fore = transformed.x;
-          transformed.x = fore * cos(bend) - low * sin(bend);
-          transformed.y = 0.5 - low * cos(bend) - fore * sin(bend);
+        ${GAIT}
+        if (part.w < 1.5 && glance != 0.0) transformed.xz = mat2(cos(glance), sin(glance), -sin(glance), cos(glance)) * transformed.xz;`,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `float glance = 0.0;
+        #ifdef PEOPLE
+        if ((part.z > 1.55 && part.z < 1.75) || (part.z > 2.65 && part.z < 2.85)) {
+          mat4 there = modelMatrix;
+          #ifdef USE_INSTANCING
+            there = modelMatrix * instanceMatrix;
+          #endif
+          // Eyes wander to one side and back, each to their own time; someone close by is worth a look.
+          float who = coat.w * 61.7; float t = uClock * 0.21 + who;
+          float turn = fract(sin(floor(t) * 12.9898 + who) * 43758.5453) * 2.0 - 1.0;
+          float next = fract(sin((floor(t) + 1.0) * 12.9898 + who) * 43758.5453) * 2.0 - 1.0;
+          glance = mix(turn * turn * turn, next * next * next, smoothstep(0.82, 1.0, fract(t))) * 0.75;
+          vec3 to = (cameraPosition - there[3].xyz) * mat3(there);
+          float way = atan(to.z, to.x);
+          float near = smoothstep(5.5, 3.2, distance(cameraPosition.xz, there[3].xz)) * smoothstep(1.35, 0.95, abs(way));
+          glance = mix(glance, clamp(way, -0.95, 0.95), near * 0.9);
         }
-        float drop = transformed.y - part.z;
-        if (part.y != 0.0) { transformed.x -= sin(swing) * drop; transformed.y = part.z + cos(swing) * drop; }`,
+        #endif
+        #include <beginnormal_vertex>
+        if (glance != 0.0) objectNormal.xz = mat2(cos(glance), sin(glance), -sin(glance), cos(glance)) * objectNormal.xz;`,
       );
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGlow; varying float vShine; uniform float uNight;' + ROOM)
@@ -293,7 +365,8 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vShine > 1.5 ? 0.05 : mix(0.85, 0.15, vShine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vShine > 1.5 ? 0.0 : vShine * vShine * 0.18;')
       // Polish glints; it shouldn't dazzle, least of all by moonlight.
-      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45 * pow(0.12, uNight)), vec3(0.0));\n#include <opaque_fragment>')
+      // Hair, skin and cloth scatter light; they don't whiten in low sun.
+      .replace('#include <opaque_fragment>', '#ifdef PEOPLE\nvec3 bare = (reflectedLight.directSpecular + reflectedLight.indirectSpecular) * 0.75 * (1.0 - smoothstep(0.2, 0.5, vShine));\nreflectedLight.directSpecular *= 1.0 - 0.75 * (1.0 - smoothstep(0.2, 0.5, vShine));\noutgoingLight -= bare;\n#endif\noutgoingLight -= max(reflectedLight.directSpecular - vec3(0.45 * pow(0.12, uNight)), vec3(0.0));\n#include <opaque_fragment>')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vShine > 1.5 ? (vRoom.z > 2.5 ? diffuseColor.rgb * vec3(1.0, 0.9, 0.72) * uNight * 0.9 : vec3(0.0)) : vGlow * uNight * 1.7;');
   };
   return m;
