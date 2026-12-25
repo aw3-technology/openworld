@@ -9,7 +9,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { EARTH_AREA_KM2, toLatLon, toLocal } from './geo/geometry.ts';
 import type { Building, Details, Features, Place, Point, RouteKind, StreetTrees, Terrain } from './geo/types.ts';
 import { addQuarters } from './geo/presidio.ts';
-import { addRecords, addStores, recordOf } from './geo/records.ts';
+import { addRecords, addStores, lowerSheds, recordOf } from './geo/records.ts';
+import { levelQuay } from './play/spots.ts';
 import { loadFar, type Far } from './modules/beyond.ts';
 import { scoped } from './scope.ts';
 import type { Ride } from './modules/transit.ts';
@@ -158,6 +159,8 @@ function prepare(place: Place): Promise<Ready> {
       const distance = place.city ? loadFar(place.city) : null;
       const [features, terrain, details, trees, records, cover] = await Promise.all([loadFeatures(place.id), loadTerrain(place.id), loadDetails(place.id), loadTrees(place.id), loadRecords(place.id), loadCover(place.id)]);
       addRecords(features.buildings, records);
+      lowerSheds(features.buildings);
+      levelQuay(place.id, terrain);
       if (details) addStores(features.buildings, details.shops);
       addQuarters(place.center, features);
       const city = buildAway(place, features, terrain, details);

@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { contains } from '../src/geo/geometry.ts';
-import type { Details, Features, Point } from '../src/geo/types.ts';
+import { groundAt } from '../src/geo/terrain.ts';
+import type { Details, Features, Point, Terrain } from '../src/geo/types.ts';
 import { Skater } from '../src/play/skater.ts';
-import { Spots, UN_PLAZA } from '../src/play/spots.ts';
+import { Run } from '../src/play/mission.ts';
+import { levelQuay, PLAZAS, Spots, UN_PLAZA } from '../src/play/spots.ts';
 
 const load = (f: string) => JSON.parse(readFileSync(`world/places/civic-center/${f}.json`, 'utf8'));
 const details: Details = load('details');
@@ -104,22 +106,45 @@ test('a manual lasts while you hold it, and not for ever', () => {
   expect(s.fallen).toBe(false);
 });
 
-test('the skate plaza is on open ground, with a way through', () => {
-  const f: Features = load('features');
-  const trees = [...f.trees, ...load('trees').trees] as number[][];
-  for (const b of UN_PLAZA.boxes) for (const t of trees) {
-    const [x, y] = [t[0] - b.at[0], t[1] - b.at[1]];
-    const [u, v] = [Math.abs(x * b.along[0] + y * b.along[1]) - b.long, Math.abs(-x * b.along[1] + y * b.along[0]) - b.wide];
-    expect(Math.hypot(Math.max(0, u), Math.max(0, v))).toBeGreaterThan(1);
+test('skate spots are on open ground, clear of trees, benches and paths', () => {
+  for (const [id, plaza] of Object.entries(PLAZAS)) {
+    const read = (f: string) => JSON.parse(readFileSync(`world/places/${id}/${f}.json`, 'utf8'));
+    const f: Features = read('features');
+    const close = ([e, n]: number[]) => Math.hypot(e - plaza.middle[0], n - plaza.middle[1]) < 80;
+    const { bench = [], bin = [] } = (read('details') as Details).props;
+    const things = [...f.trees, ...read('trees').trees, ...bench, ...bin].filter(close) as number[][];
+    const buildings = f.buildings.filter((b) => b.rings[0].some(close));
+    const all = new Spots(id, null);
+    const land: Terrain = read('terrain');
+    levelQuay(id, land);
+    for (const b of plaza.boxes) {
+      const heights = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => groundAt(land, b.at[0] + b.along[0] * b.long * x - b.along[1] * b.wide * y, b.at[1] + b.along[1] * b.long * x + b.along[0] * b.wide * y)));
+      expect(Math.max(...heights) - Math.min(...heights), `${plaza.name}, level at ${b.at}`).toBeLessThan(0.3);
+      for (const t of things) {
+        const [x, y] = [t[0] - b.at[0], t[1] - b.at[1]];
+        const [u, v] = [Math.abs(x * b.along[0] + y * b.along[1]) - b.long, Math.abs(-x * b.along[1] + y * b.along[0]) - b.wide];
+        expect(Math.hypot(Math.max(0, u), Math.max(0, v)), `${plaza.name}, ${b.at}`).toBeGreaterThan(1);
+      }
+      for (const [x, y] of [[-1, -1], [-1, 1], [1, -1], [1, 1], [0, 0]]) {
+        const p: Point = [b.at[0] + b.along[0] * b.long * x - b.along[1] * b.wide * y, b.at[1] + b.along[1] * b.long * x + b.along[0] * b.wide * y];
+        expect(buildings.some((h) => contains(h.rings[0], ...p)), plaza.name).toBe(false);
+        expect(f.land.some((r) => contains(r, ...p)), `${plaza.name}, on land`).toBe(true);
+      }
+    }
+    for (const r of f.roads) for (let i = 1; i < r.points.length; i++) {
+      const [a, b] = [r.points[i - 1], r.points[i]];
+      if (!close(a) && !close(b)) continue;
+      for (let t = 0; t <= 1; t += 0.01) expect(all.top(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), r.name ?? r.kind).toBe(0);
+    }
   }
-  const inside = (p: Point) => f.buildings.some((b) => contains(b.rings[0], ...p));
-  for (const b of UN_PLAZA.boxes) for (const [x, y] of [[-1, -1], [-1, 1], [1, -1], [1, 1], [0, 0]]) {
-    const p: Point = [b.at[0] + b.along[0] * b.long * x - b.along[1] * b.wide * y, b.at[1] + b.along[1] * b.long * x + b.along[0] * b.wide * y];
-    expect(inside(p)).toBe(false);
-  }
-  for (const r of f.roads) if (r.kind === 'path' || r.kind === 'crossing') for (let i = 1; i < r.points.length; i++) {
-    const [a, b] = [r.points[i - 1], r.points[i]];
-    if (Math.hypot(a[0] - 1190, a[1] - 573) > 200) continue;
-    for (let t = 0; t <= 1; t += 0.01) expect(spots.top(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t), r.name ?? 'path').toBe(0);
-  }
+});
+
+test('a skate mission moves on as you land what it asks for', () => {
+  const run = new Run({ v: 1, place: 'x', title: 'Skate', steps: [{ do: 'skate', text: 'Kickflip', land: ['Kickflip'] }, { do: 'skate', text: 'Score', points: 500 }] });
+  expect(run.skated('Ollie')).toBe(false);
+  expect(run.skated(900)).toBe(false);
+  expect(run.skated('Kickflip')).toBe(true);
+  expect(run.skated(499)).toBe(false);
+  expect(run.skated(500)).toBe(true);
+  expect(run.state).toBe('finished');
 });
