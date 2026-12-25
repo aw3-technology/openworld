@@ -504,6 +504,7 @@ export class Walker {
   private step = 0.1;
   private get floor() {
     if (this.inside) return this.inside.height;
+    if (this.seated?.seat.base !== undefined) return this.seated.seat.base;
     if (this.travel === 'sail' || (this.model?.flight && this.world.afloat(this.east, this.north))) return this.world.waterAt(this.east, this.north);
     return this.travel === 'fly' ? this.world.ground(this.east, this.north) : this.world.under(this.east, this.north, this.stood);
   }
@@ -572,7 +573,7 @@ export class Walker {
       this.rising = this.hop ? this.rising - 9.8 * dt : 0;
     }
     this.inside?.update(this.east, this.north, dt);
-    if (this.inside) this.step = 0.01;
+    if (this.inside || this.seated) this.step = 0.01;
     else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.155) - this.step) * Math.min(1, dt * 14);
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];

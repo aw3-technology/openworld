@@ -554,7 +554,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     }));
     levels.showModal();
   }
-  const table = dinner({ walker, hint, nearby: () => mobile.nearby(), chat: (who) => mobile.chat(who) });
+  const table = dinner({ walker, world, hint, nearby: () => mobile.nearby(), chat: (who) => mobile.chat(who) });
   let doorway: ReturnType<PlaceScene['doorway']> = null;
   const ORDERS = ['Coffee and something warm. You feel better already.', 'The special. It’s exactly what the city tastes like.', 'You sit for a minute and watch people go by.'];
   let ordered = 0;
@@ -575,6 +575,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       if (kind === 'food') return { text: 'Order something', act: () => hint(ORDERS[ordered++ % ORDERS.length]) };
       return null;
     }
+    const outside = walker.ride ? null : table.offer();
+    if (outside) return outside;
     if (who) return { text: `Talk to the ${who.role.title}`, act: () => mobile.chat(who) };
     if (offered) return { text: `Drive this ${modelOf(offered.kind).name.toLowerCase()}`, act: takeParked };
     if (doorway) {

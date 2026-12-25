@@ -227,3 +227,12 @@ export function landFromCoast(coast: Point[][], radius: number): Ring[] {
   }
   return land;
 }
+
+/** Something low in the way, such as a wall or a table: a line with a thickness. */
+export interface Block { a: Point; b: Point; r: number }
+/** How far a point is from the edge of something in the way. Less than nothing is inside it. */
+export function away({ a, b, r }: Block, e: number, n: number): number {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const t = Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(e - a[0] - dx * t, n - a[1] - dy * t) - r;
+}
