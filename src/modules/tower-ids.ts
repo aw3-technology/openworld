@@ -39,6 +39,14 @@ export const STANDS = {
   lumina2: { at: [528.3, -544.5], foot: 6.4, size: 24, ways: [421816059] },
   park: { at: [284.5, -358.8], foot: 3.7, size: 34, ways: [693630045, 693630048] },
   hobart: { at: [-365, -448], foot: 10, size: 36, ways: [32946628] },
+  marriott: { at: [-606.2, -920.3], foot: 11.9, size: 62, ways: [436648569] },
+  hyatt: { at: [150, 80], foot: 3.5, size: 74, ways: [...run(944095688, 944095691), ...run(944095693, 944095707)] },
+  bush333: { at: [-491.5, -332.2], foot: 12.9, size: 33, ways: [...run(1091966772, 1091966777), ...run(1091966781, 1091966794), ...run(1112133667, 1112133711)] },
+  intercontinental: { at: [-636.5, -1294.4], foot: 7.7, size: 39, ways: [940199783] },
+  market575: { at: [-260.7, -446.8], foot: 8.2, size: 36, ways: [32963382] },
+  market425: { at: [-57.5, -266], foot: 4.5, size: 37, ways: [32946526] },
+  sansome1: { at: [-335.2, -356.4], foot: 8.2, size: 30, ways: [942665599] },
+  hilton: { at: [-1183.6, -907], foot: 20.6, size: 28, ways: [79375246] },
 } satisfies Record<string, Stand>;
 
 export type Tower = keyof typeof STANDS;
