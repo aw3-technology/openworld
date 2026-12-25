@@ -71,7 +71,7 @@ export class Parked implements Layer {
     for (const kind of PARKED_KINDS) {
       const list = spots.get(kind)!;
       // Nobody's in them, so their lights are off.
-      const material = moverMaterial({ value: 0 });
+      const material = moverMaterial({ value: 0 }, undefined, undefined, undefined, undefined, 0);
       const pools = ([[carGeometry, 0, 14, 6], [midCar, 14, 55, 30], [farCar, 55, 300, 70]] as const).map(([shape, from, range, max]) => {
         const geometry = shape(kind);
         geometry.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(max * 4).fill(1), 4));

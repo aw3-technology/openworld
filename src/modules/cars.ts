@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { merge, piece } from '../scene/shapes.ts';
+import { merge, pane, piece, type Room } from '../scene/shapes.ts';
 import type { Machine } from './cycles.ts';
 import { keep } from './figures.ts';
 import { loft } from './vehicles.ts';
@@ -9,7 +9,7 @@ import { loft } from './vehicles.ts';
  * Cars, each made from a short list of measurements. To add one, copy a line in CARS and change
  * the numbers. Everything faces +x, stands on y = 0, and is measured in metres.
  */
-type Face = 'grille' | 'electric' | 'sport' | 'truck' | 'round' | 'flat';
+type Face = 'grille' | 'hex' | 'slim' | 'split' | 'bar' | 'claw' | 'electric' | 'sport' | 'truck' | 'round' | 'flat';
 type Tail = 'wide' | 'bar' | 'round' | 'tall';
 type Rim = 'five' | 'many' | 'disc' | 'steel' | 'wire' | 'rugged';
 interface Car {
@@ -59,17 +59,17 @@ interface Car {
 }
 
 export const CARS = {
-  sedan: { name: 'Family saloon', nose: 2.42, tail: -2.42, half: 0.92, roof: 1.45, cabin: [1.12, 0.3, -0.92, -1.72], line: [0.83, 0.96, 1.01, 0.99], axles: [1.46, -1.36], wheel: 0.335, traffic: 11, parked: 14, color: '#f1f2f3', top: [18, 34], pull: 7 },
-  compact: { name: 'Small saloon', nose: 2.2, tail: -2.2, half: 0.88, roof: 1.44, cabin: [1.12, 0.34, -0.8, -1.52], line: [0.83, 0.96, 1.01, 1.0], axles: [1.34, -1.26], wheel: 0.315, rim: 'disc', traffic: 8, parked: 12, color: '#33527f', top: [17, 32], pull: 6.5 },
+  sedan: { name: 'Family saloon', nose: 2.42, tail: -2.42, half: 0.92, roof: 1.45, cabin: [1.12, 0.3, -0.92, -1.72], line: [0.83, 0.96, 1.01, 0.99], axles: [1.46, -1.36], face: 'hex', wheel: 0.335, traffic: 11, parked: 14, color: '#f1f2f3', top: [18, 34], pull: 7 },
+  compact: { name: 'Small saloon', nose: 2.2, tail: -2.2, half: 0.88, roof: 1.44, cabin: [1.12, 0.34, -0.8, -1.52], line: [0.83, 0.96, 1.01, 1.0], axles: [1.34, -1.26], face: 'slim', wheel: 0.315, rim: 'disc', traffic: 8, parked: 12, color: '#33527f', top: [17, 32], pull: 6.5 },
   electric: { name: 'Electric saloon', nose: 2.42, tail: -2.4, half: 0.94, roof: 1.44, cabin: [1.36, 0.28, -0.72, -1.98], line: [0.78, 0.93, 1.06, 1.05], axles: [1.5, -1.42], wheel: 0.35, face: 'electric', rear: 'wide', rim: 'disc', traffic: 11, parked: 12, color: '#f4f5f5', top: [22, 42], pull: 12 },
-  crossover: { name: 'Electric crossover', nose: 2.38, tail: -2.38, half: 0.96, roof: 1.62, cabin: [1.42, 0.45, -0.95, -2.12], line: [0.82, 1.02, 1.16, 1.12], axles: [1.46, -1.44], wheel: 0.37, sill: 0.24, face: 'electric', rear: 'wide', rim: 'disc', traffic: 11, parked: 10, color: '#24282e', top: [21, 38], pull: 11 },
-  hatch: { name: 'Hatchback', nose: 2.05, tail: -2.02, half: 0.89, roof: 1.5, cabin: [1.16, 0.38, -1.3, -1.82], line: [0.8, 0.96, 1.04, 0.98], axles: [1.26, -1.24], wheel: 0.32, rear: 'tall', traffic: 7, parked: 10, color: '#2f6fb0', top: [17, 32], pull: 6.5 },
-  hybrid: { name: 'Hybrid hatchback', nose: 2.27, tail: -2.25, half: 0.88, roof: 1.47, cabin: [1.42, 0.3, -0.62, -2.0], line: [0.72, 0.94, 1.08, 1.08], axles: [1.36, -1.34], wheel: 0.32, face: 'sport', rear: 'bar', rim: 'many', traffic: 9, parked: 9, color: '#9fb4bd', top: [16, 31], pull: 6 },
+  crossover: { name: 'Electric crossover', nose: 2.38, tail: -2.38, half: 0.96, roof: 1.62, cabin: [1.42, 0.45, -0.95, -2.12], line: [0.82, 1.02, 1.16, 1.12], axles: [1.46, -1.44], wheel: 0.37, sill: 0.24, face: 'bar', rear: 'wide', rim: 'disc', traffic: 11, parked: 10, color: '#24282e', top: [21, 38], pull: 11 },
+  hatch: { name: 'Hatchback', nose: 2.05, tail: -2.02, half: 0.89, roof: 1.5, cabin: [1.16, 0.38, -1.3, -1.82], line: [0.8, 0.96, 1.04, 0.98], axles: [1.26, -1.24], face: 'hex', wheel: 0.32, rear: 'tall', traffic: 7, parked: 10, color: '#2f6fb0', top: [17, 32], pull: 6.5 },
+  hybrid: { name: 'Hybrid hatchback', nose: 2.27, tail: -2.25, half: 0.88, roof: 1.47, cabin: [1.42, 0.3, -0.62, -2.0], line: [0.72, 0.94, 1.08, 1.08], axles: [1.36, -1.34], wheel: 0.32, face: 'claw', rear: 'bar', rim: 'many', traffic: 9, parked: 9, color: '#9fb4bd', top: [16, 31], pull: 6 },
   micro: { name: 'Two-seater', nose: 1.36, tail: -1.34, half: 0.83, roof: 1.55, cabin: [0.92, 0.3, -0.85, -1.18], line: [0.82, 0.96, 1.04, 0.98], axles: [0.94, -0.93], wheel: 0.29, rear: 'tall', rim: 'five', two: { color: '#1d2125', where: 'roof' }, doors: [0.62, -0.42], traffic: 2, parked: 4, color: '#e9b949', top: [14, 26], pull: 5.5 },
   mini: { name: 'Retro hatchback', nose: 1.92, tail: -1.9, half: 0.86, roof: 1.42, cabin: [0.92, 0.45, -1.32, -1.66], line: [0.84, 0.98, 1.02, 0.96], axles: [1.24, -1.24], wheel: 0.32, face: 'round', rear: 'tall', rim: 'five', two: { color: '#f3f1ea', where: 'roof' }, extra: 'stripes', doors: [0.68, -0.5], traffic: 4, parked: 6, color: '#9e2b25', top: [18, 34], pull: 8 },
   beetle: { name: '1960s bug', nose: 2.02, tail: -2.0, half: 0.78, roof: 1.5, cabin: [0.72, 0.42, -0.55, -1.32], line: [0.84, 1.0, 1.06, 0.7], axles: [1.18, -1.2], wheel: 0.33, face: 'round', rear: 'round', rim: 'steel', chrome: true, soft: 0.24, doors: [0.55, -0.42], parked: 1.5, traffic: 1, color: '#8fc1c4', top: [13, 26], pull: 4.5 },
-  wagon: { name: 'Estate', nose: 2.42, tail: -2.42, half: 0.93, roof: 1.5, cabin: [1.16, 0.34, -1.95, -2.26], line: [0.78, 0.95, 1.02, 1.0], axles: [1.48, -1.38], wheel: 0.345, sill: 0.24, rails: true, trim: true, rear: 'tall', traffic: 6, parked: 8, color: '#3f5a4a', top: [18, 33], pull: 6.5 },
-  suv: { name: 'SUV', nose: 2.4, tail: -2.36, half: 0.97, roof: 1.74, cabin: [1.2, 0.5, -1.72, -2.16], line: [1.0, 1.11, 1.16, 1.13], axles: [1.46, -1.38], wheel: 0.38, sill: 0.28, rails: true, trim: true, rear: 'wide', traffic: 11, parked: 12, color: '#46504a', top: [18, 33], pull: 6.5 },
+  wagon: { name: 'Estate', nose: 2.42, tail: -2.42, half: 0.93, roof: 1.5, cabin: [1.16, 0.34, -1.95, -2.26], line: [0.78, 0.95, 1.02, 1.0], axles: [1.48, -1.38], face: 'slim', wheel: 0.345, sill: 0.24, rails: true, trim: true, rear: 'tall', traffic: 6, parked: 8, color: '#3f5a4a', top: [18, 33], pull: 6.5 },
+  suv: { name: 'SUV', nose: 2.4, tail: -2.36, half: 0.97, roof: 1.74, cabin: [1.2, 0.5, -1.72, -2.16], line: [1.0, 1.11, 1.16, 1.13], axles: [1.46, -1.38], face: 'split', wheel: 0.38, sill: 0.28, rails: true, trim: true, rear: 'wide', traffic: 11, parked: 12, color: '#46504a', top: [18, 33], pull: 6.5 },
   bigsuv: { name: 'Full-size SUV', nose: 2.72, tail: -2.68, half: 1.02, roof: 1.92, cabin: [1.3, 0.72, -2.22, -2.5], line: [1.06, 1.2, 1.24, 1.2], axles: [1.72, -1.4], wheel: 0.41, sill: 0.32, face: 'truck', rear: 'tall', rails: true, chrome: true, traffic: 5, parked: 5, color: '#15181c', top: [18, 34], pull: 7.5 },
   offroad: { name: 'Off-roader', nose: 2.05, tail: -1.88, half: 0.93, roof: 1.84, cabin: [0.78, 0.6, -1.6, -1.7], line: [1.08, 1.14, 1.16, 1.14], axles: [1.3, -1.16], wheel: 0.42, sill: 0.42, face: 'round', rear: 'tall', rim: 'rugged', soft: 0.05, lean: 0.9, trim: true, extra: 'spare', doors: [0.62, -0.35, -1.05], traffic: 3, parked: 5, color: '#c96a2b', top: [16, 29], pull: 6 },
   coupe: { name: 'Muscle car', nose: 2.42, tail: -2.4, half: 0.96, roof: 1.36, cabin: [0.86, 0.06, -0.92, -1.72], line: [0.82, 0.93, 1.02, 1.0], axles: [1.5, -1.3], wheel: 0.355, face: 'sport', rear: 'bar', quarter: 0.42, extra: 'stripes', doors: [0.72, -0.62], traffic: 3, parked: 3, color: '#b0281f', top: [24, 52], pull: 12 },
@@ -82,14 +82,14 @@ export const CARS = {
   pickup: { name: 'Pickup truck', nose: 2.86, tail: -2.86, half: 1.01, roof: 1.88, cabin: [1.42, 0.86, -0.66, -0.86], line: [1.08, 1.2, 1.22, 1.22], axles: [1.86, -1.72], wheel: 0.42, sill: 0.36, face: 'truck', rear: 'tall', rim: 'rugged', open: 'bed', soft: 0.09, traffic: 6, parked: 6, color: '#8a9aa3', top: [18, 33], pull: 6.5 },
   farm: { name: '1950s pickup', nose: 2.36, tail: -2.4, half: 0.9, roof: 1.76, cabin: [0.72, 0.52, -0.42, -0.6], line: [0.92, 1.12, 1.06, 1.02], axles: [1.46, -1.36], wheel: 0.37, sill: 0.34, face: 'round', rear: 'round', rim: 'steel', open: 'bed', soft: 0.22, chrome: true, doors: [0.58, -0.42], traffic: 0.6, parked: 1, color: '#4f8a72', top: [13, 25], pull: 4.5 },
   angular: { name: 'Steel electric truck', nose: 2.84, tail: -2.84, half: 1.02, roof: 1.8, cabin: [2.05, 0.36, 0.2, -2.66], line: [0.98, 1.12, 1.24, 1.28], axles: [1.84, -1.8], wheel: 0.44, sill: 0.4, face: 'electric', rear: 'bar', rim: 'disc', soft: 0.02, straight: true, trim: true, quarter: 1.55, lean: 0.82, traffic: 1.5, parked: 1, color: '#a9aeb2', top: [22, 46], pull: 12 },
-  minivan: { name: 'People carrier', nose: 2.56, tail: -2.52, half: 0.98, roof: 1.78, cabin: [1.62, 0.62, -2.02, -2.36], line: [0.86, 1.06, 1.12, 1.08], axles: [1.6, -1.42], wheel: 0.36, rear: 'tall', rails: true, doors: [1.05, 0.05, -1.25], traffic: 4, parked: 4, color: '#c8ccd0', top: [16, 30], pull: 6 },
+  minivan: { name: 'People carrier', nose: 2.56, tail: -2.52, half: 0.98, roof: 1.78, cabin: [1.62, 0.62, -2.02, -2.36], line: [0.86, 1.06, 1.12, 1.08], axles: [1.6, -1.42], face: 'bar', wheel: 0.36, rear: 'tall', rails: true, doors: [1.05, 0.05, -1.25], traffic: 4, parked: 4, color: '#c8ccd0', top: [16, 30], pull: 6 },
   van: { name: 'Van', nose: 2.86, tail: -2.86, half: 1.0, roof: 2.42, cabin: [2.1, 1.35, -2.74, -2.82], line: [1.08, 1.26, 1.3, 1.3], axles: [1.94, -1.7], wheel: 0.37, sill: 0.28, face: 'flat', rear: 'tall', rim: 'steel', quarter: 3.55, soft: 0.05, lean: 0.9, trim: true, doors: [1.5, 0.55, -0.72], traffic: 5, parked: 3, color: '#e9ebec', top: [16, 28], pull: 5 },
   camper: { name: '1960s camper van', nose: 2.14, tail: -2.14, half: 0.88, roof: 1.92, cabin: [2.0, 1.72, -1.92, -2.06], line: [0.98, 1.12, 1.12, 1.06], axles: [1.18, -1.22], wheel: 0.34, sill: 0.26, face: 'round', rear: 'round', rim: 'steel', chrome: true, soft: 0.14, lean: 0.86, two: { color: '#f4efe0', where: 'roof' }, extra: 'camper', doors: [1.2, 0.35, -0.55], traffic: 0.8, parked: 1.2, color: '#d9772f', top: [12, 23], pull: 3.8 },
   stepvan: { name: 'Delivery van', nose: 3.1, tail: -3.2, half: 1.06, roof: 2.76, cabin: [2.5, 2.05, 1.05, 0.98], line: [1.12, 1.3, 1.3, 1.3], axles: [2.12, -1.86], wheel: 0.4, sill: 0.36, face: 'flat', rear: 'tall', rim: 'steel', soft: 0.05, lean: 0.95, trim: true, box: { from: 1.15, to: -3.18, high: 2.86 }, doors: [2.0, 1.15], traffic: 3, color: '#5a3a22', top: [14, 24], pull: 4 },
   boxtruck: { name: 'Box truck', nose: 3.35, tail: -3.5, half: 1.05, roof: 2.3, cabin: [2.82, 2.2, 1.35, 1.24], line: [1.18, 1.36, 1.36, 0.95], axles: [2.4, -2.1], wheel: 0.44, sill: 0.42, face: 'truck', rear: 'tall', rim: 'steel', soft: 0.06, lean: 0.88, trim: true, box: { from: 1.1, to: -3.5, high: 3.25, color: '#eceeee' }, doors: [2.1, 1.3], traffic: 2.5, color: '#e8eaeb', top: [14, 24], pull: 4 },
   foodtruck: { name: 'Food truck', nose: 3.1, tail: -3.2, half: 1.06, roof: 2.7, cabin: [2.5, 2.05, 1.2, 1.1], line: [1.12, 1.3, 1.3, 1.3], axles: [2.12, -1.86], wheel: 0.4, sill: 0.36, face: 'flat', rear: 'tall', rim: 'steel', soft: 0.05, lean: 0.95, box: { from: 1.25, to: -3.18, high: 2.9 }, extra: 'food', doors: [2.0, 1.2], traffic: 0.8, parked: 0.8, color: '#e26a3c', top: [13, 22], pull: 3.8 },
   taxi: { name: 'Taxi', nose: 2.42, tail: -2.4, half: 0.92, roof: 1.5, cabin: [1.3, 0.38, -0.95, -1.82], line: [0.84, 0.98, 1.04, 1.02], axles: [1.46, -1.38], wheel: 0.335, rim: 'steel', extra: 'taxi', traffic: 5, color: '#e3a51c', top: [19, 34], pull: 7, service: true },
-  robotaxi: { name: 'Driverless taxi', nose: 2.36, tail: -2.34, half: 0.96, roof: 1.58, cabin: [1.34, 0.42, -1.18, -2.08], line: [0.8, 1.0, 1.1, 1.08], axles: [1.5, -1.48], wheel: 0.37, face: 'sport', rear: 'wide', rim: 'disc', extra: 'robotaxi', traffic: 7, color: '#f7f8f8', top: [15, 26], pull: 7 },
+  robotaxi: { name: 'Driverless taxi', nose: 2.36, tail: -2.34, half: 0.96, roof: 1.58, cabin: [1.34, 0.42, -1.18, -2.08], line: [0.8, 1.0, 1.1, 1.08], axles: [1.5, -1.48], wheel: 0.37, face: 'slim', rear: 'wide', rim: 'disc', extra: 'robotaxi', traffic: 7, color: '#f7f8f8', top: [15, 26], pull: 7 },
   police: { name: 'Police car', nose: 2.45, tail: -2.42, half: 0.98, roof: 1.74, cabin: [1.22, 0.5, -1.72, -2.2], line: [1.01, 1.11, 1.16, 1.13], axles: [1.5, -1.4], wheel: 0.385, sill: 0.27, face: 'grille', rear: 'wide', rim: 'steel', extra: 'police', color: '#15181c', top: [22, 44], pull: 9, service: true },
   ambulance: { name: 'Ambulance', nose: 3.1, tail: -3.1, half: 1.02, roof: 2.1, cabin: [2.3, 1.72, 0.72, 0.62], line: [1.1, 1.28, 1.28, 1.0], axles: [2.2, -1.84], wheel: 0.4, sill: 0.34, face: 'truck', rear: 'tall', rim: 'steel', box: { from: 0.7, to: -3.08, high: 2.72 }, extra: 'ambulance', doors: [1.7, 0.72], color: '#f3f4f4', top: [19, 35], pull: 6.5, service: true },
 } satisfies Record<string, Car>;
@@ -114,18 +114,18 @@ export const carSize = (kind: CarKind): [number, number] => [(car(kind).nose - c
 /** The colour some always come in. */
 export const livery = (kind: CarKind): string | null => (['taxi', 'robotaxi', 'police', 'ambulance', 'angular'].includes(kind) ? car(kind).color : null);
 
-const PAINT = { color: '#ffffff', coat: true, shine: 0.92 };
+export const PAINT = { color: '#ffffff', coat: true, shine: 0.92 };
 const GLASS = { color: '#10161b', shine: 1 };
-const BLACK = { color: '#141517', shine: 0.25 };
-const GLOSS = { color: '#0c0d0f', shine: 0.85 };
-const CHROME = { color: '#cfd3d6', shine: 1 };
-const LAMP = { color: '#f3f5f6', shine: 1, glow: '#fff1d2' };
-const RED = { color: '#8d1412', shine: 0.95, glow: '#ff2413' };
-type Look = Parameters<typeof piece>[1];
+export const BLACK = { color: '#141517', shine: 0.25 };
+export const GLOSS = { color: '#0c0d0f', shine: 0.85 };
+export const CHROME = { color: '#cfd3d6', shine: 1 };
+export const LAMP = { color: '#f3f5f6', shine: 1, glow: '#fff1d2' };
+export const RED = { color: '#8d1412', shine: 0.95, glow: '#ff2413' };
+export type Look = Parameters<typeof piece>[1];
 const lerp = THREE.MathUtils.lerp;
 
 /** A curved sheet: `at` gives the point for every u and v from 0 to 1. */
-function sheet(at: (u: number, v: number) => [number, number, number], nu: number, nv: number, flip = false): THREE.BufferGeometry {
+export function sheet(at: (u: number, v: number) => [number, number, number], nu: number, nv: number, flip = false): THREE.BufferGeometry {
   const pos: number[] = [];
   for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) pos.push(...at(i / nu, j / nv));
   const index: number[] = [];
@@ -138,9 +138,9 @@ function sheet(at: (u: number, v: number) => [number, number, number], nu: numbe
   g.computeVertexNormals();
   return g;
 }
-const block = (l: number, h: number, w: number, x: number, y: number, z = 0) => new THREE.BoxGeometry(l, h, w).translate(x, y, z);
+export const block = (l: number, h: number, w: number, x: number, y: number, z = 0) => new THREE.BoxGeometry(l, h, w).translate(x, y, z);
 /** A solid with softened edges, for cargo boxes and bumpers. */
-const slab = (x0: number, x1: number, low: number, high: number, half: number, round: number, around: number) =>
+export const slab = (x0: number, x1: number, low: number, high: number, half: number, round: number, around: number) =>
   loft([[x0, half - round, low + round, high - round, 9], [x0 - round * 0.4, half - round * 0.25, low + round * 0.25, high - round * 0.25, 14], [x0 - round * 1.4, half, low, high, 18], [x1 + round * 1.4, half, low, high, 18], [x1 + round * 0.4, half - round * 0.25, low + round * 0.25, high - round * 0.25, 14], [x1, half - round, low + round, high - round, 9]], around);
 
 /** The outline of the bodywork, and points on its skin. */
@@ -208,6 +208,14 @@ class Hull {
 
 /** 0 is the finest, for up close, and 2 the plainest, for far off. */
 type Detail = 0 | 1 | 2;
+
+/** The dark hollows round the wheels. */
+export function hollows(axles: readonly number[], arch: number, wheel: number, half: number, n: number, squash = 1): THREE.BufferGeometry[] {
+  return axles.flatMap((a) => [1, -1].flatMap((s) => [
+    piece(sheet((u, v) => { const q = u * Math.PI; return [a + Math.cos(q) * arch, wheel + Math.sin(q) * arch * squash - (u === 0 || u === 1 ? 0.12 : 0), s * lerp(half - 0.03, half - 0.36, v)]; }, n, 1, s < 0), { color: '#08090a' }),
+    piece(new THREE.CircleGeometry(arch, n, 0, Math.PI).rotateY(s > 0 ? 0 : Math.PI).translate(a, wheel, s * (half - 0.35)), { color: '#08090a' }),
+  ]));
+}
 
 function bodywork(h: Hull, d: Detail): THREE.BufferGeometry[] {
   const { c, arch } = h;
@@ -292,11 +300,7 @@ function bodywork(h: Hull, d: Detail): THREE.BufferGeometry[] {
   // The floor and the dark hollows round the wheels.
   const w = c.half;
   parts.push(piece(block(nose - tail - 0.5, 0.12, w * 2 - 0.62, (nose + tail) / 2, h.sill + 0.08), BLACK));
-  for (const a of axles) for (const s of [1, -1]) {
-    const n = [16, 8, 4][d];
-    const barrel = sheet((u, v) => { const q = u * Math.PI; return [a + Math.cos(q) * arch, c.wheel + Math.sin(q) * arch * (c.straight ? 0.97 : 1) - (u === 0 || u === 1 ? 0.12 : 0), s * lerp(w - 0.03, w - 0.36, v)]; }, n, 1, s < 0);
-    parts.push(piece(barrel, { color: '#08090a' }), piece(new THREE.CircleGeometry(arch, n, 0, Math.PI).rotateY(s > 0 ? 0 : Math.PI).translate(a, c.wheel, s * (w - 0.35)), { color: '#08090a' }));
-  }
+  parts.push(...hollows(axles, arch, c.wheel, w, [16, 8, 4][d], c.straight ? 0.97 : 1));
   if (well) {
     const lining = (lo: number, hi: number) => block(well[0] - well[1] - 0.03, 0.004, (h.wide((well[0] + well[1]) / 2) - h.soft - 0.03) * 2, (well[0] + well[1]) / 2, lo + hi, 0);
     parts.push(piece(lining(well[2], 0.006), { color: '#1c1d1f', shine: 0.1 }));
@@ -320,6 +324,10 @@ function cabin(h: Hull, d: Detail): THREE.BufferGeometry[] {
   const crown = (u: number) => edge * (1 - Math.abs(u) ** 2.6);
   const [nv, nu] = [[8, 12], [3, 4], [2, 2]][d];
   const parts: THREE.BufferGeometry[] = [];
+  const blind = !!c.box || (c.quarter ?? 0) > 3;
+  const first = Math.max(front - (c.straight ? 0.55 : 0.78), blind ? back + 0.2 : back - 0.35);
+  const room: Room = { first, rows: blind ? 1 : 1 + Math.max(0, Math.floor((first - back + 0.12) / 0.86)), aside: c.half * 0.41, half: c.half * 0.88, belt: h.top((foot + rear) / 2) - 0.02, roof: c.roof - 0.06, crowd: c.extra === 'robotaxi' ? -0.4 : c.name === 'Limousine' ? 0.6 : 0.22, blind };
+  const window = (g: THREE.BufferGeometry) => pane(g, room);
   const across = (b: number, t: number, sign: number) => (u: number, v: number, out = 0): [number, number, number] => {
     const q = u * 2 - 1;
     const [x, y, z] = side(b, t, v, 1);
@@ -328,7 +336,7 @@ function cabin(h: Hull, d: Detail): THREE.BufferGeometry[] {
   const screen = across(foot, front, 1);
   const behind = across(rear, back, -1);
   const roofPaint: Look = c.two?.where === 'roof' ? { color: c.two.color, shine: 0.9 } : PAINT;
-  parts.push(piece(sheet((u, v) => screen(u, v), nu, nv, true), GLASS));
+  parts.push(window(sheet((u, v) => screen(u, v), nu, nv, true)));
   if (c.open === 'top') {
     // A frame round the windscreen, seats, a dash and a wheel.
     for (const s of [0, 1]) parts.push(piece(sheet((u, v) => { const p = screen(s, v); return [p[0] - 0.03 * u, p[1], p[2] + (s ? 0.012 : -0.012)]; }, 1, nv, s === 1), PAINT));
@@ -343,7 +351,7 @@ function cabin(h: Hull, d: Detail): THREE.BufferGeometry[] {
       ...[-0.37, 0.37].map((z) => piece(new THREE.TorusGeometry(0.15, 0.022, 6, 16, Math.PI).rotateY(Math.PI / 2).translate(rear + 0.02, 0.9, z), CHROME)));
     return parts;
   }
-  parts.push(piece(sheet((u, v) => behind(u, v), nu, nv), c.quarter && c.quarter > 3 ? PAINT : GLASS));
+  parts.push(c.quarter && c.quarter > 3 ? piece(sheet((u, v) => behind(u, v), nu, nv), PAINT) : window(sheet((u, v) => behind(u, v), nu, nv)));
   parts.push(piece(sheet((u, v) => {
     const q = u * 2 - 1;
     const bend = bow * (1 - q * q);
@@ -354,15 +362,18 @@ function cabin(h: Hull, d: Detail): THREE.BufferGeometry[] {
   const glassTop = 0.955;
   const quarter = c.quarter ?? 0.13;
   const at = (k: number, v: number, s: number, out = 0) => side(lerp(foot, rear, k), lerp(front, back, k), v, s, out);
-  const strip = (from: number, to: number, look: Look, out: number, v0 = 0, v1 = 1, shift = 0) => {
-    for (const s of [1, -1]) parts.push(piece(sheet((u, v) => {
-      const y = lerp(v0, v1, v);
-      return at(lerp(from, to, u) + shift * (y - 0.5), y, s, out);
-    }, Math.max(1, Math.round((to - from) * [10, 6, 2][d])), d === 2 ? 1 : 3, s > 0), look));
+  const strip = (from: number, to: number, look: Look | null, out: number, v0 = 0, v1 = 1, shift = 0) => {
+    for (const s of [1, -1]) {
+      const g = sheet((u, v) => {
+        const y = lerp(v0, v1, v);
+        return at(lerp(from, to, u) + shift * (y - 0.5), y, s, out);
+      }, Math.max(1, Math.round((to - from) * [10, 6, 2][d])), d === 2 ? 1 : 3, s > 0);
+      parts.push(look ? piece(g, look) : window(g));
+    }
   };
   const span = foot - rear;
   const thin = 0.055 / span;
-  strip(0, 1, GLASS, 0);
+  strip(0, 1, null, 0);
   const cover: Look = c.straight ? PAINT : c.two?.where === 'roof' && c.extra !== 'camper' ? roofPaint : PAINT;
   strip(0, thin, cover, 0.006);
   strip(1 - quarter / span, 1, cover, 0.006);
@@ -387,7 +398,7 @@ function cabin(h: Hull, d: Detail): THREE.BufferGeometry[] {
 }
 
 /** A wheel standing at the origin, its face towards +z. */
-function wheel(c: Car, d: Detail): THREE.BufferGeometry[] {
+export function wheel(c: Pick<Car, 'wheel' | 'half' | 'rim' | 'chrome'>, d: Detail): THREE.BufferGeometry[] {
   const [r, w] = [c.wheel, c.half > 0.95 ? 0.25 : 0.22];
   const rubber: Look = { color: '#17181a', shine: 0.08 };
   if (d === 2) return [piece(new THREE.CylinderGeometry(r, r, w, 9).rotateX(Math.PI / 2), rubber), piece(new THREE.CircleGeometry(r * 0.64, 7).translate(0, 0, w / 2 + 0.004), { color: '#8f959a', shine: 0.6 })];
@@ -435,7 +446,7 @@ function fittings(h: Hull, d: Detail): THREE.BufferGeometry[] {
   const face = c.face ?? 'grille';
   const flat = (l: number, hi: number, w: number, y: number, z: number, look: Look, x = nose) => parts.push(piece(block(l, hi, w, x + Math.sign(x) * (l / 2 - 0.004), y, z), look));
   // Headlamps wrap round from the front to the side.
-  const lampHigh = face === 'electric' ? 0.075 : face === 'truck' ? 0.17 : 0.125;
+  const lampHigh = face === 'split' ? 0.05 : face === 'bar' ? 0.055 : face === 'slim' || face === 'electric' || face === 'claw' ? 0.075 : face === 'truck' ? 0.17 : 0.125;
   const y1 = hood - 0.075;
   if (face === 'round') {
     const r = c.chrome ? 0.1 : 0.095;
@@ -446,7 +457,7 @@ function fittings(h: Hull, d: Detail): THREE.BufferGeometry[] {
       parts.push(piece(new THREE.SphereGeometry(r, [24, 12, 7][d], [8, 4, 2][d], 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2).scale(0.35, 1, 1).translate(x + 0.078, y, z), LAMP));
     }
   } else {
-    const long = face === 'electric' ? 0.5 : face === 'truck' || face === 'flat' ? 0.26 : 0.46;
+    const long = face === 'split' ? 0.3 : face === 'bar' ? 0.38 : face === 'hex' ? 0.56 : face === 'electric' ? 0.5 : face === 'truck' || face === 'flat' ? 0.26 : 0.46;
     patch(nose, nose - long, () => y1 - lampHigh, (t) => y1 + t * (h.top(nose - long) - hood) * 0.5 - t * lampHigh * 0.25, GLOSS, 0.01, 10, d ? 2 : 5, 2);
     patch(nose, nose - long * 0.82, () => y1 - lampHigh * 0.8, (t) => y1 - lampHigh * 0.2 + t * (h.top(nose - long) - hood) * 0.4, LAMP, 0.015, 10, d ? 2 : 5, 2);
     for (const s of [1, -1]) {
@@ -457,7 +468,42 @@ function fittings(h: Hull, d: Detail): THREE.BufferGeometry[] {
   }
   const wide = (wn - (face === 'round' ? 0.16 : 0.2)) * 2;
   const gap = y1 - frontLow;
-  if (face === 'electric') {
+  /** A flat shape on the nose, given as half of its outline from the middle out. */
+  const plate = (points: [number, number][], look: Look, out: number) => {
+    const shape = new THREE.Shape([...points, ...[...points].reverse().map(([z, y]) => [-z, y] as [number, number])].map(([z, y]) => new THREE.Vector2(z, y)));
+    parts.push(piece(new THREE.ShapeGeometry(shape).rotateY(Math.PI / 2).translate(nose + out, 0, 0), look));
+  };
+  const low0 = frontLow + 0.03;
+  const slats = (n: number, w0: number, w1: number, y0: number, y2: number, look: Look) => { if (d === 0) for (let i = 1; i < n; i++) flat(0.017, 0.008, lerp(w0, w1, i / n) * 2, lerp(y0, y2, i / n), 0, look); };
+  if (face === 'hex') {
+    // One tall grille with a bright edge.
+    const [a, b, m] = [wide * 0.26, wide * 0.4, y1 - gap * 0.34];
+    plate([[a + 0.02, low0 + 0.07], [b + 0.03, m], [b - 0.05, y1 + 0.012]], CHROME, 0.006);
+    plate([[a, low0 + 0.085], [b, m], [b - 0.07, y1 - 0.004]], GLOSS, 0.01);
+    slats(9, a, b - 0.05, low0 + 0.085, y1 - 0.01, { color: '#4a4f54', shine: 0.7 });
+    for (const s of [1, -1]) flat(0.014, gap * 0.26, 0.16, frontLow + gap * 0.22, s * (wn - 0.12), BLACK);
+    plate([[wide * 0.4, low0], [wide * 0.44, low0 + 0.035]], BLACK, 0.012);
+  } else if (face === 'slim') {
+    // Narrow eyes over one wide mouth.
+    plate([[wide * 0.5, low0], [wide * 0.4, frontLow + gap * 0.5]], BLACK, 0.012);
+    slats(6, wide * 0.48, wide * 0.4, low0, frontLow + gap * 0.5, { color: '#3b4045', shine: 0.5 });
+    flat(0.012, 0.03, wide, y1 - 0.045, 0, GLOSS);
+  } else if (face === 'split') {
+    // Thin running lights above, headlamps down in the bumper.
+    flat(0.014, gap * 0.3, wide * 0.95, y1 - gap * 0.24, 0, GLOSS);
+    if (d < 2) for (let i = -5; i <= 5; i++) flat(0.022, gap * 0.26, 0.018, y1 - gap * 0.24, i * wide * 0.082, { color: '#7b8287', shine: 0.8 });
+    for (const s of [1, -1]) { flat(0.016, gap * 0.34, 0.24, frontLow + gap * 0.4, s * (wn - 0.13), BLACK); flat(0.026, 0.1, 0.17, frontLow + gap * 0.44, s * (wn - 0.13), LAMP); }
+    flat(0.014, gap * 0.16, wide * 0.8, frontLow + gap * 0.14, 0, { color: '#8b9196', shine: 0.7 });
+  } else if (face === 'bar') {
+    // One line of light from side to side.
+    flat(0.016, 0.03, wn * 1.9, y1 - 0.026, 0, LAMP);
+    plate([[wide * 0.36, low0], [wide * 0.46, frontLow + gap * 0.3]], BLACK, 0.012);
+    for (const s of [1, -1]) { flat(0.012, 0.15, 0.13, frontLow + gap * 0.5, s * (wn - 0.09), GLOSS); if (d < 2) flat(0.02, 0.05, 0.08, frontLow + gap * 0.56, s * (wn - 0.09), LAMP); }
+  } else if (face === 'claw') {
+    for (const s of [1, -1]) { flat(0.013, gap * 0.52, 0.09, y1 - gap * 0.3, s * (wn - 0.055), GLOSS); flat(0.02, gap * 0.42, 0.025, y1 - gap * 0.28, s * (wn - 0.05), LAMP); }
+    plate([[wide * 0.3, low0], [wide * 0.52, low0 + 0.04], [wide * 0.36, frontLow + gap * 0.42]], BLACK, 0.012);
+    slats(5, wide * 0.44, wide * 0.36, low0 + 0.03, frontLow + gap * 0.42, { color: '#3b4045', shine: 0.5 });
+  } else if (face === 'electric') {
     flat(0.012, gap * 0.24, wide * 1.05, frontLow + gap * 0.2, 0, BLACK);
     if (c.straight) flat(0.02, 0.03, wn * 1.96, y1 + 0.01, 0, LAMP);
   } else if (face === 'sport') {
@@ -510,7 +556,7 @@ function fittings(h: Hull, d: Detail): THREE.BufferGeometry[] {
       flat(0.014, 0.115, 0.31, y, 0, { color: '#f2f3f1', shine: 0.35 }, x);
       if (d === 0) { flat(0.018, 0.05, 0.22, y - 0.008, 0, { color: '#20345f' }, x); flat(0.018, 0.012, 0.13, y + 0.038, 0, { color: '#b0322b' }, x); }
     }
-    if (face !== 'electric' && c.extra !== 'robotaxi') for (const s of c.pull > 9 ? [1, -1] : [1]) parts.push(piece(new THREE.CylinderGeometry(0.034, 0.034, 0.12, d ? 8 : 14).rotateZ(Math.PI / 2).translate(tail + 0.02, backLow + 0.02, s * wt * 0.68), CHROME));
+    if (face !== 'electric' && face !== 'bar' && c.extra !== 'robotaxi') for (const s of c.pull > 9 ? [1, -1] : [1]) parts.push(piece(new THREE.CylinderGeometry(0.034, 0.034, 0.12, d ? 8 : 14).rotateZ(Math.PI / 2).translate(tail + 0.02, backLow + 0.02, s * wt * 0.68), CHROME));
     // Doors, handles, fuel flap and mirrors.
     const line = (x: number, from: number, to: number) => { for (const s of [1, -1]) parts.push(piece(sheet((u, v) => { const y = lerp(from, to, v); return [x + (u - 0.5) * 0.011, y, s * (h.side(x, y) + 0.007)]; }, 1, d ? 5 : 16, s < 0), { color: '#0a0b0c' })); };
     const doors = (c.doors ?? [c.cabin[0] - 0.42, (c.cabin[0] + c.cabin[3]) / 2 + 0.05, c.cabin[3] + 0.42]).filter((x) => c.axles.every((a) => Math.abs(x - a) > h.arch * 0.75));
