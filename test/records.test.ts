@@ -15,6 +15,15 @@ test('a measured height replaces a guess, but not one somebody mapped', () => {
   expect(mapped.height).toBe(12);
 });
 
+test('the hall round the foot of a tower is not given the height of the tower', () => {
+  const tower = make({ id: 'way/2', height: 171, rings: [[[1, 1], [9, 1], [9, 9], [1, 9]]] });
+  const [hall, alone] = [make({ estimated: true }), make({ estimated: true })];
+  addRecords([hall, tower], records([161, 1983, 'COMO', 41, 0]));
+  addRecords([alone], records([161, 1983, 'COMO', 41, 0]));
+  expect(hall.height).toBe(9);
+  expect(alone.height).toBe(161);
+});
+
 test('a building looks the same in every district, whatever its place in the list', () => {
   const b = make({ year: 1895, use: 'home' });
   expect(look(b, 3)).toEqual(look(b, 900));

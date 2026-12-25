@@ -32,14 +32,38 @@ export interface Records {
   landmarks: Record<string, Landmark>;
 }
 
+/** How much of one building stands under others, from 0 to 1. */
+function covered(b: Building, others: Building[]): number {
+  const ring = b.rings[0];
+  const span = (r: Point[], k: number): Point => [Math.min(...r.map((p) => p[k])), Math.max(...r.map((p) => p[k]))];
+  const [[x0, x1], [y0, y1]] = [span(ring, 0), span(ring, 1)];
+  const near = others.filter(({ rings: [o] }) => {
+    const [[a0, a1], [b0, b1]] = [span(o, 0), span(o, 1)];
+    return o !== ring && a0 < x1 && a1 > x0 && b0 < y1 && b1 > y0;
+  });
+  if (!near.length) return 0;
+  const N = 12;
+  let [all, under] = [0, 0];
+  for (let i = 0; i < N * N; i++) {
+    const [x, y] = [x0 + (((i % N) + 0.5) / N) * (x1 - x0), y0 + ((Math.floor(i / N) + 0.5) / N) * (y1 - y0)];
+    if (!contains(ring, x, y)) continue;
+    all++;
+    if (near.some((o) => contains(o.rings[0], x, y))) under++;
+  }
+  return all ? under / all : 0;
+}
+
 /** Adds what's on record to the buildings. A height somebody mapped by hand wins over a measured one. */
 export function addRecords(buildings: Building[], records: Records | null): void {
   if (!records) return;
+  const mapped = buildings.filter((b) => !b.estimated && b.height > 20);
   for (const b of buildings) {
     const known = records.buildings[b.id];
     if (known) {
       const [height, year, use, storeys, units] = known;
-      if (height && b.estimated && height > b.base + 0.5) {
+      // A measurement covers a whole site, so by a tower it's the tower's, not that of the hall round its foot.
+      const tower = b.estimated && height > b.height + 15 && covered(b, mapped.filter((o) => o.height > height - 4)) > 0.5;
+      if (height && b.estimated && height > b.base + 0.5 && !tower) {
         b.height = height;
         if (b.spire) b.spire = Math.min(b.spire, height - b.base);
         delete b.estimated;
