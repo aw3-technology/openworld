@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { dog } from './dog.ts';
 import { type Figure, seated } from './figures.ts';
 import { BODY, COAT, EYE, HEAD, LEGS, LID, PLAIN, RIDING, SKIN, WHEEL } from './joints.ts';
 
@@ -508,11 +509,11 @@ export function tailor(f: Figure, cell: number, face: number): Geo {
     if (fine && f.top !== 'suit' && !f.over) for (let k = 0; k < 4; k++) g.push(tube([[0.03 + k * 0.016, 0.088 - k * 0.0075, toe - 0.014], [0.034 + k * 0.016, 0.0925 - k * 0.0075, toe], [0.03 + k * 0.016, 0.088 - k * 0.0075, toe + 0.014]], [0.0022, 0.0024, 0.0022], 4, { ...leg, color: shoes === '#e9e7e1' ? '#8d8a84' : '#ece9e2' }));
 
     // Something held keeps that arm bent and nearly still.
-    const holds = (s > 0 && (f.with === 'coffee' || f.with === 'phone')) || f.with === 'baby' || f.with === 'frame' || (s > 0 && f.with === 'white cane');
+    const holds = (s > 0 && (f.with === 'coffee' || f.with === 'phone')) || f.with === 'baby' || f.with === 'frame' || (s > 0 && (f.with === 'white cane' || f.with === 'umbrella')) || f.with === 'pushchair' || (s < 0 && f.with === 'guide dog');
     const out = s * (0.178 * w + heavy * 0.012);
-    const arm: Look = { swing: holds ? -s * 0.12 : -s * 0.75, hinge: 1.42 };
+    const arm: Look = { swing: f.with === 'umbrella' && s > 0 || f.with === 'pushchair' ? 0 : holds ? -s * 0.12 : -s * 0.75, hinge: 1.42 };
     const elbow: V = [holds ? -0.03 : -0.022, 1.145, out * 1.14 + s * 0.01];
-    const wrist: V = f.with === 'phone' && s > 0 ? [0.215, 1.255, out * 0.62] : f.with === 'coffee' && s > 0 ? [0.2, 1.165, out * 0.92] : f.with === 'baby' ? [0.19, 1.13 + s * 0.05, out * 0.42] : f.with === 'frame' ? [0.225, 0.985, out * 1.12] : holds ? [0.17, 1.02, out * 0.95] : [0.028, 0.925, out * 1.16];
+    const wrist: V = f.with === 'phone' && s > 0 ? [0.215, 1.255, out * 0.62] : f.with === 'coffee' && s > 0 ? [0.2, 1.165, out * 0.92] : f.with === 'baby' ? [0.19, 1.13 + s * 0.05, out * 0.42] : f.with === 'frame' ? [0.225, 0.985, out * 1.12] : f.with === 'umbrella' ? [0.2, 1.215, out * 0.72] : f.with === 'pushchair' ? [0.2, 1.03, out * 0.95] : f.with === 'guide dog' ? [0.06, 0.93, out * 1.3] : holds ? [0.17, 1.02, out * 0.95] : [0.028, 0.925, out * 1.16];
     const between = (a: V, b: V, t: number): V => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
     const shoulder: V = [-0.006, 1.394, out * 0.955];
     const line: V[] = [[-0.006, 1.42, out * 0.74], shoulder, between(shoulder, elbow, 0.5), elbow, between(elbow, wrist, 0.45), wrist];
@@ -571,6 +572,64 @@ function carried(f: Figure, fine: boolean, w: number): Geo[] {
   }
   if (f.with === 'baby') return [lump(0.155, 1.235, 0, 0.085, 0.135, 0.112, { color: '#5f7f8c' }, round), lump(0.18, 1.385, 0.012, 0.062, 0.066, 0.058, { kind: SKIN, shine: 0.2 }, round), lump(0.172, 1.4, 0.012, 0.064, 0.062, 0.062, { color: '#f0dfb8' }, round), ...(fine ? [...[-1, 1].map((s) => lump(0.238, 1.382, 0.012 + s * 0.02, 0.004, 0.0045, 0.0045, { color: '#17110e', shine: 0.8 }, 6)), lump(0.243, 1.37, 0.012, 0.005, 0.005, 0.006, { kind: SKIN }, 6)] : []), ...[-1, 1].flatMap((s) => [tube([[0.12, 1.33, s * 0.09], [0.1, 1.43, s * 0.105 * w], [0.0, 1.484, s * 0.11 * w], [-0.1, 1.4, s * 0.09]], [0.02, 0.022, 0.022, 0.02], 7, { color: '#4f6c78' }, { cuts: fine ? 4 : 1 }), lump(0.175, 1.115, s * 0.1, 0.026, 0.05, 0.024, { color: '#f0dfb8' }, 8)])];
   if (f.with === 'white cane') return [rod([0.27, 1.02, out * 0.95], [0.86, 0.24, out * 0.35], 0.0075, { ...still, color: '#f4f4f2', shine: 0.4 }), rod([0.86, 0.24, out * 0.35], [1.02, 0.03, out * 0.17], 0.0078, { ...still, color: '#c9252b', shine: 0.4 }), rod([0.2, 1.11, out * 1.02], [0.27, 1.02, out * 0.95], 0.012, { ...still, color: '#17181b' })];
+  if (f.with === 'umbrella') {
+    // Eight ribs, with the cloth dipping between them and drawn in at the tips.
+    const [x, z] = [0.262, out * 0.7];
+    const [top, wide, n] = [2.13, 0.53, fine ? 32 : 16];
+    const [ux, uz] = [x - 0.13, z - 0.04];
+    const cover = (drop: number) => {
+      const pos: number[] = [];
+      const index: number[] = [];
+      const rings = fine ? 7 : 3;
+      for (let r = 0; r <= rings; r++) for (let i = 0; i < n; i++) {
+        const [t, a] = [r / rings, (i / n) * PI * 2];
+        const rib = Math.abs(Math.cos(a * 4));
+        const reach = t * wide * (1 - (1 - rib) * 0.085 * t);
+        pos.push(ux + Math.cos(a) * reach, top - drop - 0.2 * t * t - (1 - rib) * 0.012 * t, uz + Math.sin(a) * reach);
+        if (r < rings) { const [p, q] = [r * n + i, r * n + ((i + 1) % n)]; index.push(...(drop ? [p, q, p + n, q, q + n, p + n] : [p, p + n, q, q, p + n, q + n]).reverse()); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(index);
+      g.computeVertexNormals();
+      return g;
+    };
+    const held: Look = { hinge: BODY };
+    const c = f.cloth ?? '#1c1e22';
+    return [
+      dress(cover(0), { ...held, color: c, shine: 0.25 }), dress(cover(0.004), { ...held, color: `#${new THREE.Color(c).multiplyScalar(0.55).getHexString()}` }),
+      tube([[x, 1.13, z], [x - 0.02, 1.35, z - 0.006], [ux, top + 0.05, uz]], [0.007, 0.0065, 0.004], fine ? 8 : 5, { ...held, color: '#8f959b', shine: 0.8 }),
+      tube([[x - 0.045, 1.09, z], [x - 0.03, 1.055, z], [x - 0.004, 1.06, z], [x, 1.12, z], [x - 0.004, 1.25, z]], [0.011, 0.012, 0.012, 0.0125, 0.0115], fine ? 9 : 5, { ...held, color: '#3a2618', shine: 0.4 }, { cuts: fine ? 4 : 1 }),
+      ...(fine ? Array.from({ length: 8 }, (_, k) => { const a = (k / 8) * PI * 2; const [cx, cz] = [Math.cos(a), Math.sin(a)]; return rod([ux + cx * 0.24, top - 0.052, uz + cz * 0.24], [ux + cx * 0.02, top - 0.3, uz + cz * 0.02], 0.0028, { ...held, color: '#a4aab0', shine: 0.8 }); }) : []),
+    ];
+  }
+  if (f.with === 'pushchair') {
+    const steel: Look = { color: '#3a3e44', shine: 0.6, hinge: RIDING };
+    const cloth: Look = { color: f.cloth ?? '#2f4858', hinge: RIDING };
+    const wheel = (x: number, z: number, r: number) => [dress(new THREE.TorusGeometry(r - 0.012, 0.015, fine ? 6 : 4, fine ? 22 : 9).translate(x, r, z), { color: '#17181b', hinge: RIDING }), dress(new THREE.CylinderGeometry(r * 0.6, r * 0.6, 0.018, fine ? round : 6).rotateX(PI / 2).translate(x, r, z), { color: '#8d9399', shine: 0.6, hinge: RIDING })];
+    const hood = dress(new THREE.SphereGeometry(0.235, fine ? 20 : 9, fine ? 10 : 5, 0, PI * 2, 0, 1.45).scale(1, 0.95, 0.86).rotateZ(0.42).translate(0.56, 0.86, 0), cloth);
+    return [
+      ...[-1, 1].flatMap((s) => [...wheel(0.52, s * 0.25, 0.135), ...wheel(1.02, s * 0.2, 0.095), tube([[0.27, 1.03, s * 0.2], [0.4, 0.86, s * 0.22], [0.62, 0.55, s * 0.22], [1.0, 0.13, s * 0.2]], [0.011, 0.011, 0.011, 0.01], 7, steel, { cuts: 3 }), rod([0.52, 0.14, s * 0.23], [0.72, 0.62, s * 0.22], 0.011, steel)]),
+      rod([0.27, 1.03, -0.21], [0.27, 1.03, 0.21], 0.015, { color: '#1b1c1f', hinge: RIDING }), rod([0.52, 0.135, -0.25], [0.52, 0.135, 0.25], 0.009, steel),
+      // A seat like a scoop, with whoever's in it tucked under a blanket.
+      tube([[0.5, 0.92, 0], [0.55, 0.64, 0], [0.72, 0.53, 0], [0.92, 0.5, 0]], [0.1, 0.13, 0.125, 0.09], fine ? 16 : 8, cloth, { wide: 1.5, cuts: fine ? 4 : 1 }), hood,
+      lump(0.68, 0.86, 0, 0.07, 0.074, 0.068, { kind: SKIN, hinge: RIDING, shine: 0.2 }, round), lump(0.664, 0.885, 0, 0.074, 0.066, 0.075, { color: '#e2c24e', hinge: RIDING }, round),
+      lump(0.78, 0.69, 0, 0.15, 0.1, 0.13, { color: '#c9dbe0', hinge: RIDING }, round), lump(0.93, 0.6, 0, 0.09, 0.07, 0.12, { color: '#c9dbe0', hinge: RIDING }, round),
+      ...(fine ? [-1, 1].map((s) => lump(0.747, 0.868, s * 0.024, 0.005, 0.006, 0.006, { color: '#17110e', shine: 0.8, hinge: RIDING }, 6)) : []),
+      dress(new THREE.BoxGeometry(0.3, 0.12, 0.34).translate(0.7, 0.29, 0), { color: '#23262b', hinge: RIDING }),
+    ];
+  }
+  if (f.with === 'guide dog') {
+    // A Labrador in a working harness, half a step ahead on the left.
+    const z = -(out * 1.3 + 0.16);
+    const fur: Look = { color: '#d9b778', hinge: RIDING };
+    const lab = fine ? [dog('#d9b778', '#ead3a4', 'down', 0.92).translate(0.42, 0, z)] : [
+      tube([[0.14, 0.46, z], [0.4, 0.47, z], [0.64, 0.46, z], [0.8, 0.68, z]], [0.1, 0.12, 0.13, 0.07], 7, fur), lump(0.86, 0.735, z, 0.095, 0.08, 0.075, fur, 7), lump(0.97, 0.69, z, 0.07, 0.04, 0.04, { ...fur, color: '#ead3a4' }, 6), rod([0.08, 0.52, z], [-0.11, 0.7, z], 0.022, fur),
+      ...[[0.576, 1, 1], [0.576, -1, -1], [0.144, 1, -1], [0.144, -1, 1]].map(([x, s, swing]) => rod([x, 0.42, z + s * 0.07], [x, 0.01, z + s * 0.07], 0.032, { ...fur, swing: swing * 0.8, hinge: 0.42 })),
+    ];
+    const strap: Look = { color: '#f2f0ea', shine: 0.2, hinge: RIDING };
+    return [...lab, dress(new THREE.TorusGeometry(0.142, 0.014, 5, fine ? 20 : 10).scale(1, 1.05, 1).rotateY(PI / 2).translate(0.53, 0.465, z), strap), dress(new THREE.BoxGeometry(0.2, 0.03, 0.15).translate(0.44, 0.61, z), { color: '#e2e34a', hinge: RIDING, shine: 0.6 }), ...[-1, 1].map((s) => rod([0.5, 0.56, z + s * 0.12], [0.115, 0.93, -(out * 1.3) + s * 0.05], 0.0085, { ...strap, color: '#2a2b2e' })), rod([0.115, 0.93, -(out * 1.3) - 0.05], [0.115, 0.93, -(out * 1.3) + 0.05], 0.013, { ...strap, color: '#2a2b2e' })];
+  }
   if (f.with === 'frame') {
     const steel: Look = { color: '#a9b0b6', shine: 0.8, hinge: RIDING };
     const z = 0.27;

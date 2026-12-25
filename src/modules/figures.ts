@@ -179,7 +179,9 @@ export interface Figure {
   soft?: boolean;
   bag?: boolean;
   /** Something in the hand, on the ears, or on the front. */
-  with?: 'coffee' | 'phone' | 'headphones' | 'baby' | 'white cane' | 'frame' | 'wheelchair' | 'tote';
+  with?: 'coffee' | 'phone' | 'headphones' | 'baby' | 'white cane' | 'frame' | 'wheelchair' | 'tote' | 'umbrella' | 'pushchair' | 'guide dog';
+  /** The colour of an umbrella or a pushchair. */
+  cloth?: string;
   shoes?: string;
   /** Height, where 1 is about 1.75 metres. Children have larger heads for their size. */
   size?: number;
@@ -206,7 +208,14 @@ export const FIGURES: Figure[] = [
   { hair: 'short', top: 'hoodie', hairColor: '#5a3820', broad: 1.04, with: 'wheelchair', shoes: '#2f5f8a' },
   { hair: 'curly', top: 'jacket', hairColor: '#3a2a20', broad: 1, with: 'white cane', shoes: '#33302e' },
   { hair: 'bun', top: 'hoodie', hairColor: '#8a4a24', broad: 0.9, soft: true, with: 'coffee', glasses: true },
+  { hair: 'long', top: 'jacket', hairColor: '#4a2c1a', broad: 0.92, soft: true, with: 'pushchair', cloth: '#2f4858' },
+  { hair: 'short', top: 'jacket', hairColor: '#6a5a4c', broad: 1.02, glasses: true, with: 'guide dog', shoes: '#3a3633' },
 ];
+/** Those who put up an umbrella when it rains, by their place in the list, with its colour. */
+const BROLLIES: [number, string][] = [[0, '#1c1e22'], [1, '#8e2f33'], [3, '#d9b13f'], [5, '#1a2233'], [7, '#4f7f86'], [10, '#2f5a43'], [2, '#25272c'], [11, '#b9566f'], [14, '#20222a'], [19, '#3f6fa3']];
+/** Where each of them is again further down the list, umbrella up. */
+export const SHELTERED = new Map(BROLLIES.map(([who], i) => [who, FIGURES.length + i]));
+FIGURES.push(...BROLLIES.map(([who, cloth]): Figure => ({ ...FIGURES[who], with: 'umbrella', cloth })));
 
 /** The same person sitting down, for benches, tables and desks. Feet stay near the ground. */
 export function seated(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -276,6 +285,9 @@ function sketch(f: Figure): THREE.BufferGeometry {
       dress(new THREE.BoxGeometry(0.24, 0.07, 0.085).translate(0.035, 0.035, s * 0.088), PLAIN, f.shoes ?? '#d8d5cd', s, 0.9),
     );
   }
+  if (f.with === 'umbrella') parts.push(dress(new THREE.ConeGeometry(0.52, 0.22, 8, 1, true).translate(0.1, 2.04, 0.08), PLAIN, f.cloth!));
+  if (f.with === 'pushchair') parts.push(dress(new THREE.BoxGeometry(0.62, 0.5, 0.42).translate(0.72, 0.6, 0), PLAIN, f.cloth!));
+  if (f.with === 'guide dog') parts.push(dress(new THREE.BoxGeometry(0.75, 0.24, 0.2).translate(0.45, 0.5, -0.48), PLAIN, '#d9b778'), ...[0.2, 0.72].map((x) => dress(new THREE.BoxGeometry(0.06, 0.4, 0.16).translate(x, 0.2, -0.48), PLAIN, '#d9b778')));
   if (f.with !== 'wheelchair') return mergeGeometries(parts);
   const wheels = [-1, 1].map((s) => dress(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 6).rotateX(Math.PI / 2).translate(-0.02, 0.3, s * 0.29), PLAIN, '#1d1f22'));
   return mergeGeometries([seated(mergeGeometries(parts)), dress(new THREE.BoxGeometry(0.05, 0.5, 0.46).translate(-0.2, 0.72, 0), PLAIN, '#26292d'), ...wheels]);

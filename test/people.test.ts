@@ -4,6 +4,7 @@ import { figureGeometry, FIGURES, seated } from '../src/modules/figures.ts';
 import { BODY, HEAD, LID, RIDING, SEATED } from '../src/modules/joints.ts';
 import { ROLES } from '../src/modules/roles.ts';
 import { roadTop } from '../src/modules/fronts.ts';
+import { crowdOf, whoIs } from '../src/modules/crowd.ts';
 import { wingMaterial } from '../src/modules/fauna.ts';
 import { evenly } from '../src/modules/joints.ts';
 import { cross, crossings } from '../src/sim/flow.ts';
@@ -17,7 +18,7 @@ test('everyone stands on the ground, at a height people are', () => {
     const g = figureGeometry(f, cell);
     g.computeBoundingBox();
     expect(Math.abs(g.boundingBox!.min.y), JSON.stringify(f)).toBeLessThan(0.03);
-    expect(g.boundingBox!.max.y).toBeLessThan(2.05);
+    expect(g.boundingBox!.max.y).toBeLessThan(f.with === 'umbrella' ? 2.25 : 2.05);
     if (f.with !== 'wheelchair') expect(g.boundingBox!.max.y).toBeGreaterThan(1.72);
     for (const v of g.getAttribute('position').array) if (Number.isNaN(v)) throw new Error('a corner is nowhere');
     for (const v of g.getAttribute('normal').array) if (Number.isNaN(v)) throw new Error('a corner faces nowhere');
@@ -82,4 +83,22 @@ test('birds still beat their wings, which hang on the walking code', () => {
   const shader = { vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, uniforms: {} };
   wingMaterial().onBeforeCompile(shader as never, null as never);
   expect(shader.vertexShader).toContain('abs(transformed.z) * sin(stride)');
+});
+
+test('umbrellas go up in the rain, and each district has its own crowd', () => {
+  const count = (place: string, wet: number, is: (f: (typeof FIGURES)[number]) => boolean) => {
+    const crowd = crowdOf(place);
+    return Array.from({ length: 1000 }, (_, i) => FIGURES[whoIs(crowd, i / 1000, wet)]).filter(is).length;
+  };
+  const sheltered = (f: (typeof FIGURES)[number]) => f.with === 'umbrella';
+  expect(count('mission', 0, sheltered)).toBe(0);
+  expect(count('mission', 1, sheltered)).toBeGreaterThan(400);
+  // Only the umbrella changes: they're still the same person.
+  const crowd = crowdOf('mission');
+  for (let i = 0; i < 1000; i++) {
+    const [dry, wet] = [0, 1].map((w) => FIGURES[whoIs(crowd, i / 1000, w)]);
+    expect([wet.hair, wet.top, wet.hairColor]).toEqual([dry.hair, dry.top, dry.hairColor]);
+  }
+  const suits = (f: (typeof FIGURES)[number]) => f.top === 'suit';
+  expect(count('downtown-san-francisco', 0, suits)).toBeGreaterThan(count('mission', 0, suits) * 4);
 });

@@ -25,7 +25,7 @@ import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
 import { anyCar, CAR_KINDS, livery } from '../modules/cars.ts';
-import { CAR_SHAPES, WALKER_SHAPES } from '../modules/crowd.ts';
+import { CAR_SHAPES, crowdOf, WALKER_SHAPES, whoIs } from '../modules/crowd.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, WATER_Y, type City, type Coming, type Kerbs, type Laid, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
@@ -79,8 +79,6 @@ const WALKER_RANGE = 260;
 /** How finely to draw what's within `to` metres, and how many of each kind at most. Any more get the next one down. */
 const CAR_DETAIL = [{ to: 16, max: 4 }, { to: 70, max: 24 }, { to: CAR_RANGE, max: 120 }].map((d, i) => ({ shape: CAR_SHAPES[i], ...d }));
 const LIVERY = CAR_KINDS.map((k) => { const c = livery(k); return c ? new THREE.Color(c) : null; });
-/** Who's out walking: mostly the first ten, with fewer of those further down the list. */
-const CROWD = FIGURES.flatMap((f, i) => Array<number>(f.with === 'wheelchair' || f.with === 'white cane' || f.with === 'frame' ? 1 : f.child ? 2 : i < 10 ? 5 : 4).fill(i));
 const WALKER_DETAIL = [{ to: 20, max: 12 }, { to: 70, max: 36 }, { to: WALKER_RANGE, max: 90 }].map((d, i) => ({ shape: WALKER_SHAPES[i], ...d }));
 
 /** Buildings laid out by hand. Add one here and people can walk into it. */
@@ -187,6 +185,8 @@ export class PlaceScene {
   private water!: THREE.MeshStandardMaterial;
   /** 0 is dry ground, 1 is standing water. */
   private wet = { value: 0 };
+  /** Who walks here, for picking from at random. */
+  private crowd: number[] = [];
   private mirror: THREE.PMREMGenerator | null = null;
   private skyScene = new THREE.Scene();
   private mirrored = '';
@@ -269,6 +269,7 @@ export class PlaceScene {
     }
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [];
+    this.crowd = crowdOf(place.id);
     for (const { shape, max } of WALKER_DETAIL) for (const figure of FIGURES) {
       this.people.push(this.addInstances(shared(`${FIGURES.indexOf(figure)} on foot ${max}`, () => shape(figure)), max, true));
       yield;
@@ -901,7 +902,11 @@ export class PlaceScene {
           roughnessFactor = mix(roughnessFactor, 0.04, puddle);
           if (wild) roughnessFactor = 1.0;`)
         .replace('#include <normal_fragment_maps>', `vec3 lift = normalize(vUp + vec3(bump.x, 0.0, bump.y) * (1.0 - puddle) * 0.9);
-          normal = normalize((viewMatrix * vec4(lift, 0.0)).xyz);`);
+          normal = normalize((viewMatrix * vec4(lift, 0.0)).xyz);`)
+        // Seen at a low angle, wet ground mirrors the dark foot of whatever's across the street, not the bright sky.
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          float open = smoothstep(0.02, 0.75, abs(dot(normal, normalize(vViewPosition))));
+          reflectedLight.indirectSpecular *= mix(1.0, mix(0.2, 1.0, open), uWet);`);
     };
     const meshes = [...roads.ground, ...this.city.ground].map((g) => new THREE.Mesh(unpack(g), material));
     const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
@@ -1203,7 +1208,7 @@ export class PlaceScene {
         // Out of sight, with room for a shadow to reach back into view.
         this.around.center.set(p.east, up, -p.north);
         if (away > 40 && !this.view.intersectsSphere(this.around)) return;
-        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : CROWD[Math.floor(hash(l.seed * 1.9 + i * 7) * CROWD.length)];
+        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : whoIs(this.crowd, hash(l.seed * 1.9 + i * 7), this.wet.value);
         let level = detail.findIndex((d) => away <= d.to);
         while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
         const which = level * kinds + kind;
