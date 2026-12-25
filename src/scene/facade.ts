@@ -85,7 +85,24 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
         float along = dot(vSpot, along3);
         float grime = texture2D(uNoise, vec2(along / 38.0, vSpot.y / 90.0)).r - 0.5;
         float streak = texture2D(uNoise, vec2(along / 5.0, vSpot.y / 70.0)).r - 0.5;
-        if (vWall.x < -1.5) {
+        if (vWall.x < -2.5) {
+          // Pitched roofs: rows of shingles, or of clay barrel tiles that stand up enough to catch the light.
+          vec2 down = normalize(outward.xz + 1e-5);
+          float across = dot(vSpot.xz, vec2(-down.y, down.x));
+          float up = vSpot.y / max(0.2, length(outward.xz));
+          bool tile = vWall.w > 0.5;
+          vec2 q = tile ? vec2(across / 0.26, up / 0.4) : vec2(across / 0.34, up / 0.2);
+          vec2 qw = fwidth(q);
+          float fine = 1.0 - smoothstep(0.25, 0.8, max(qw.x, qw.y));
+          float rowOf = floor(q.y);
+          vec2 one = vec2(floor(q.x + (tile ? 0.0 : 0.5 * mod(rowOf, 2.0))), rowOf);
+          float tone = wHash(vec3(one, 3.0)) - 0.5;
+          float worn = texture2D(uNoise, vec2(across, up) / 19.0).r - 0.5;
+          diffuseColor.rgb *= 1.0 + tone * (tile ? 0.34 : 0.2) * fine + worn * 0.45;
+          diffuseColor.rgb *= 1.0 - fine * 0.34 * (1.0 - smoothstep(0.0, 0.24, fract(q.y)));
+          if (tile) diffuseColor.rgb *= 1.0 - fine * 0.4 * pow(abs(fract(q.x) - 0.5) * 2.0, 3.0);
+          bump = vec3(tile ? sin(fract(q.x) * 6.2832) * 0.5 * fine : 0.0, 0.0, 0.82);
+        } else if (vWall.x < -1.5) {
           float patchy = texture2D(uNoise, vSpot.xz / 23.0).r - 0.5;
           float seam = line(fract(vSpot.x / 2.4), 0.5, 0.012, fwidth(vSpot.x / 2.4)) * (1.0 - smoothstep(0.1, 0.4, fwidth(vSpot.x / 2.4)));
           diffuseColor.rgb *= mix(vec3(1.0), mix(matColour(5.0, vSpot.xz / 3.7), matColour(5.0, vSpot.zx / 13.1), 0.55), 0.6) * (1.0 + patchy * 0.6 - seam * 0.16);
@@ -106,6 +123,8 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
             diffuseColor.rgb *= 1.0 - step(vWall.w, 1.5) * 0.26 * line(fract(lap), 0.04, 0.05, lapW) * (1.0 - smoothstep(0.25, 0.7, lapW));
           }
           diffuseColor.rgb *= 1.0 - cut * 0.3;
+          // The end of a brick house is brick right up to the ridge.
+          if (diffuseColor.r > diffuseColor.b * 3.2 && abs(outward.y) < 0.5) { diffuseColor.rgb *= matColour(3.0, vec2(along, vSpot.y) / 2.6); bump = matSurface(3.0, vec2(along, vSpot.y) / 2.6); }
         } else {
           vec2 g = vWall.xy; vec2 f = fract(g); vec2 cell = floor(g + 0.0001); vec2 w = fwidth(g) + 0.0005;
           float seed = abs(vWall.z);
@@ -285,7 +304,12 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
       )
       .replace(
         '#include <opaque_fragment>',
-        `if (pane > 0.001) {
+        `// The moon gives glass and painted frames a soft gleam. At full strength it would outshine every lamp.
+        vec3 gleam = reflectedLight.directSpecular;
+        float brightest = 40.0 * pow(0.004, uNight);
+        gleam *= brightest / (brightest + max(gleam.r, max(gleam.g, gleam.b)));
+        outgoingLight += gleam - reflectedLight.directSpecular;
+        if (pane > 0.001) {
           vec3 away = normalize(vSpot - cameraPosition);
           vec3 n = normalize(outward + along3 * tilt.x + vec3(0.0, tilt.y, 0.0));
           vec3 r = reflect(away, n);
@@ -303,7 +327,7 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           sky = mix(sky, opposite, 1.0 - smoothstep(roofline - edge, roofline + edge, r.y));
           float facing = max(dot(-away, n), 0.0);
           float mirror = 0.17 + 0.80 * pow(1.0 - facing, 4.0);
-          vec3 glassLight = inside * (1.0 - mirror) + sky * mirror * mix(1.0, 0.8, uNight) + reflectedLight.directSpecular;
+          vec3 glassLight = inside * (1.0 - mirror) + sky * mirror * mix(1.0, 0.8, uNight) + gleam;
           outgoingLight = mix(outgoingLight, glassLight, pane);
         }
         #include <opaque_fragment>`,

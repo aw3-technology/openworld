@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Point } from '../geo/types.ts';
 import type { HallPlan, Rect, Spot } from '../scene/hall.ts';
 import { floorTexture, lit, materials } from '../scene/interior.ts';
-import { merge, piece } from '../scene/shapes.ts';
+import { cuboid, merge, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
 import { brick } from './hillstone.ts';
 
@@ -32,18 +32,18 @@ const STEEL = '#4b4843';
 const OAK = '#b98f62';
 const SAGE = '#6f8f80';
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0.1, glow?: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color, shine, glow });
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0.1, glow?: string) => piece(cuboid(w, h, d, x, y, z), { color, shine, glow });
 /** The same, from corner to corner. */
-const block = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: string, shine = 0.1, glow?: string) => box(x1 - x0, y1 - y0, z1 - z0, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, color, shine, glow);
-const tube = (r: number, h: number, x: number, y: number, z: number, color: string, r2 = r, shine = 0.2, glow?: string) => piece(new THREE.CylinderGeometry(r2, r, h, r > 0.3 ? 20 : r > 0.12 ? 12 : r > 0.03 ? 6 : 4).translate(x, y, z), { color, shine, glow });
-const ball = (r: number, x: number, y: number, z: number, color: string, flat = 1, shine = 0.1, glow?: string) => piece(new THREE.SphereGeometry(r, r > 0.1 ? 12 : 6, r > 0.1 ? 8 : 4).scale(1, flat, 1).translate(x, y, z), { color, shine, glow });
+export const block = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: string, shine = 0.1, glow?: string) => box(x1 - x0, y1 - y0, z1 - z0, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, color, shine, glow);
+export const tube = (r: number, h: number, x: number, y: number, z: number, color: string, r2 = r, shine = 0.2, glow?: string) => piece(new THREE.CylinderGeometry(r2, r, h, r > 0.3 ? 20 : r > 0.12 ? 12 : r > 0.03 ? 6 : 4).translate(x, y, z), { color, shine, glow });
+export const ball = (r: number, x: number, y: number, z: number, color: string, flat = 1, shine = 0.1, glow?: string) => piece(new THREE.SphereGeometry(r, r > 0.1 ? 12 : 6, r > 0.1 ? 8 : 4).scale(1, flat, 1).translate(x, y, z), { color, shine, glow });
 /** A bar from one point to another. */
-function bar(a: [number, number, number], b: [number, number, number], thick: number, color: string): Geo {
+export function bar(a: [number, number, number], b: [number, number, number], thick: number, color: string): Geo {
   const [p, q] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
   const g = new THREE.BoxGeometry(thick, thick, p.distanceTo(q)).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), q.clone().sub(p).normalize()));
   return piece(g.translate(...p.add(q).multiplyScalar(0.5).toArray()), { color, shine: 0.2 });
 }
-const turned = (list: Geo[], turn: number, x: number, z: number, y = 0) => list.map((g) => g.rotateY(turn).translate(x, y, z));
+export const turned = (list: Geo[], turn: number, x: number, z: number, y = 0) => list.map((g) => g.rotateY(turn).translate(x, y, z));
 
 interface Shop { name: string; sells: Stock; x: number; wide: number; west: boolean }
 type Stock = 'bread' | 'cakes' | 'meat' | 'fish' | 'mushrooms' | 'bottles' | 'books' | 'bowls' | 'coffee' | 'beer' | 'tea' | 'hot' | 'knives' | 'jars' | 'gifts' | 'ice';
@@ -73,7 +73,7 @@ const BAYSIDE: { name: string; from: number; to: number; books?: boolean }[] = [
 const EATS = /bread|cakes|meat|fish|coffee|beer|tea|hot|ice/;
 
 /** Names painted on boards: one picture for all of them, so they cost one draw. */
-class Boards {
+export class Boards {
   private list: { text: string; at: [number, number, number]; turn: number; wide: number; tall: number; ink: string; paper: string }[] = [];
   add(text: string, at: [number, number, number], turn: number, wide: number, tall: number, ink = '#f4efe2', paper = '#2b3a36') {
     this.list.push({ text, at, turn, wide, tall, ink, paper });
@@ -114,7 +114,7 @@ class Boards {
 }
 
 /** Flat floors, given as rectangles. The pattern keeps its real size. */
-function flat(rects: Rect[], y: number, material: THREE.Material): THREE.Mesh {
+export function flat(rects: Rect[], y: number, material: THREE.Material): THREE.Mesh {
   const [p, n, uv]: number[][] = [[], [], []];
   for (const [x0, z0, x1, z1] of rects) for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) {
     p.push(x, y, z);
@@ -214,7 +214,7 @@ const VISITORS = ['diner', 'guest', 'office', 'elder'];
 const someone = (seed: number) => VISITORS[Math.floor(hash(seed) * 4)];
 
 /** Goods on a surface, `wide` along x and `deep` along z, resting at height y. */
-function goods(kind: Stock, wide: number, deep: number, y: number, seed: number): Geo[] {
+export function goods(kind: Stock, wide: number, deep: number, y: number, seed: number): Geo[] {
   const list: Geo[] = [];
   const step = { books: 0.075, bottles: 0.13, beer: 0.14, jars: 0.16, tea: 0.18 }[kind as string] ?? 0.3;
   const rows = Math.max(1, Math.floor(deep / 0.3));
@@ -241,11 +241,11 @@ function goods(kind: Stock, wide: number, deep: number, y: number, seed: number)
   return list;
 }
 
-const chair = (color: string) => [box(0.44, 0.05, 0.44, 0, 0.45, 0, color, 0.3), box(0.05, 0.4, 0.44, -0.2, 0.7, 0, color, 0.3), ...[-1, 1].flatMap((s) => [-1, 1].map((t) => tube(0.018, 0.44, s * 0.18, 0.22, t * 0.18, STEEL)))];
+export const chair = (color: string) => [box(0.44, 0.05, 0.44, 0, 0.45, 0, color, 0.3), box(0.05, 0.4, 0.44, -0.2, 0.7, 0, color, 0.3), ...[-1, 1].flatMap((s) => [-1, 1].map((t) => tube(0.018, 0.44, s * 0.18, 0.22, t * 0.18, STEEL)))];
 /** A soft round seat, stacked in rolls like the ones by the welcome desk. */
 const pouf = (color: string, w = 1) => [piece(new THREE.CapsuleGeometry(0.24, w * 0.7, 4, 12).rotateX(PI / 2).translate(0.08, 0.24, 0), { color }), piece(new THREE.CapsuleGeometry(0.2, w * 0.7, 4, 12).rotateX(PI / 2).translate(0.28, 0.4, 0), { color }), piece(new THREE.CapsuleGeometry(0.19, w * 0.8, 4, 12).rotateX(PI / 2).translate(-0.3, 0.62, 0), { color }), piece(new THREE.CapsuleGeometry(0.21, w * 0.8, 4, 12).rotateX(PI / 2).translate(-0.24, 0.32, 0), { color })];
-const plant = (tall = 1.6) => [tube(0.24, 0.45, 0, 0.23, 0, '#d9d0bf', 0.3), tube(0.025, tall * 0.7, 0, 0.45 + tall * 0.3, 0, '#5b4a38'), ...Array.from({ length: 22 }, (_, i) => piece(new THREE.SphereGeometry(0.2, 6, 4).scale(1, 0.12, 0.45).translate(0.24, 0, 0).rotateZ(0.4 + hash(i) * 0.8).rotateY(i * 2.4).translate(0, 0.55 + (i / 22) * tall * 0.9, 0), { color: i % 3 ? '#3f6a42' : '#5d8a50', shine: 0.3 }))];
-const goldLamp = (x: number, y: number, z: number) => [tube(0.05, 0.02, x, y + 0.01, z, '#c79a4a', 0.05, 0.8), tube(0.009, 0.28, x, y + 0.15, z, '#c79a4a', 0.009, 0.8), tube(0.06, 0.05, x, y + 0.31, z, '#e2b765', 0.045, 0.6, '#ffc66a')];
+export const plant = (tall = 1.6) => [tube(0.24, 0.45, 0, 0.23, 0, '#d9d0bf', 0.3), tube(0.025, tall * 0.7, 0, 0.45 + tall * 0.3, 0, '#5b4a38'), ...Array.from({ length: 22 }, (_, i) => piece(new THREE.SphereGeometry(0.2, 6, 4).scale(1, 0.12, 0.45).translate(0.24, 0, 0).rotateZ(0.4 + hash(i) * 0.8).rotateY(i * 2.4).translate(0, 0.55 + (i / 22) * tall * 0.9, 0), { color: i % 3 ? '#3f6a42' : '#5d8a50', shine: 0.3 }))];
+export const goldLamp = (x: number, y: number, z: number) => [tube(0.05, 0.02, x, y + 0.01, z, '#c79a4a', 0.05, 0.8), tube(0.009, 0.28, x, y + 0.15, z, '#c79a4a', 0.009, 0.8), tube(0.06, 0.05, x, y + 0.31, z, '#e2b765', 0.045, 0.6, '#ffc66a')];
 
 // ---------------------------------------------------------------- Ground floor
 

@@ -5,6 +5,7 @@ import type { Look } from '../ui/phone.ts';
 import type { Point, RouteKind } from '../geo/types.ts';
 import type { Seat } from '../modules/meal.ts';
 import type { Indoors } from './hall.ts';
+import { type Body, type Corners, Springs } from '../sim/springs.ts';
 import type { PlaceScene } from './place.ts';
 import { Rider } from '../modules/rider.ts';
 import { motion, POP, PULL, TRICKS, type TrickId } from '../play/tricks.ts';
@@ -94,6 +95,16 @@ export class Walker {
   onPop: (down: boolean) => void = () => {};
   onTrick: (id: TrickId) => void = () => {};
 
+  private springs = new Springs();
+  /** Set down afresh next time, instead of falling from where it last was. */
+  private settled = false;
+  /** Which way it's really going, which lags behind where it points when the tyres slip. */
+  private heads = 0;
+  /** How hard it's speeding up and cornering, for the springs. */
+  private forces: [along: number, across: number] = [0, 0];
+  /** The camera's height, which smooths out the bumps. */
+  private eye = 0;
+
   constructor(world: PlaceScene, surface: HTMLElement) {
     this.world = world;
     [this.east, this.north] = world.place.spawn;
@@ -152,6 +163,7 @@ export class Walker {
   move(world: PlaceScene, [east, north]: Point) {
     this.world = world;
     [this.east, this.north] = [east, north];
+    this.settled = false;
     world.scene.add(this.body);
     if (this.travel !== 'fly' && !this.model?.flight && !this.room(east, north)) this.land();
   }
@@ -181,6 +193,45 @@ export class Walker {
   jump() {
     if (this.seated) return this.standUp();
     if (this.onFoot && !this.hop) this.rising = 3.6;
+    // Boards and bikes can hop. In a car, Space is the handbrake.
+    if (this.sprung && !this.airborne && !this.skating && ['board', 'bike'].includes(this.model!.group)) this.springs.rise += 2.9;
+  }
+  /** On wheels, with weight and springs. */
+  private get sprung(): boolean {
+    return !!this.model && !this.model.flight && this.travel !== 'sail';
+  }
+  /** Sea-level height of what you're on. */
+  get floorHeight(): number {
+    return this.floor;
+  }
+  /** Off the ground: over a crest, or in the middle of a trick. */
+  get airborne(): boolean {
+    return this.trick !== null || (this.sprung && this.springs.air > 0.06);
+  }
+  /** How hard you just landed, in metres per second. Reading it clears it. */
+  thump(): number {
+    const { thud } = this.springs;
+    this.springs.thud = 0;
+    return this.sprung ? thud : 0;
+  }
+  /** How far the tyres are slipping sideways, in metres per second. */
+  get skid(): number {
+    return this.sprung && !this.airborne ? Math.abs(Math.sin(this.heads - this.facing) * this.speed) : 0;
+  }
+  private get shapeOfRide(): Body {
+    const { size, wheelbase, group } = this.model!;
+    const light = group === 'board' || group === 'bike' || group === 'motorcycle';
+    return { long: wheelbase / 2, wide: light ? 0.3 : size[1] * 0.82, bounce: group === 'board' ? 4.5 : group === 'bike' ? 3.4 : light ? 2.4 : group === 'service' || size[0] > 2.75 ? 1.5 : 1.85 };
+  }
+  /** The road surface under each wheel. */
+  private wheels({ long, wide }: Body): Corners {
+    const [f, r] = [[Math.sin(this.facing), Math.cos(this.facing)], [Math.cos(this.facing), -Math.sin(this.facing)]];
+    return [[1, -1], [1, 1], [-1, -1], [-1, 1]].map(([a, b]) => {
+      const [e, n] = [this.east + f[0] * long * a + r[0] * wide * b, this.north + f[1] * long * a + r[1] * wide * b];
+      const low = this.world.under(e, n, this.stood);
+      if (low > this.world.ground(e, n) + 0.5) return low + 0.02;
+      return this.world.floor(e, n) + (this.world.pavement(e, n) ? 0 : 0.155);
+    }) as Corners;
   }
   get skating() {
     return this.model?.id === 'skateboard' && !this.trip;
@@ -199,12 +250,9 @@ export class Walker {
     } else if (this.trick !== 'ollie' || this.through > 0.3) return;
     this.trick = id;
   }
-  /** In the middle of a trick. */
-  get airborne() {
-    return this.trick !== null;
-  }
   private get fast() {
-    return this.hurry || this.held.has('ShiftLeft') || this.held.has('ShiftRight');
+    // On a phone, the stick pushed right to its rim means flat out.
+    return this.hurry || (!!this.model && Math.hypot(this.stick.x, this.stick.y) > 0.97) || this.held.has('ShiftLeft') || this.held.has('ShiftRight');
   }
   /** Looks about, for controllers. */
   turnView(x: number, y: number) {
@@ -324,6 +372,8 @@ export class Walker {
     for (const v of this.vehicles.values()) v.mesh.visible = false;
     this.model = model;
     this.speed = 0;
+    this.settled = false;
+    this.heads = this.facing;
     this.rider.rest();
     this.bars = this.pedal = 0;
     this.kick = this.trick = null;
@@ -407,22 +457,45 @@ export class Walker {
   /** One set of rules for everything on wheels: it grips, it rolls to a stop, and it won't go through walls. */
   private driving(model: Model, x: number, y: number, dt: number) {
     const top = model.top[this.fast ? 1 : 0];
-    // There's nothing to push against in the air.
     if (this.trick) [x, y] = [x * 0.3, 0];
-    const brake = model.group === 'car' || model.group === 'service' ? 16 : 11;
-    if (y > 0.05) this.speed += (this.speed < 0 ? brake : model.pull * (1 - Math.max(0, this.speed) / (top * y))) * dt;
-    else if (y < -0.05) this.speed -= (this.speed > 0 ? brake : 4 * (1 + Math.min(0, this.speed) / (model.rider ? 2.5 : 6))) * dt;
-    else this.speed *= Math.exp(-dt * 0.55);
+    const legs = model.group === 'board' || model.group === 'bike';
+    const brake = model.group === 'car' || model.group === 'service' ? 12 : 9;
+    const was = this.speed;
+    const flying = this.airborne;
+    const handbrake = !legs && !flying && this.held.has('Space');
+    if (flying) {
+      // Nothing to push against up here.
+      this.speed *= Math.exp(-dt * 0.02);
+    } else {
+      if (handbrake) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 7.5 * dt);
+      else if (y > 0.05) this.speed += (this.speed < 0 ? brake : this.speed > top * y ? -Math.min(3, (this.speed - top * y) * 0.6) : model.pull * (1 - Math.max(0, this.speed) / (top * y))) * dt;
+      else if (y < -0.05) this.speed -= (this.speed > 0 ? brake : 4 * (1 + Math.min(0, this.speed) / (model.rider ? 2.5 : 6))) * dt;
+      else this.speed *= Math.exp(-dt * (legs ? 0.28 : 0.2));
+      // Hills pull you down and hold you back. Standing still, the brakes are on.
+      const hill = -9.8 * Math.sin(this.springs.pitch) * (legs ? 0.45 : 1);
+      if (Math.abs(this.speed) > 0.6 || Math.abs(y) > 0.05) this.speed += (y > 0.05 && this.speed < 4 ? Math.max(hill, -model.pull * 0.75) : hill) * dt;
+      else this.speed = Math.abs(this.speed) < 0.3 ? 0 : this.speed * Math.exp(-dt * 4);
+    }
     if (Math.abs(this.speed) < 0.05 && Math.abs(y) < 0.05) this.speed = 0;
     // Tight turns when slow, and only as hard as the tyres hold when fast.
     const wanted = (this.speed / model.wheelbase) * Math.tan(x * 0.6);
-    const most = Math.min(2.4, 13 / Math.max(1, Math.abs(this.speed)));
-    const turn = THREE.MathUtils.clamp(wanted, -most, most);
-    const tilt = model.rider && model.group !== 'car' ? THREE.MathUtils.clamp(Math.atan((this.speed * turn) / 9.8), -(model.rider.kicks ? 0.34 : 0.6), model.rider.kicks ? 0.34 : 0.6) : -turn * this.speed * 0.004;
+    const grip = model.group === 'service' || model.size[0] > 2.75 ? 7.5 : model.group === 'car' ? 9 + model.pull * 0.25 : 11;
+    const most = Math.min(2.4, (handbrake ? 1.7 : 1) * (grip / Math.max(1, Math.abs(this.speed))));
+    const turn = flying ? 0 : THREE.MathUtils.clamp(wanted, -most, most);
+    if (dt > 0) this.forces = [flying ? 0 : THREE.MathUtils.clamp((this.speed - was) / dt, -12, 12), turn * this.speed];
+    const tilt = model.rider && model.group !== 'car' ? THREE.MathUtils.clamp(Math.atan((this.speed * turn) / 9.8), -(model.rider.kicks ? 0.34 : 0.6), model.rider.kicks ? 0.34 : 0.6) : 0;
     this.roll += (tilt - this.roll) * Math.min(1, dt * 7);
     const facing = this.facing + turn * dt;
     const step = this.speed * dt;
-    this.rolled += step;
+    // Going one way while pointing another is a slide. Tyres pull it straight, unless they're locked.
+    if (!flying) {
+      const slip = Math.atan2(Math.sin(facing - this.heads), Math.cos(facing - this.heads));
+      const kept = slip * Math.exp(-dt * (handbrake ? 1.5 : 60 / (4 + Math.abs(this.speed) * 0.14)));
+      this.heads = facing - THREE.MathUtils.clamp(kept, -0.9, 0.9);
+      this.speed *= Math.exp(-dt * Math.abs(kept) * 0.9);
+    }
+    const heads = Math.abs(this.speed) < 1 ? (this.heads = facing) : this.heads;
+    this.rolled += handbrake ? step * 0.15 : step;
     // Nobody pedals faster than about 100 turns a minute, and they rest when coasting.
     if (model.group === 'bike' && y > 0.05) this.pedal += Math.min(step / 0.85, 10.5 * dt);
     // The bars barely move at speed; the lean does the work.
@@ -431,17 +504,30 @@ export class Walker {
       if (this.kick === null && y > 0.05 && this.speed >= 0 && this.speed < 3.4) this.kick = 0;
       if (this.kick !== null && (this.kick += dt / 0.85) >= 1) this.kick = null;
     }
-    const [e, n] = [this.east + Math.sin(facing) * step, this.north + Math.cos(facing) * step];
     const [long, wide] = [model.size[0] - 0.3, model.size[1] - 0.1];
-    const clear = (a: number) =>
-      [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].every(([f, r]) => this.room(e + Math.sin(a) * f + Math.cos(a) * r, n + Math.cos(a) * f - Math.sin(a) * r));
-    if (clear(facing)) [this.east, this.north, this.facing] = [e, n, facing];
-    else if (clear(this.facing)) [this.east, this.north] = [e, n];
-    else if (!this.wedged(long, wide)) this.speed *= -0.25;
-    else {
-      // Stuck inside something, perhaps after a change of vehicle, so let them out.
-      this.land();
-      this.speed = 0;
+    let [e, n] = [this.east, this.north];
+    const clear = (a: number, x = e, y = n) =>
+      [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].every(([f, r]) => this.room(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r));
+    // Flat out, a frame covers metres, so it's taken a bit at a time. Nothing slips through a wall.
+    const bits = Math.min(12, Math.max(1, Math.ceil(Math.abs(step) / 0.9)));
+    for (let k = 0; k < bits; k++) {
+      [e, n] = [this.east + (Math.sin(heads) * step) / bits, this.north + (Math.cos(heads) * step) / bits];
+      if (clear(facing)) [this.east, this.north, this.facing] = [e, n, facing];
+      else if (clear(this.facing)) [this.east, this.north] = [e, n];
+      else if (this.scrape(heads, step / bits, clear)) continue;
+      else if (!this.wedged(long, wide)) {
+        this.springs.thud = Math.max(this.springs.thud, Math.abs(this.speed) * 0.4);
+        this.speed *= -0.2;
+        this.heads = this.facing;
+        break;
+      } else {
+        // Stuck inside something, perhaps after a change of vehicle, so let them out.
+        this.land();
+        this.speed = 0;
+        this.settled = false;
+        break;
+      }
+      if (this.stood > -Infinity) this.stood = this.world.under(this.east, this.north, this.stood);
     }
     if (Math.hypot(e, n) > this.world.place.radius - 4) this.onEdge();
     this.since += dt;
@@ -451,9 +537,23 @@ export class Walker {
     }
   }
 
-  private wedged(long: number, wide: number): boolean {
+  /** Meeting a wall or a parked car at an angle turns you along it, at the cost of some speed. */
+  private scrape(heads: number, step: number, clear: (a: number, x: number, y: number) => boolean): boolean {
+    for (const by of [0.06, 0.14, 0.26, 0.42]) for (const side of [1, -1]) {
+      const way = heads + by * side * Math.sign(step || 1);
+      const [x, y] = [this.east + Math.sin(way) * step, this.north + Math.cos(way) * step];
+      const face = this.facing + by * side * Math.sign(step || 1) * 0.7;
+      if (!clear(face, x, y)) continue;
+      [this.east, this.north, this.facing, this.heads] = [x, y, face, way];
+      if (Math.abs(this.speed) * by > 1.5) this.springs.thud = Math.max(this.springs.thud, Math.abs(this.speed) * by * 0.5);
+      this.speed *= 1 - by * 0.9;
+      return true;
+    }
+    return false;
+  }
+  private wedged(long: number, wide: number, east = this.east, north = this.north): boolean {
     const [f, r] = [[Math.sin(this.facing), Math.cos(this.facing)], [Math.cos(this.facing), -Math.sin(this.facing)]];
-    return [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].some(([a, b]) => !this.room(this.east + f[0] * a + r[0] * b, this.north + f[1] * a + r[1] * b));
+    return [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].some(([a, b]) => !this.room(east + f[0] * a + r[0] * b, north + f[1] * a + r[1] * b));
   }
 
   /** Puts you somewhere else, on the nearest spot you can stand. `up` is for landing on a bridge. */
@@ -462,7 +562,8 @@ export class Walker {
     this.trip = null;
     this.stood = up;
     [this.east, this.north] = [east, north];
-    this.look = this.facing = look;
+    this.look = this.facing = this.heads = look;
+    this.settled = false;
     this.speed = 0;
     if (this.travel !== 'fly') this.land();
   }
@@ -479,7 +580,9 @@ export class Walker {
     }
     this.stood = -Infinity;
     const wide = this.travel === 'sail' ? (this.model?.size[0] ?? 4) + 3 : 0;
-    const fits = (e: number, n: number) => this.room(e, n) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
+    // A car needs room for all of it, or it would never get going.
+    const car = this.sprung && this.model ? this.model.size : null;
+    const fits = (e: number, n: number) => this.room(e, n) && (!car || !this.wedged(car[0] - 0.3, car[1] - 0.1, e, n)) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
     for (let r = 0; r < this.world.place.radius * 2; r += Math.max(1.5, r * 0.05)) {
       const around = Math.max(1, Math.min(72, Math.round(r * 2)));
       for (let k = 0; k < around; k++) {
@@ -519,12 +622,12 @@ export class Walker {
     const nose: Point = [e + Math.sin(this.facing) * reach, n + Math.cos(this.facing) * reach];
     // Only buildings are in the way. The edge of the map isn't a wall to climb over.
     const open = ([a, b]: Point) => ![0.3, 1.6].some((h) => this.world.solidAt(a, b, this.floor + up + h));
-    if (Math.max(Math.hypot(...nose), Math.hypot(e, n)) > this.world.place.radius - 4) {
-      // Turn back at the edge of what's been built.
+    if (!this.world.airspace(...nose)) {
+      // Turn back where the map ends.
       this.onEdge();
-      const home = Math.atan2(-this.east, -this.north);
+      const [home, away] = [Math.atan2(-this.east, -this.north), Math.hypot(this.east, this.north)];
       this.facing += Math.atan2(Math.sin(home - this.facing), Math.cos(home - this.facing)) * Math.min(1, dt * 1.6);
-      if (Math.hypot(e, n) < Math.hypot(this.east, this.north) || Math.hypot(e, n) < this.world.place.radius + 60) [this.east, this.north] = [e, n];
+      if (Math.hypot(e, n) < away || this.world.airspace(e, n)) [this.east, this.north] = [e, n];
     } else if (open(nose) && open([e, n])) [this.east, this.north] = [e, n];
     else {
       // Rise over what's in the way instead of crashing into it.
@@ -534,6 +637,9 @@ export class Walker {
       return;
     }
     this.up = Math.max(0, up + before - this.floor);
+    // The rest of the city is only a sketch until you're in it, so you cross it from above.
+    const lowest = Math.hypot(this.east, this.north) > this.world.place.radius - 40 ? (this.floor < 1 ? 30 : 110) : 0;
+    if (this.up < lowest) this.up = Math.min(lowest, this.up + Math.max(climb, 25, this.speed * 0.5) * dt);
     if (this.up === 0) this.climbing = Math.max(0, this.climbing);
     this.since += dt;
     if (this.since > 1.2 && Math.abs(this.speed) > 0.5) this.look += Math.atan2(Math.sin(this.facing - this.look), Math.cos(this.facing - this.look)) * Math.min(1, dt * 2.2);
@@ -545,7 +651,7 @@ export class Walker {
     if (this.inside) return this.inside.height;
     if (this.seated?.seat.base !== undefined) return this.seated.seat.base;
     if (this.travel === 'sail' || (this.model?.flight && this.world.afloat(this.east, this.north))) return this.world.waterAt(this.east, this.north);
-    return this.travel === 'fly' ? this.world.ground(this.east, this.north) : this.world.under(this.east, this.north, this.stood);
+    return this.travel === 'fly' ? this.world.below(this.east, this.north) : this.world.under(this.east, this.north, this.stood);
   }
   /** How high up you last stood, which tells the road over a bridge from the water below it. */
   private stood = -Infinity;
@@ -629,6 +735,23 @@ export class Walker {
     this.body.position.set(this.east, this.floor + this.up + this.hop + (this.travel === 'fly' || this.travel === 'sail' ? 0 : this.step), -this.north);
     if (!this.model) this.roll = 0;
     let [rock, nose] = [this.roll, this.model ? slope : lean];
+    if (this.sprung && dt > 0) {
+      const shape = this.shapeOfRide;
+      const under = this.wheels(shape);
+      if (!this.settled || this.trip) {
+        if (!this.settled) this.springs.rest(under, shape);
+        this.settled = true;
+      }
+      const [along, across] = this.trip ? [0, 0] : this.forces;
+      this.springs.update(under, shape, along, shape.wide > 0.35 ? across : 0, dt);
+      const { y, pitch, roll } = this.springs;
+      this.body.position.y = y + this.hop;
+      nose = pitch;
+      // Two wheels lean by balancing, four by their springs.
+      rock = shape.wide > 0.35 ? roll : this.roll;
+      const seen = y + this.hop * 0.6;
+      this.eye += (seen - this.eye) * (Math.abs(seen - this.eye) > 4 ? 1 : Math.min(1, dt * 13));
+    }
     if (this.model && this.travel === 'sail') {
       // Ride the waves, bow up at speed.
       const [long, wide] = [this.model.size[0] * 0.8, this.model.size[1]];
@@ -648,7 +771,11 @@ export class Walker {
     if (this.model?.burners || this.model?.wheels) this.vehicles.get(this.model.id)!.fly(this.burn * 6, this.up < 30);
     if (this.model?.spin) this.vehicles.get(this.model.id)!.turn(performance.now() / 1000);
     const sat = this.model?.rider;
-    if (this.model?.machine) this.vehicles.get(this.model.id)!.pose!(this.rolled, this.bars, this.pedal);
+    if (this.model?.machine) {
+      const v = this.vehicles.get(this.model.id)!;
+      v.pose!(this.rolled, this.bars, this.pedal, this.sprung && this.model.size[1] > 0.5 ? this.springs.travel : undefined);
+      v.grounded = !this.airborne;
+    }
     if (sat) {
       this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000, move, soak: this.landed < 0.32 ? Math.sin((this.landed / 0.32) * Math.PI) : 0 });
     } else if (this.seated) this.person.position.set(0, this.seated.seat.up - 0.38, 0);
@@ -661,7 +788,7 @@ export class Walker {
 
   get head() {
     if (this.ride) return this.seat.clone().add(new THREE.Vector3(0, this.ride.line.route.kind === 'ferry' ? 7 : 2.4, 0));
-    return new THREE.Vector3(this.east, this.floor + this.up + this.hop + (this.seated ? 1.26 + this.seated.seat.up : this.inside ? 1.6 : this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
+    return new THREE.Vector3(this.east, (this.sprung && this.settled ? this.eye : this.floor + this.up + this.hop) + (this.seated ? 1.26 + this.seated.seat.up : this.inside ? 1.6 : this.model ? this.model.size[0] < 0.35 ? 0.5 : Math.max(1.85, this.model.size[0] > 20 ? 11 : this.model.size[0] * 0.38) : 1.85), -this.north);
   }
 
   /** Where the camera belongs behind you, pulled in when a wall is in the way. */
@@ -687,7 +814,7 @@ export class Walker {
     if (!this.ride && !this.model) this.person.visible = !!this.inside || reach > 0.9;
     const p = head.clone().addScaledVector(back, reach);
     if (this.inside) p.y = Math.max(p.y, this.inside.height + 0.4);
-    else p.y = Math.max(p.y, this.world.ground(p.x, -p.z) + 0.5, this.travel === 'sail' ? this.world.waterAt(p.x, -p.z) + 0.6 : -Infinity);
+    else p.y = Math.max(p.y, (this.travel === 'fly' ? this.world.below(p.x, -p.z) : this.world.ground(p.x, -p.z)) + 0.5, this.travel === 'sail' ? this.world.waterAt(p.x, -p.z) + 0.6 : -Infinity);
     return p;
   }
 

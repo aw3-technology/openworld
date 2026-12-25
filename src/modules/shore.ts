@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toLocal } from '../geo/geometry.ts';
 import type { Features, Place, Point } from '../geo/types.ts';
 import { WATER_Y } from '../scene/build.ts';
-import { merge, piece } from '../scene/shapes.ts';
+import { cuboid, merge, piece } from '../scene/shapes.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 
 /** A beach the open ocean breaks on. The sea is on your left as you go from one end to the other. */
@@ -224,6 +224,11 @@ export class Shore implements Layer {
         piece(new THREE.CylinderGeometry(0.85, 0.95, 0.6, 14, 1, true), { color: '#8b857a' }),
         piece(new THREE.CylinderGeometry(0.75, 0.75, 0.6, 14), { color: '#24201d', glow: lit ? '#ff6a1e' : undefined }).translate(0, -0.12, 0),
         ...[0, 1, 2].map((k) => piece(new THREE.CylinderGeometry(0.09, 0.09, 1.1, 6), { color: '#4a3626', glow: lit ? '#c4420c' : undefined }).rotateZ(1.2).rotateY(k * 2.1).translate(0, 0.35, 0)),
+        // Tongues of flame, tall in the middle and yellow at the heart.
+        ...(lit ? [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
+          const [r, tall] = [k ? 0.34 : 0, (k ? 0.7 : 1.35) + ((i * 7 + k * 5) % 4) * 0.11];
+          return piece(new THREE.ConeGeometry(k ? 0.17 : 0.3, tall, 6), { color: k % 3 ? '#ff8a2a' : '#ffc64a', glow: k % 3 ? '#ff6a1a' : '#ffb636' }).rotateZ(k ? -0.16 : 0).translate(r, 0.3 + tall / 2, 0).rotateY(k * 0.9 + i);
+        }) : []),
         // Driftwood to sit on.
         ...[0, 1, 2].map((k) => piece(new THREE.CylinderGeometry(0.2, 0.24, 2.2, 8), { color: '#a99a85' }).rotateZ(Math.PI / 2).translate(0, 0, 2.6).rotateY(k * 2.1 + i)),
       ].map((g) => g.translate(at[0], y + 0.22, -at[1]));
@@ -267,7 +272,7 @@ const BREAKERS = `
     return shape * (0.3 + 0.7 * strength(phase, s.x)) * smoothstep(${OUT.toFixed(1)}, 100.0, s.y) * smoothstep(6.0, 70.0, s.y);
   }`;
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color });
+const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string) => piece(cuboid(w, h, d, x, y, z), { color });
 
 function glowing(night: { value: number }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });

@@ -3,9 +3,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { contains, Inside, square } from '../geo/geometry.ts';
 import { SPECIES, speciesOf, type TreeForm } from '../geo/species.ts';
+import type { OffStreet } from '../geo/street.ts';
 import type { Area, Point, Road, StreetTrees } from '../geo/types.ts';
 import { leaves } from '../scene/tree.ts';
-import { paint, send, still } from '../scene/shapes.ts';
+import { paint, send, shared, still } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
@@ -130,31 +131,38 @@ export const leafy = () => (leafMaterial ??= foliage());
 export const bush = (cards = 60) => mergeGeometries(crown(cards, 0.05, 1.15, (t) => 0.75 * Math.sqrt(1 - t * t * 0.9), 0.6, 31));
 
 /** Where trees stand in the woods, clear of roads, paths and buildings. */
-export function wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e: number, n: number) => boolean): Point[] {
+export function* wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e: number, n: number) => boolean): Generator<void, Point[]> {
+  const half = ((cover.size - 1) / 2) * COVER_STEP;
+  const gap = 7.5;
+  const spots: Point[] = [];
+  /** Squares with trees in them or next door. Most roads are nowhere near any. */
+  const wooded = new Set<number>();
+  for (let y = -half; y < half; y += gap) for (let x = -half; x < half; x += gap) {
+    if (x === -half) yield;
+    const seed = x * 1.7 + y * 3.3;
+    const [e, n] = [x + hash(seed) * gap, y + hash(seed + 0.5) * gap];
+    const kind = cover.at(e, n);
+    if (kind !== WOOD && !(kind === SCRUB && hash(seed + 0.9) < 0.12)) continue;
+    spots.push([e, n]);
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) wooded.add(square(e / 24 + dx, n / 24 + dy));
+  }
   const used = new Set<number>();
   for (const r of roads) {
+    yield;
     const reach = r.width / 2 + 1.6;
     for (let i = 1; i < r.points.length; i++) {
       const [a, b] = [r.points[i - 1], r.points[i]];
       const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.5) || 1;
       for (let k = 0; k <= steps; k++) {
         const [e, n] = [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps];
+        if (!wooded.has(square(e / 24, n / 24))) continue;
         for (let x = -reach; x <= reach; x += 2.5) for (let y = -reach; y <= reach; y += 2.5) used.add(square((e + x) / 2.5, (n + y) / 2.5));
       }
     }
   }
   const water = new Inside(areas.filter((a) => a.kind === 'water').map((a) => a.ring));
-  const out: Point[] = [];
-  const half = ((cover.size - 1) / 2) * COVER_STEP;
-  const gap = 7.5;
-  for (let y = -half; y < half; y += gap) for (let x = -half; x < half; x += gap) {
-    const seed = x * 1.7 + y * 3.3;
-    const [e, n] = [x + hash(seed) * gap, y + hash(seed + 0.5) * gap];
-    const kind = cover.at(e, n);
-    if (kind !== WOOD && !(kind === SCRUB && hash(seed + 0.9) < 0.12)) continue;
-    if (!used.has(square(e / 2.5, n / 2.5)) && clear(e, n) && !water.has(e, n)) out.push([Math.round(e * 10) / 10, Math.round(n * 10) / 10]);
-  }
-  return out;
+  yield;
+  return spots.filter(([e, n]) => !used.has(square(e / 2.5, n / 2.5)) && clear(e, n) && !water.has(e, n)).map(([e, n]) => [Math.round(e * 10) / 10, Math.round(n * 10) / 10]);
 }
 
 /** Every tree in a place, each in the shape and colour of its kind. */
@@ -162,7 +170,8 @@ export class Trees implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
 
-  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = [], open: (e: number, n: number) => boolean = () => true) {
+  /** Plants them, pausing now and then so the page can draw. */
+  *plant(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = [], open: (e: number, n: number) => boolean = () => true, streets?: OffStreet): Generator<void, this> {
     const taken = new Set<string>();
     const kinds = planted?.species.map(speciesOf) ?? [];
     const lists = new Map<TreeForm, Spot[]>();
@@ -170,40 +179,49 @@ export class Trees implements Layer {
       if (!lists.has(form)) lists.set(form, []);
       lists.get(form)!.push(spot);
     };
-    const grow = (e: number, n: number, kind: number, trunk: number, seed: number) => {
-      if (!open(e, n)) return;
+    const grow = (e0: number, n0: number, kind: number, trunk: number, seed: number) => {
+      if (!open(e0, n0)) return;
+      // Surveys are a little out here and there. Trees just over the kerb go back beside it, and any further out are left off.
+      const spot = streets ? streets.clear([e0, n0], 0.55, 2.4) : [e0, n0];
+      if (!spot) return;
+      const [e, n] = spot;
       const s = SPECIES[kind];
       const grown = trunk ? THREE.MathUtils.clamp(0.42 + trunk / 22, 0.42, 1.25) : 0.7 + hash(seed) * 0.4;
       const tint = new THREE.Color(leafColour(kind, month).color).multiplyScalar(0.86 + hash(seed + 0.4) * 0.26);
       put(s.form, { east: e, north: n, up: site.floor(e, n) - 0.05, turn: hash(seed + 0.7) * 6.28, scale: (s.tall / 10) * grown * (0.88 + hash(seed + 0.2) * 0.24), tint });
     };
-    planted?.trees.forEach(([e, n, k, width], i) => {
+    for (const [i, [e, n, k, width]] of (planted?.trees ?? []).entries()) {
+      if (i % 100 === 0) yield;
       grow(e, n, kinds[k], width, i);
       for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) taken.add(`${Math.floor(e / 5) + x},${Math.floor(n / 5) + y}`);
-    });
+    }
     // Park trees come without a species, so they take turns at being the common ones.
     const usual = ['Platanus', 'Hesperocyparis', 'Eucalyptus', 'Ficus', 'Pinus', 'Magnolia', 'Ulmus'].map(speciesOf);
-    others.forEach(([e, n], i) => {
+    for (const [i, [e, n]] of others.entries()) {
+      if (i % 100 === 0) yield;
       if (!taken.has(`${Math.round(e / 5)},${Math.round(n / 5)}`)) grow(e, n, usual[Math.floor(hash(i * 1.7) * usual.length)], 0, i + 5e4);
-    });
+    }
     // Woods nobody has counted the trees of. Monterey cypress and pine, blue gum and coast live oak are what grows wild here.
     const forest = ['Eucalyptus', 'Hesperocyparis', 'Hesperocyparis', 'Pinus', 'Eucalyptus', 'Quercus agrifolia'].map(speciesOf);
-    woods.forEach(([e, n], i) => {
+    for (const [i, [e, n]] of woods.entries()) {
+      if (i % 100 === 0) yield;
       // Neighbours tend to be the same kind.
       const stand = hash(Math.floor(e / 70) * 3.1 + Math.floor(n / 70) * 7.7);
       if (!taken.has(`${Math.round(e / 5)},${Math.round(n / 5)}`)) grow(e, n, forest[Math.floor((hash(i * 1.3) < 0.7 ? stand : hash(i * 2.9)) * forest.length)], 0, i + 9e4);
-    });
+    }
     const material = leafy();
     const [near, far] = few ? [38, 420] : [85, 1250];
     for (const [form, spots] of lists) {
+      yield;
       this.pools.push(
-        new Scatter(spots, [{ geometry: shape(form, 1), material }], { range: near, max: few ? 40 : 170, step: 9 }),
-        new Scatter(spots, [{ geometry: shape(form, 0.13), material }], { range: Math.min(far, 310), from: near, max: few ? 500 : 1400, step: 9, shadow: !few }),
+        new Scatter(spots, [{ geometry: shared(`${form} 1`, () => shape(form, 1)), material }], { range: near, max: few ? 40 : 170, step: 9 }),
+        new Scatter(spots, [{ geometry: shared(`${form} 0.13`, () => shape(form, 0.13)), material }], { range: Math.min(far, 310), from: near, max: few ? 500 : 1400, step: 9, shadow: !few }),
         // Beyond where shadows reach.
-        new Scatter(spots, [{ geometry: shape(form, 0.06), material }], { range: far, from: 310, max: few ? 400 : 3600, step: 24, shadow: false }),
+        new Scatter(spots, [{ geometry: shared(`${form} 0.06`, () => shape(form, 0.06)), material }], { range: far, from: 310, max: few ? 400 : 3600, step: 24, shadow: false }),
       );
     }
     this.object.add(...this.pools.map((p) => p.object));
+    return this;
   }
 
   update(now: Moment) {
@@ -258,6 +276,7 @@ export class Meadow implements Layer {
   private meshes: THREE.InstancedMesh[];
   private greens: { ring: Point[]; box: [number, number, number, number] }[];
   private water: Inside;
+  private open: (e: number, n: number) => boolean;
   private known = new Map<number, boolean>();
   private paths = new Map<number, { a: Point; b: Point; wide: number }[]>();
   private last = new THREE.Vector3(Infinity, 0, 0);
@@ -266,7 +285,8 @@ export class Meadow implements Layer {
 
   private cover: LandCover;
 
-  constructor(areas: Area[], roads: Road[], site: Site, few: boolean, cover: LandCover) {
+  constructor(areas: Area[], roads: Road[], site: Site, few: boolean, cover: LandCover, open: (e: number, n: number) => boolean = () => true) {
+    this.open = open;
     this.site = site;
     this.cover = cover;
     this.reach = few ? 13 : 26;
@@ -317,7 +337,7 @@ export class Meadow implements Layer {
     let yes = this.known.get(key);
     if (yes === undefined) {
       const [e, n] = [i * size, j * size];
-      yes = (this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) || [GRASS, SCRUB, WOOD, MARSH].includes(this.cover.at(e, n))) && !this.site.built(e, n) && !this.site.pavement(e, n) && !this.onPath(e, n) && !this.water.has(e, n);
+      yes = (this.greens.some(({ ring, box }) => e > box[0] && e < box[2] && n > box[1] && n < box[3] && contains(ring, e, n)) || [GRASS, SCRUB, WOOD, MARSH].includes(this.cover.at(e, n))) && !this.site.built(e, n) && !this.site.pavement(e, n) && !this.onPath(e, n) && !this.water.has(e, n) && this.open(e, n);
       if (this.known.size > 60_000) this.known.clear();
       this.known.set(key, yes);
     }

@@ -1,3 +1,4 @@
+import { STYLES } from '../geo/presidio.ts';
 import type { Building, Facade } from '../geo/types.ts';
 import { hash } from '../sim/movers.ts';
 
@@ -55,7 +56,8 @@ export interface Dress {
 export function look(b: Building, i: number): Dress {
   // Parts of one named building share a look.
   const key = keyOf(b, i);
-  const era = eraOf(b.year);
+  // Walls of boards, brick and stucco each belong to a time, which settles their windows.
+  const era = b.quarters ? { boards: ERA.victorian, brick: ERA.edwardian, stucco: ERA.stucco }[STYLES[b.quarters].walls] : eraOf(b.year);
   const tall = b.height > 45;
   const low = b.height < 17 && !b.name;
   const home = !b.use || b.use === 'home' || b.use === 'flats' || b.use === 'mixed';
@@ -68,17 +70,18 @@ export function look(b: Building, i: number): Dress {
     if (era === ERA.postwar) return pick(key, tall ? [['bands', 0.7], ['glass', 0.3]] : [['bands', 0.6], ['windows', 0.4]]);
     return pick(key, tall ? [['glass', 0.85], ['bands', 0.15]] : [['glass', 0.5], ['windows', 0.3], ['bands', 0.2]]);
   };
-  const facade = b.facade ?? guess();
+  const facade = b.quarters ? 'windows' : b.facade ?? guess();
   const grounded = b.base <= 0;
   const open = b.use === 'shop' || b.use === 'commercial' ? 0.9 : b.use === 'mixed' ? 0.75 : b.use === 'hotel' ? 0.7 : b.use === 'office' ? 0.6
     : b.use === 'home' ? 0 : b.use === 'flats' ? (low ? 0.06 : 0.3) : b.use ? 0.12 : b.height > 20 ? 0.8 : 0.3;
-  const shops = grounded && b.height > 5 && (b.store === true || hash(key + 11) < open);
+  const shops = !b.quarters && grounded && b.height > 5 && (b.store === true || hash(key + 11) < open);
   const jut = [0.7, 0.86, 0.8, 0.42, 0.08, 0.2][era];
-  return { key, era, tall, low, facade, shops, home, bays: low && home && facade === 'windows' && grounded && hash(key + 31) < jut };
+  return { key, era, tall, low, facade, shops, home, bays: !b.quarters && low && home && facade === 'windows' && grounded && hash(key + 31) < jut };
 }
 
 /** Its recorded colour, or one that suits it. */
 export function colorOf(b: Building, i: number): string {
+  if (b.quarters) return STYLES[b.quarters].color;
   const { key, era, low, facade, home } = look(b, i);
   const painted = low && facade === 'windows' && (era ? home || hash(key + 7) < 0.5 : hash(key + 7) < 0.8);
   const colors = painted ? PAINTED[era] : FACADES[facade].colors;

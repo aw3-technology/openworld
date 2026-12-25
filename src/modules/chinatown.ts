@@ -57,7 +57,7 @@ const BOARDS: Board[] = [
 ];
 const WALLS: [body: string, trim: string, tile: string][] = [['#b3261e', '#d2a437', '#2b6b4c'], ['#1f6650', '#e3bd5a', '#b0492e'], ['#c9a13a', '#a3241c', '#2b6b4c'], ['#a3241c', '#2f8464', '#2f7f7a'], ['#285a86', '#e3bd5a', '#2b6b4c'], ['#d9b98a', '#a3241c', '#336f57']];
 
-function streets({ features, site, stone }: Tools): Made {
+function* streets({ features, site, stone }: Tools): Generator<void, Made> {
   const group = new THREE.Group();
   const boards = new Boards(BOARDS);
   const pieces: { at: Point; geos: Geo[] }[] = [];
@@ -65,6 +65,7 @@ function streets({ features, site, stone }: Tools): Made {
   const all = frontsOn(features, { 'Grant Avenue': 16, 'Stockton Street': 17, 'Waverly Place': 13, 'Ross Alley': 8, 'Spofford Street': 9, 'Commercial Street': 12, 'Clay Street': 13, 'Washington Street': 14, 'Jackson Street': 14, 'Sacramento Street': 14, 'Pacific Avenue': 14 }, [-960, -330, -655, 420]).filter((f) => !own.has(f.building.id.split('#')[0]));
   const stalls: Spot[] = [];
   for (const f of all) {
+    yield;
     const { length, seed, street, at, out } = f;
     const up = site.ground(at[0] + out[0], at[1] + out[1]);
     // The roof, seen from the pavement in front.

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { contains, Inside, square, toLocal } from '../geo/geometry.ts';
 import { BARE, COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { Masts } from '../modules/masts.ts';
+import { grading } from '../geo/grade.ts';
 import { slopeAt } from '../geo/terrain.ts';
 import type { Bridge, Building, Details, Features, Place, Point, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { farFigure, type Figure, FIGURES, figureGeometry } from '../modules/figures.ts';
@@ -16,19 +17,21 @@ import { Props } from '../modules/props.ts';
 import { Harbor, harborDecks } from '../modules/harbor.ts';
 import { Shore } from '../modules/shore.ts';
 import { openGround } from '../modules/sights.ts';
+import { OffStreet } from '../geo/street.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
 import { Trim } from '../modules/trim.ts';
-import { anyCar, CAR_KINDS, carGeometry, farCar, livery, midCar } from '../modules/cars.ts';
+import { anyCar, CAR_KINDS, PARKED_KINDS, carGeometry, farCar, livery, midCar } from '../modules/cars.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, WATER_Y, type City, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
 import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
-import { merge, moverMaterial, paint, send, still } from './shapes.ts';
+import { discard, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
 import { Folk } from '../modules/folk.ts';
+import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
 import { Interior, lit, waitOn } from './interior.ts';
@@ -38,7 +41,7 @@ import { Heavens } from './heavens.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { Meadow, Trees, wild } from '../modules/flora.ts';
-import { cross, crossings, drive, flows } from '../sim/flow.ts';
+import { cross, crossings, drive, flows, inLanes } from '../sim/flow.ts';
 import { bustle, hash, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
 import { aroundPole, direction, litPart, moonAt, siderealTime, type Vec } from '../sim/heavens.ts';
 import { phases, SEA_GLSL, seaFor, swell } from '../sim/sea.ts';
@@ -75,8 +78,20 @@ const WALKER_DETAIL = [
   { shape: farFigure, to: WALKER_RANGE, max: 150 },
 ];
 
+/** Sculpts the cars and people that every district shares, for doing while the streets are still being laid. */
+export async function rehearse(rest: () => Promise<void>) {
+  for (const { shape } of CAR_DETAIL) for (const kind of new Set([...CAR_KINDS, ...PARKED_KINDS])) {
+    shape(kind);
+    await rest();
+  }
+  for (const { shape } of WALKER_DETAIL) for (const figure of FIGURES) {
+    shape(figure);
+    await rest();
+  }
+}
+
 /** Buildings laid out by hand. Add one here and people can walk into it. */
-const HALLS: HallPlan[] = [FERRY];
+const HALLS: HallPlan[] = [FERRY, CLUB];
 /** How far the nearest way in is. */
 const nearDoor = (plan: HallPlan, east: number, north: number) => {
   const walk = new HallWalk(plan);
@@ -180,7 +195,10 @@ export class PlaceScene {
 
   /** Builds a place, stopping for breath wherever `rest` says to, so the screen never freezes. */
   static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far, cover]: [Place, Features, Terrain, City, Details | null, StreetTrees | null, Far | null, LandCover]): Promise<PlaceScene> {
-    const world = new PlaceScene(place, f, terrain, city, far, cover);
+    const work = grading(terrain, f);
+    let step = work.next();
+    for (; !step.done; step = work.next()) await rest();
+    const world = new PlaceScene(place, f, step.value, city, far, cover);
     for (const _ of world.fill(f, city, details, trees, far)) await rest();
     return world;
   }
@@ -226,42 +244,48 @@ export class PlaceScene {
       arches: b.arches?.map((a) => a.map(([e, n]): Point => [e - e0, n - n0]) as [Point, Point]),
     }))];
     this.decks = new Decks([...bridges, ...harborDecks(place, this.ground.bind(this))]);
-    for (const b of bridges) this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
+    for (const b of bridges) {
+      this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
+      yield;
+    }
     yield;
     const signals = details?.props.signal ?? [];
     const zebra = crossings(f.roads, signals);
+    yield;
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
+    yield;
     this.walkLanes = [...bridgeWalks(bridges).map(steady), ...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     yield;
     this.cars = [];
-    for (const { shape, max } of CAR_DETAIL) for (const kind of CAR_KINDS) {
-      this.cars.push(this.addInstances(shape(kind), max));
+    for (const [detail, { shape, max }] of CAR_DETAIL.entries()) for (const kind of CAR_KINDS) {
+      this.cars.push(this.addInstances(shared(`${kind} ${detail}`, () => shape(kind)), max));
       yield;
     }
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [];
     for (const { shape, max } of WALKER_DETAIL) for (const figure of FIGURES) {
-      this.people.push(this.addInstances(shape(figure), max));
+      this.people.push(this.addInstances(shared(`${FIGURES.indexOf(figure)} on foot ${max}`, () => shape(figure)), max));
       yield;
     }
     this.add(new Fogbank(place.radius, () => this.dome.horizon.value, matchMedia('(pointer: coarse)').matches ? 5 : 11));
     const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
-    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this)), openGround(place)));
+    const woods = yield* wild(this.cover, f.roads, f.areas, this.canStand.bind(this));
+    this.add(yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads)));
     yield;
-    this.add(new Meadow(f.areas, f.roads, site, few, this.cover));
+    this.add(new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare')));
     yield;
     this.add(new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
     yield;
     this.add(new Traffic(place.radius, this.afloat.bind(this), this.waterAt.bind(this), this.night, matchMedia('(pointer: coarse)').matches));
     yield;
     if (details) {
-      this.transit = new Transit(details.routes, site);
+      this.transit = new Transit(inLanes(details.routes, f.roads), site);
       yield;
       const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
       const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): [number, number] => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
-      this.parked = new Parked(city.parking, clear, site, this.carLanes.map(([l]) => l));
+      this.parked = yield* new Parked(site).fill(city.parking, clear, this.carLanes.map(([l]) => l));
       yield;
       this.shops = details.shops;
       this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few, this.patio?.people);
@@ -279,13 +303,16 @@ export class PlaceScene {
     }
     this.add(new Shore(place, f, site), new Harbor(place, site, few));
     yield;
-    this.landmarks = new Landmarks(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, this.city.lamps);
+    this.landmarks = new Landmarks();
+    yield* this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, this.city.lamps);
     yield;
     this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far), new Masts(place, site));
+    yield;
     if (far) this.add(new Beyond(place, far, () => this.dome.horizon.value, few));
     yield;
     const { instead } = this.landmarks;
     signs?.without(instead);
+    this.trim?.strip(new Set(f.buildings.flatMap((b, i) => (instead.includes(b.id.split('#')[0]) ? [i] : []))));
     this.hide(new Set(this.solids.list.flatMap((s, i) => (instead.includes(s.building.id.split('#')[0]) ? [i] : []))));
     this.rain = this.addRain();
 
@@ -307,14 +334,41 @@ export class PlaceScene {
   ground(east: number, north: number): number {
     return this.solids.ground(east, north);
   }
+  /** The ground under something flying, which may be well past the edge of this district. */
+  below(east: number, north: number): number {
+    if (!this.far || Math.hypot(east, north) < this.place.radius) return this.ground(east, north);
+    const { map, numbers } = this.far;
+    const [e0, n0] = toLocal(map.center, ...this.place.center);
+    const read = (g: { west: number; south: number; step: number; wide: number; high: number }, from: number, unit: number): number | null => {
+      const [x, y] = [(east + e0 - g.west) / g.step, (north + n0 - g.south) / g.step];
+      const [i, j] = [Math.floor(x), Math.floor(y)];
+      if (i < 0 || j < 0 || i > g.wide - 2 || j > g.high - 2) return null;
+      const at = from + j * g.wide + i;
+      const h = [at, at + 1, at + g.wide, at + g.wide + 1].map((k) => numbers[k]);
+      if (h.some((v) => v < 0)) return null;
+      const [u, v] = [x - i, y - j];
+      return ((h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[2] * (1 - u) + h[3] * u) * v) * unit;
+    };
+    return Math.max(0, read(map, 0, 0.1) ?? read(map.around, map.wide * map.high, 1) ?? 0);
+  }
+  /** Whether there's anything to fly over here. Past the district that means the rest of the city and its hills. */
+  airspace(east: number, north: number): boolean {
+    if (Math.hypot(east, north) < this.place.radius - 4) return true;
+    if (!this.far) return false;
+    const { map } = this.far;
+    const { west, south, step, wide, high } = map.around;
+    const [e0, n0] = toLocal(map.center, ...this.place.center);
+    const [x, y] = [east + e0 - west, north + n0 - south];
+    return x > 1500 && y > 1500 && x < (wide - 1) * step - 1500 && y < (high - 1) * step - 1500;
+  }
   /** Whether a spot is on a raised pavement. */
   pavement(east: number, north: number): boolean {
     const q = this.city.pavements;
     return (
       this.pavements.get(square(east / 12, north / 12))?.some((i) => {
-        const [ax, ay, bx, by, nx, ny] = [q[i], q[i + 1], q[i + 2], q[i + 3], q[i + 4], q[i + 5]];
+        const [ax, ay, bx, by, nx, ny, deep] = [q[i], q[i + 1], q[i + 2], q[i + 3], q[i + 4], q[i + 5], q[i + 6]];
         const back = (east - ax) * nx + (north - ay) * ny;
-        if (back < 0 || back > 3.2) return false;
+        if (back < 0 || back > deep) return false;
         const along = (east - ax) * (bx - ax) + (north - ay) * (by - ay);
         return along >= 0 && along <= (bx - ax) ** 2 + (by - ay) ** 2;
       }) ?? false
@@ -343,12 +397,12 @@ export class PlaceScene {
       for (const key of new Set([-3, 0, 3].flatMap((x) => [-3, 0, 3].map((y) => square((c[i + 4] + x) / 12, (c[i + 5] + y) / 12))))) this.corners.set(key, [...(this.corners.get(key) ?? []), i]);
     }
     const q = this.city.pavements;
-    for (let i = 0; i < q.length; i += 6) {
-      const [ax, ay, bx, by, nx, ny] = q.subarray(i, i + 6);
+    for (let i = 0; i < q.length; i += 7) {
+      const [ax, ay, bx, by, nx, ny, deep] = q.subarray(i, i + 7);
       const steps = Math.ceil(Math.hypot(bx - ax, by - ay) / 6) || 1;
       const seen = new Set<number>();
       for (let k = 0; k <= steps; k++) {
-        for (const off of [0, 1.6, 3.2]) seen.add(square((ax + ((bx - ax) * k) / steps + nx * off) / 12, (ay + ((by - ay) * k) / steps + ny * off) / 12));
+        for (const off of [0, deep / 2, deep]) seen.add(square((ax + ((bx - ax) * k) / steps + nx * off) / 12, (ay + ((by - ay) * k) / steps + ny * off) / 12));
       }
       for (const key of seen) {
         const list = this.pavements.get(key);
@@ -443,8 +497,11 @@ export class PlaceScene {
     this.trim?.open(gone);
     this.landmarks.open(parts.map((p) => p.building.id.split('#')[0]));
     this.scene.add(inside.object);
+    this.within = inside;
     return inside;
   }
+  /** The building you're in, which keeps the rain off. */
+  private within: Indoors | null = null;
   /** The highest ground a building stands on, so the street never shows through its floor. */
   private hallFloor(plan: HallPlan): number {
     const walk = new HallWalk(plan);
@@ -467,6 +524,7 @@ export class PlaceScene {
     return Math.max(this.floor(...from), Math.min(top, Math.max(solid.top, ...parts.map((p) => p.top)) - 3));
   }
   leave(inside: Indoors) {
+    this.within = null;
     inside.dispose();
     for (const { mesh, from, was } of this.hidden) {
       const faces = mesh.geometry.getIndex()!;
@@ -511,7 +569,7 @@ export class PlaceScene {
   private waterMaterial(): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({ color: '#16384a', roughness: 0.16 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uSwell: this.size, uPhase: this.phase, uEdge: { value: shoreline(this.place) ? 1e6 : this.place.radius }, uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
+      Object.assign(s.uniforms, { uNight: this.night, uSwell: this.size, uPhase: this.phase, uEdge: { value: shoreline(this.place) ? 1e6 : this.place.radius }, uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vSea;${SEA_GLSL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -522,7 +580,7 @@ export class PlaceScene {
         .replace(
           '#include <common>',
           `#include <common>
-          varying vec3 vSea; uniform sampler2D uNoise; uniform float uTime, uChop, uEdge;${SEA_GLSL} uniform vec3 uTop, uHorizon;
+          varying vec3 vSea; uniform sampler2D uNoise; uniform float uTime, uChop, uEdge, uNight;${SEA_GLSL} uniform vec3 uTop, uHorizon;
           float swell(vec2 p) {
             return texture2D(uNoise, p / 61.0 + uTime * vec2(0.006, 0.004)).r + 0.6 * texture2D(uNoise, p / 23.0 - uTime * vec2(0.011, -0.007)).r + 0.3 * texture2D(uNoise, p.yx / 7.0 + uTime * vec2(0.03, 0.02)).r;
           }`,
@@ -545,8 +603,12 @@ export class PlaceScene {
           `vec3 look = normalize(vSea - cameraPosition);
           vec3 up = reflect(look, ripple); up.y = abs(up.y);
           vec3 above = mix(uHorizon, uTop, pow(clamp(up.y, 0.0, 1.0), 0.5));
+          // Waves too small to draw scatter the light, so a low sun or moon leaves a path, not a blinding sheet.
+          vec3 glint = reflectedLight.directSpecular * 0.7;
+          float most = 5.0 * pow(0.1, uNight);
+          glint *= most / (most + max(glint.r, max(glint.g, glint.b)));
           float skim = 0.03 + 0.85 * pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
-          outgoingLight = mix(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, above, skim) + reflectedLight.directSpecular * 0.7;
+          outgoingLight = mix(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, above, skim) + glint;
           outgoingLight = mix(outgoingLight, (uHorizon + reflectedLight.directDiffuse * 4.0) * 0.8, foam * 0.85);
           #include <opaque_fragment>`,
         );
@@ -899,24 +961,44 @@ export class PlaceScene {
     const target = fancy ? new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }) : null;
     const size = renderer.getSize(new THREE.Vector2());
     const shadows = renderer.shadowMap.autoUpdate;
-    const draw = (some: THREE.Mesh[]) => {
+    this.scene.updateMatrixWorld();
+    const { children } = this.scene;
+    const lights: THREE.Object3D[] = [];
+    this.scene.traverseVisible((o) => (o as THREE.Light).isLight && lights.push(o));
+    /** Sets the rest of the city aside, so it isn't all looked through for each handful. */
+    const alone = <T>(some: THREE.Object3D[], work: () => T): T => {
+      this.scene.children = [...lights, ...some];
+      renderer.setRenderTarget(target);
+      try {
+        return work();
+      } finally {
+        renderer.setRenderTarget(null);
+        this.scene.children = children;
+      }
+    };
+    const draw = (some: THREE.Mesh[]) => alone(some, () => {
       const culled = some.map((o) => o.frustumCulled);
       for (const o of some) {
         o.layers.enable(only);
         o.frustumCulled = false;
       }
       renderer.shadowMap.autoUpdate = false;
-      renderer.setRenderTarget(target);
       if (!target) renderer.setViewport(0, 0, 1, 1);
       renderer.render(this.scene, eye);
-      renderer.setRenderTarget(null);
       if (!target) renderer.setViewport(0, 0, size.x, size.y);
       renderer.shadowMap.autoUpdate = shadows;
       some.forEach((o, i) => {
         o.layers.disable(only);
         o.frustumCulled = culled[i];
       });
-    };
+    });
+    // Most shaders carry over from the last district. New ones are made by the graphics card on its own time.
+    const making: Promise<unknown>[] = [];
+    for (let i = 0; i < things.length; i += 24) {
+      making.push(alone(things.slice(i, i + 24), () => renderer.compileAsync(this.scene, eye)));
+      await rest();
+    }
+    await Promise.all(making);
     let batch: THREE.Mesh[] = [];
     let bytes = 0;
     for (const o of things) {
@@ -1005,7 +1087,9 @@ export class PlaceScene {
     fog.far = Math.min(this.far ? 9000 : 3200, seen);
     fog.near = fog.far * 0.12;
 
-    this.rain.visible = (weather?.rain ?? 0) > 0;
+    const { x, z } = this.camera.position;
+    const roofed = this.within instanceof Hall ? this.within.roofed(x, -z) : !!this.within;
+    this.rain.visible = (weather?.rain ?? 0) > 0 && !roofed;
     this.rain.position.copy(this.camera.position);
     this.rainFall.value = (performance.now() / 1000) % 1000;
     this.waves.value = (performance.now() / 1000) % 3600;
@@ -1079,8 +1163,9 @@ export class PlaceScene {
     this.scene.traverse((o) => {
       if (o instanceof THREE.InstancedMesh) o.dispose();
       if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments || o instanceof THREE.Points)) return;
-      o.geometry.dispose();
+      discard(o.geometry);
       for (const m of [o.material].flat() as (THREE.Material & { map?: THREE.Texture | null })[]) {
+        if (m.userData.shared) continue;
         if (m.map && !kept.has(m.map)) m.map.dispose();
         m.dispose();
       }

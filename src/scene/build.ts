@@ -4,10 +4,14 @@
  */
 import * as THREE from 'three';
 import { contains, signedArea, square } from '../geo/geometry.ts';
+import { graded } from '../geo/grade.ts';
 import { groundAt, splitOnTerrain } from '../geo/terrain.ts';
+import { STYLES } from '../geo/presidio.ts';
+import { roofOver, slopes } from './roof.ts';
 import type { Building, Details, Features, Place, Point, Ring, RoadKind, Terrain } from '../geo/types.ts';
 import { hash } from '../sim/movers.ts';
 import { merge, paint } from './shapes.ts';
+import { bays, layout } from '../geo/street.ts';
 import { arc, joinKerbs, limitLines, PAVEMENT_WIDTH, PAVEMENT_Y, rampsAt, redKerbs, roundCorners, Slopes, SLOPE, type Corner, type Kerb, type Painted, type Ramp } from './kerb.ts';
 import { colorOf, FACADES, FLOOR, look } from './look.ts';
 import { Solids } from './solids.ts';
@@ -370,7 +374,12 @@ class Drape {
         }
         to.index.push(next);
         const k = 2 * (Math.round(n / step + half) * size + Math.round(e / step + half));
-        const [de, dn] = [this.slopes[k] ?? 0, this.slopes[k + 1] ?? 0];
+        let [de, dn] = [this.slopes[k] ?? 0, this.slopes[k + 1] ?? 0];
+        const { grade } = this.terrain;
+        if (grade && this.near(e, n)) {
+          de = (groundAt(this.terrain, e + 1.5, n) - groundAt(this.terrain, e - 1.5, n)) / 3;
+          dn = (groundAt(this.terrain, e, n + 1.5) - groundAt(this.terrain, e, n - 1.5)) / 3;
+        }
         const len = Math.sqrt(de * de + dn * dn + 1);
         to.pos.push(e, up + groundAt(this.terrain, e, n), -n);
         to.nor.push(-de / len, 1 / len, dn / len);
@@ -386,6 +395,8 @@ class Drape {
     const cell = (q: Point) => {
       const [u, v] = [q[0] / step + half, q[1] / step + half];
       const [i, j] = [Math.floor(u), Math.floor(v)];
+      // Finely cut squares always need splitting.
+      if (this.terrain.grade?.fine[j * (size - 1) + i]) return -1 - Math.random();
       return (j * size + i) * 2 + (u - i > v - j ? 1 : 0);
     };
     for (let i = 0; i < count; i += 3) {
@@ -404,6 +415,16 @@ class Drape {
       if (cell(b) === home && cell(d) === home) emit(a, b, d);
       else splitOnTerrain(this.terrain, [a, b, d], emit);
     }
+  }
+  /** Whether this square or one beside it is shaped by a road. */
+  private near(e: number, n: number): boolean {
+    const { step, size, grade } = this.terrain;
+    const [i, j] = [e / step + (size - 1) / 2, n / step + (size - 1) / 2];
+    for (const [x, y] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
+      const [a, b] = [Math.floor(i + x), Math.floor(j + y)];
+      if (a >= 0 && b >= 0 && a < size - 1 && b < size - 1 && grade!.fine[b * (size - 1) + a]) return true;
+    }
+    return false;
   }
   shapes(): Shape[] {
     return [...this.chunks.values()].map((c) => {
@@ -484,7 +505,8 @@ function buildings(solids: Solids, mine: (east: number, north: number) => boolea
     const ring = b.rings[0];
     const { style } = FACADES[facade];
     const color = colorOf(b, i);
-    const eaves = top - (b.spire ?? 0);
+    const pitched = roofOver(b, bottom, top);
+    const eaves = pitched?.eaves ?? top - (b.spire ?? 0);
     const area = Math.abs(signedArea(ring));
     const grounded = b.base <= 0;
     const pieces: THREE.BufferGeometry[] = [];
@@ -503,7 +525,19 @@ function buildings(solids: Solids, mine: (east: number, north: number) => boolea
     else if (eaves - bottom > 0.1) pieces.push(paint(walls(b.rings, bottom, eaves, key + 1, style, shops, { era, bay: b.height > 45 ? BAY : BAY * (0.84 + 0.34 * hash(key + 41)), shared }), color));
     if (b.spire) pieces.push(paint(taper(ring, eaves, top, key + 1, style), color));
     if (!grounded) pieces.push(paint(plain(flat(b.rings, bottom), -1), color, 0.6));
-    if (!b.spire) {
+    if (pitched) {
+      const { roof, tiled, gabled } = STYLES[b.quarters!];
+      const { roof: slope, ends, under } = slopes(pitched, gabled);
+      const faces = (corners: [number, number, number][], bay: number, kind = 0) => {
+        const g = plain(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3)), bay);
+        const wall = g.getAttribute('wall');
+        for (let k = 0; k < wall.count; k++) wall.setW(k, kind);
+        g.computeVertexNormals();
+        return g;
+      };
+      pieces.push(paint(faces(slope, -3, tiled ? 1 : 0), roof), paint(faces(under, -1), '#efece4'));
+      if (ends.length) pieces.push(paint(faces(ends, -1), color));
+    } else if (!b.spire) {
       // Flat roofs sit a little below the top of the wall, which makes a parapet.
       const lip = area > 40 && b.height - b.base > 5 ? 0.95 : 0;
       const roof = ROOFS[Math.floor(hash(key + 21) * ROOFS.length)];
@@ -567,6 +601,13 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
   const cell = (p: Point) => square(p[0] / 1.5, p[1] / 1.5);
   let id = 0;
   const dry = (p: Point) => land.has(...p);
+  /** How wide the pavement is. A strip between two roads is paved up to its middle. */
+  const depthOf = (r: Features['roads'][number], side: -1 | 1, on: (along: number, off: number) => Point, len: number): number => {
+    const wide = r.walk?.[side < 0 ? 0 : 1] ?? PAVEMENT_WIDTH;
+    if (wide) return wide;
+    for (let off = 0.6; off < 9; off += 0.6) if (onStreet(on(len / 2, r.width / 2 + off), 0)) return Math.max(0.35, Math.round(off * 5) / 10);
+    return 0.35;
+  };
   for (const r of f.roads) {
     if (r.kind !== 'major' && r.kind !== 'street') continue;
     id++;
@@ -580,13 +621,15 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
         const n: Point = [d[1] * side, -d[0] * side];
         const on = (along: number, off: number): Point => [a[0] + d[0] * along + n[0] * off, a[1] + d[1] * along + n[1] * off];
         const kerb = r.width / 2;
+        const deep = depthOf(r, side as -1 | 1, on, len);
+        const back = Math.min(1.6, deep * 0.8);
         let from = -1;
         for (let k = 0; k <= steps; k++) {
           const at = ((k + 0.5) * len) / steps;
-          const middle = cell(on(at, kerb + 1.6));
-          const clear = k < steps && !onStreet(on(at, kerb + 0.15), 0.05) && !onStreet(on(at, kerb + 1.6), 0) && dry(on(at, kerb + 1))
+          const middle = cell(on(at, kerb + back));
+          const clear = k < steps && !onStreet(on(at, kerb + 0.15), 0.05) && !onStreet(on(at, kerb + back), 0) && dry(on(at, kerb + 1))
             && [0.2, 1.6, 3].every((off) => !rails(on(at, kerb + off), 0)) && (taken.get(middle) ?? id) === id;
-          if (clear) for (const off of [0.4, 1.6, 2.8]) {
+          if (clear) for (const off of [0.4, 1.6, 2.8, 4.3, 5.8].filter((o) => o < Math.max(0.5, deep))) {
             const spot = cell(on(at, kerb + off));
             if (!taken.has(spot)) taken.set(spot, id);
           }
@@ -594,7 +637,7 @@ export function pavements(f: Features, onStreet: OnStreet, land: Solids['land'])
           if (!clear && from >= 0) {
             // Overlap the next stretch a little so bends don't gape.
             const [s, e] = [(from * len) / steps - (from ? 0 : 0.25), (k * len) / steps + (k === steps ? 0.25 : 0)];
-            if (e - s > 1.5) out.push({ a: on(s, kerb), b: on(e, kerb), n, width: r.width });
+            if (e - s > 1.5) out.push({ a: on(s, kerb), b: on(e, kerb), n, width: r.width, deep, ...(r.oneway && { oneway: true }), ...(r.lanes && { ruled: true }) });
             from = -1;
           }
         }
@@ -663,7 +706,7 @@ function lay({ kerbs, corners, ramps, red }: Paved, solids: Solids, add: Drape['
     // A hair lower, so the paving wins wherever two strips meet.
     const low = ([s, y]: [Point, number]): [Point, number] => [s, y - 0.02];
     stone(color).quad(low(at(p, np, 0)), low(at(q, nq, 0)), low(at(q, nq, STONE)), low(at(p, np, STONE)));
-    const depths = level ? [STONE, deep] : [STONE, SLOPE, deep];
+    const depths = level || deep <= SLOPE ? [STONE, deep] : [STONE, SLOPE, deep];
     if (middle) slab.tri(at(p, np, depths.at(-2)!), at(q, nq, depths.at(-2)!), [middle, PAVEMENT_Y]);
     for (let k = 1; k < depths.length - (middle ? 1 : 0); k++) slab.quad(at(p, np, depths[k - 1]), at(q, nq, depths[k - 1]), at(q, nq, depths[k]), at(p, np, depths[k]));
     face(p, q, [(np[0] + nq[0]) / 2, (np[1] + nq[1]) / 2], color, yp, yq);
@@ -676,7 +719,7 @@ function lay({ kerbs, corners, ramps, red }: Paved, solids: Solids, add: Drape['
     const on = (s: number): Point => [k.a[0] + ((k.b[0] - k.a[0]) * s) / len, k.a[1] + ((k.b[1] - k.a[1]) * s) / len];
     for (let i = 1; i < cuts.length; i++) {
       const middle = (cuts[i - 1] + cuts[i]) / 2;
-      stretch(on(cuts[i - 1]), on(cuts[i]), k.n, k.n, PAVEMENT_WIDTH, paint.find((r) => r.from <= middle && middle <= r.to)?.color ?? GREY);
+      stretch(on(cuts[i - 1]), on(cuts[i]), k.n, k.n, k.deep ?? PAVEMENT_WIDTH, paint.find((r) => r.from <= middle && middle <= r.to)?.color ?? GREY);
     }
   }
   for (const c of corners) {
@@ -809,12 +852,11 @@ function ground(f: Features, terrain: Terrain, solids: Solids, onStreet: OnStree
     }
     add(ribbon(r.points, r.width, y), color, r.kind === 'path' ? PAVING : ASPHALT);
     if (r.kind === 'major' || r.kind === 'street') {
-      const lanes = Math.max(1, Math.round(r.width / 3.4));
       const open = (p: Point) => !zebra(p, 0) && !(r.name && across(p, 0.5, r.name));
-      for (let k = 1; k < lanes; k++) {
-        const middle = !r.oneway && k === Math.round(lanes / 2);
-        const offset = (k / lanes - 0.5) * r.width;
-        add(bars(r.points, y + 0.03, middle ? 2.5 : 3, middle ? 0.01 : 5, 0.14, offset, open), middle ? '#e0b13c' : '#e9e9e4', PLAIN);
+      for (const { at, look } of layout(r).lines) {
+        // A pair of yellow lines down the middle, dashes between lanes, and unbroken white beside bikes.
+        if (look === 'middle') for (const by of [-0.13, 0.13]) add(bars(r.points, y + 0.03, 2.5, 0.01, 0.11, at + by, open), '#e0b13c', PLAIN);
+        else add(bars(r.points, y + 0.03, look === 'lane' ? 3 : 2.5, look === 'lane' ? 5 : 0.01, 0.13, at, open), '#e9e9e4', PLAIN);
       }
     }
   }
@@ -826,15 +868,17 @@ function ground(f: Features, terrain: Terrain, solids: Solids, onStreet: OnStree
 // These parts don't need each other, so they can be built side by side.
 /** Half the buildings, taking every other square of the map like a chessboard. */
 export function buildHouses(place: Place, f: Features, terrain: Terrain, half: 0 | 1): Pick<City, 'buildings'> {
-  return { buildings: buildings(new Solids(place, f, terrain), (x, y) => Math.abs(x + y) % 2 === half) };
+  return { buildings: buildings(new Solids(place, f, graded(terrain, f)), (x, y) => Math.abs(x + y) % 2 === half) };
 }
 const spots = (list: [number, number, number][] = []) => list.map(([e, n]): Point => [e, n]);
 /** The land itself, with its roads and markings. */
 export function buildRoads(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Laid {
-  return ground(f, terrain, new Solids(place, f, terrain), streetFinder(f), [...spots(props.signal), ...spots(props.stop)]);
+  const land = graded(terrain, f);
+  return ground(f, land, new Solids(place, f, land), streetFinder(f), [...spots(props.signal), ...spots(props.stop)]);
 }
 /** Pavements, and all that follows from where they are. */
 export function buildKerbs(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Omit<City, 'buildings'> {
+  terrain = graded(terrain, f);
   const solids = new Solids(place, f, terrain);
   const onStreet = streetFinder(f);
   const { kerbs, corners } = roundCorners(joinKerbs(pavements(f, onStreet, solids.land)), onStreet);
@@ -846,8 +890,17 @@ export function buildKerbs(place: Place, f: Features, terrain: Terrain, props: D
     ground: drape.shapes(),
     edges: [compact(pack(edges))],
     lamps: lampSpots(f, solids, onStreet),
-    parking: Float32Array.from(kerbs.flatMap(({ a, b, n, width }) => (width >= 6.5 ? [...a, ...b, ...n] : []))),
-    pavements: Float32Array.from(kerbs.flatMap(({ a, b, n }) => [...a, ...b, ...n])),
+    parking: Float32Array.from([...f.roads.flatMap(bays), ...kerbs.flatMap(({ a, b, n, width, oneway, ruled }) => {
+      if (ruled || width < 6.5) return [];
+      // Traffic runs from a to b, which on the left of a two-way street means turning it round.
+      const right = (b[1] - a[1]) * n[0] - (b[0] - a[0]) * n[1] > 0;
+      const [s, e] = right || oneway ? [a, b] : [b, a];
+      const len = Math.hypot(e[0] - s[0], e[1] - s[1]);
+      if (len < 18) return [];
+      const at = (d: number): Point => [s[0] + ((e[0] - s[0]) * d) / len, s[1] + ((e[1] - s[1]) * d) / len];
+      return [{ a: at(6), b: at(len - 6), n, deep: 2.2 }];
+    })].flatMap(({ a, b, n, deep }) => [...a, ...b, ...n, deep])),
+    pavements: Float32Array.from(kerbs.flatMap(({ a, b, n, deep }) => [...a, ...b, ...n, deep ?? PAVEMENT_WIDTH])),
     corners: Float32Array.from(corners.flatMap(({ a, b, middle, radius }) => [...a, ...b, ...middle, radius])),
     ramps: Float32Array.from(ramps.flatMap(({ at, n }) => [...at, ...n])),
   };

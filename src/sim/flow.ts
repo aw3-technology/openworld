@@ -1,4 +1,5 @@
-import type { Point, Road } from '../geo/types.ts';
+import { lanesFor } from '../geo/street.ts';
+import type { Point, Road, Route } from '../geo/types.ts';
 import { hash, lane, type Lane, type Pose } from './movers.ts';
 
 /** Traffic lights everywhere share one cycle, in seconds. Crossing streets take turns. */
@@ -26,8 +27,8 @@ function halfAt([, , turn]: Signal, heading: number): number {
 
 export interface Way {
   points: Point[];
-  /** Metres from kerb to kerb at each point. */
-  widths: number[];
+  /** The street each stretch between two points is on, and whether it runs the way that street is drawn. */
+  on: { road: Road; way: 1 | -1 }[];
   major: boolean;
   oneway: boolean;
 }
@@ -38,11 +39,11 @@ export function chain(roads: Road[], kinds: Road['kind'][], sharpest = 1.9): Way
   const chosen = roads.filter((r) => kinds.includes(r.kind));
   const uses = new Map<string, number>();
   for (const r of chosen) r.points.forEach((p, i) => uses.set(key(p), (uses.get(key(p)) ?? 0) + (i && i < r.points.length - 1 ? 2 : 1)));
-  interface Piece { points: Point[]; road: Road; next: Piece | null; before: Piece | null }
+  interface Piece { points: Point[]; road: Road; way: 1 | -1; next: Piece | null; before: Piece | null }
   const pieces: Piece[] = [];
   const from = new Map<string, Piece[]>();
-  const put = (points: Point[], road: Road) => {
-    const p: Piece = { points, road, next: null, before: null };
+  const put = (points: Point[], road: Road, way: 1 | -1) => {
+    const p: Piece = { points, road, way, next: null, before: null };
     pieces.push(p);
     const k = key(points[0]);
     from.set(k, [...(from.get(k) ?? []), p]);
@@ -52,8 +53,8 @@ export function chain(roads: Road[], kinds: Road['kind'][], sharpest = 1.9): Way
     for (let i = 1; i < r.points.length; i++) {
       if (i < r.points.length - 1 && uses.get(key(r.points[i]))! < 3) continue;
       const part = r.points.slice(start, i + 1);
-      put(part, r);
-      if (!r.oneway) put([...part].reverse(), r);
+      put(part, r, 1);
+      if (!r.oneway) put([...part].reverse(), r, -1);
       start = i;
     }
   }
@@ -77,14 +78,14 @@ export function chain(roads: Road[], kinds: Road['kind'][], sharpest = 1.9): Way
   const done = new Set<Piece>();
   const ways: Way[] = [];
   const walk = (first: Piece) => {
-    const way: Way = { points: [first.points[0]], widths: [first.road.width], major: first.road.kind === 'major', oneway: true };
+    const way: Way = { points: [first.points[0]], on: [], major: first.road.kind === 'major', oneway: true };
     for (let p: Piece | null = first; p && !done.has(p); p = p.next) {
       done.add(p);
       if (!p.road.oneway) way.oneway = false;
       if (p.road.kind === 'major') way.major = true;
       for (const q of p.points.slice(1)) {
         way.points.push(q);
-        way.widths.push(p.road.width);
+        way.on.push({ road: p.road, way: p.way });
       }
     }
     ways.push(way);
@@ -92,6 +93,78 @@ export function chain(roads: Road[], kinds: Road['kind'][], sharpest = 1.9): Way
   for (const p of pieces) if (!p.before) walk(p);
   for (const p of pieces) if (!done.has(p)) walk(p);
   return ways;
+}
+
+/** Moves a street's middle line over into a lane. Lanes come and go from block to block, so it eases across near each corner. */
+function inLane(w: Way, pick: (lanes: number[]) => number, hand: number): Point[] {
+  const off = w.on.map(({ road, way }) => pick(lanesFor(road, way)) * hand);
+  const out: { p: Point; off: number }[] = [{ p: w.points[0], off: off[0] }];
+  for (let i = 1; i < w.points.length; i++) {
+    const [a, b] = [w.points[i - 1], w.points[i]];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const own = off[i - 1];
+    const next = off[i] ?? own;
+    const at = (d: number): Point => [a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len];
+    const ease = Math.min(9, len * 0.35);
+    if (i > 1 && Math.abs(off[i - 2] - own) > 0.05) out.push({ p: at(ease), off: own });
+    if (Math.abs(next - own) > 0.05) out.push({ p: at(len - ease), off: own }, { p: b, off: (own + next) / 2 });
+    else out.push({ p: b, off: own });
+  }
+  return round(out.map(({ p, off: by }, i): Point => {
+    const [a, b] = [out[Math.max(0, i - 1)].p, out[Math.min(out.length - 1, i + 1)].p];
+    const [u, v] = [[p[0] - a[0], p[1] - a[1]], [b[0] - p[0], b[1] - p[1]]].map((d) => {
+      const l = Math.hypot(d[0], d[1]);
+      return l ? [d[0] / l, d[1] / l] : [0, 0];
+    });
+    const [x, y] = [u[0] + v[0], u[1] + v[1]];
+    const l = Math.hypot(x, y) || 1;
+    // On a bend the line has to move out further to stay in its lane.
+    const wide = i && i < out.length - 1 ? Math.min(1.5, 2 / Math.max(l, 0.01)) : 1;
+    return [p[0] + (y / l) * by * wide, p[1] - (x / l) * by * wide];
+  }));
+}
+
+/** Bus routes follow the middle of each street. This puts them in the lane by the kerb. */
+export function inLanes(routes: Route[], roads: Road[], aside = 1.9): Route[] {
+  const near = new Map<string, { a: Point; b: Point; r: Road }[]>();
+  for (const r of roads) {
+    if (r.kind !== 'major' && r.kind !== 'street') continue;
+    for (let i = 1; i < r.points.length; i++) {
+      const [a, b] = [r.points[i - 1], r.points[i]];
+      const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10) || 1;
+      const seen = new Set<string>();
+      for (let k = 0; k <= steps; k++) seen.add(`${Math.floor((a[0] + ((b[0] - a[0]) * k) / steps) / 20)},${Math.floor((a[1] + ((b[1] - a[1]) * k) / steps) / 20)}`);
+      for (const key of seen) near.set(key, [...(near.get(key) ?? []), { a, b, r }]);
+    }
+  }
+  return routes.map((route) => {
+    if (route.kind !== 'bus') return route;
+    const points: Point[] = [route.points[0]];
+    for (let i = 1; i < route.points.length; i++) {
+      const [p, q] = [route.points[i - 1], route.points[i]];
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const u: Point = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+      const count = Math.max(1, Math.round(len / 16));
+      for (let k = 0; k < count && len > 0.5; k++) {
+        const m: Point = [p[0] + (q[0] - p[0]) * ((k + 0.5) / count), p[1] + (q[1] - p[1]) * ((k + 0.5) / count)];
+        let best: { d: number; at: Point; off: number } | null = null;
+        for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (const { a, b, r } of near.get(`${Math.floor(m[0] / 20) + x},${Math.floor(m[1] / 20) + y}`) ?? []) {
+          const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          const v: Point = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+          const along = u[0] * v[0] + u[1] * v[1];
+          if (Math.abs(along) < 0.9 || (r.oneway && along < 0)) continue;
+          const t = (m[0] - a[0]) * v[0] + (m[1] - a[1]) * v[1];
+          const d = Math.abs((m[0] - a[0]) * v[1] - (m[1] - a[1]) * v[0]);
+          if (t < 0 || t > l || d > 7 || (best && best.d <= d)) continue;
+          best = { d, at: [a[0] + v[0] * t, a[1] + v[1] * t], off: lanesFor(r, along > 0 ? 1 : -1).at(-1)! };
+        }
+        // Whoever draws the bus moves it over by the usual amount, so take that off first.
+        points.push(best ? [best.at[0] + u[1] * (best.off - aside), best.at[1] - u[0] * (best.off - aside)] : m);
+      }
+    }
+    points.push(route.points.at(-1)!);
+    return { ...route, points };
+  });
 }
 
 /** Turns corners into curves. */
@@ -137,12 +210,11 @@ export function flows(roads: Road[], signals: Signal[], driveOnLeft = false): Fl
   }
   const hand = driveOnLeft ? -1 : 1;
   return chain(roads, ['major', 'street']).flatMap((w, i) => {
-    const wide = Math.min(...w.widths);
-    const spare = Math.max(0, wide / 2 - 3.3);
-    // One-way streets fill both sides. Others keep to theirs, in two lines when there's room.
-    const across = w.oneway ? (spare >= 1.6 ? [-Math.min(wide / 4, spare), Math.min(wide / 4, spare)] : [0]) : wide >= 15 ? [wide / 8 + 0.2, (wide * 3) / 8 - 1] : [wide < 11 ? 1.35 : wide / 4];
-    return across.flatMap((off, k): Flow[] => {
-      const l = lane(round(w.points), off * hand, w.major ? 10.5 : 8, 34, i * 4 + k);
+    // As many lines of cars as there are lanes the whole way, up to two.
+    const count = Math.min(2, ...w.on.map(({ road, way }) => lanesFor(road, way).length || 1));
+    return Array.from({ length: count }, (_, k) => k).flatMap((k): Flow[] => {
+      // Spread over the lanes there are, so three lanes don't leave the kerb side empty.
+      const l = lane(inLane(w, (all) => all[Math.floor(((k + 0.5) * all.length) / count)] ?? 0, hand), 0, w.major ? 10.5 : 8, 34, i * 4 + k);
       if (!l || l.total < 30) return [];
       const stops: Flow['stops'] = [];
       for (let j = 1; j < l.points.length; j++) {

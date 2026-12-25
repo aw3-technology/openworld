@@ -24,6 +24,40 @@ export function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   );
 }
 
+const unit = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+/** A box, ready to paint. Landmarks are made of tens of thousands, and stretching one that exists is far quicker than making each afresh. */
+export function cuboid(w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
+  const at = (unit.attributes.position.array as Float32Array).slice();
+  for (let i = 0; i < at.length; i += 3) {
+    at[i] = at[i] * w + x;
+    at[i + 1] = at[i + 1] * h + y;
+    at[i + 2] = at[i + 2] * d + z;
+  }
+  return new THREE.BufferGeometry()
+    .setAttribute('position', new THREE.BufferAttribute(at, 3))
+    .setAttribute('normal', unit.attributes.normal.clone())
+    .setAttribute('uv', unit.attributes.uv.clone());
+}
+
+const made = new Map<string, THREE.BufferGeometry>();
+/** Something every district has, like its cars and trees. It's shaped and sent to the graphics card once, and each district borrows it. */
+export function shared(name: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let own = made.get(name);
+  if (!own) made.set(name, (own = make()));
+  const g = new THREE.BufferGeometry().setIndex(own.index);
+  for (const [k, a] of Object.entries(own.attributes)) g.setAttribute(k, a);
+  g.userData.borrowed = Object.keys(own.attributes);
+  return g;
+}
+/** Clears a shape away, leaving behind whatever was only borrowed. */
+export function discard(g: THREE.BufferGeometry) {
+  if (g.userData.borrowed) {
+    for (const k of g.userData.borrowed as string[]) g.deleteAttribute(k);
+    g.setIndex(null);
+  }
+  g.dispose();
+}
+
 /**
  * Packs painted pieces that never move into about a third of the room. Colours and directions go into
  * single bytes, and a corner that comes up again within the next few is stored once.
@@ -258,9 +292,9 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
       .replace('#include <color_fragment>', 'if (vShine > 1.5) diffuseColor.rgb = room(vSpot, normalize(vRay)) * vec3(0.44, 0.47, 0.47);\nelse { \n#include <color_fragment>\n}')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vShine > 1.5 ? 0.05 : mix(0.85, 0.15, vShine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vShine > 1.5 ? 0.0 : vShine * vShine * 0.18;')
-      // Polish glints; it shouldn't dazzle.
-      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45), vec3(0.0));\n#include <opaque_fragment>')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vShine > 1.5 ? (vRoom.z > 2.5 ? diffuseColor.rgb * vec3(1.0, 0.9, 0.72) * uNight * 0.9 : vec3(0.0)) : vGlow * uNight * 2.5;');
+      // Polish glints; it shouldn't dazzle, least of all by moonlight.
+      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45 * pow(0.12, uNight)), vec3(0.0));\n#include <opaque_fragment>')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vShine > 1.5 ? (vRoom.z > 2.5 ? diffuseColor.rgb * vec3(1.0, 0.9, 0.72) * uNight * 0.9 : vec3(0.0)) : vGlow * uNight * 1.7;');
   };
   return m;
 }

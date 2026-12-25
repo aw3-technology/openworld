@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
-import { type Board, Boards, inBlocks } from './fronts.ts';
+import { type Board, Boards, inBlocks, lanesOf } from './fronts.ts';
 import { box, cornice, drum, type Geo, gable, lancet, letters, type Made, rose, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
 import { row } from './villages.ts';
@@ -157,15 +157,15 @@ function blade(name: string, foot: string, night: { value: number }, body: strin
 }
 
 /** Mission Street and Valencia Street, with their murals, taquerias and theatre signs. */
-function mission(t: Tools): Made {
+function* mission(t: Tools): Generator<void, Made> {
   const { put, features, site } = t;
   const group = new THREE.Group();
-  const main = row(t, {
+  const main = yield* row(t, {
     streets: { 'Mission Street': 19 }, patch: [20, 690, 160, 1725],
     walls: [['#d9643a', '#fbeccb', '#2f8f8a'], ['#e8b63a', '#fff6df', '#b3392e'], ['#3f9a94', '#fbf3df', '#e0702a'], ['#c23a5a', '#fdeed8', '#f0b52a'], ['#e9dcc0', '#8a4a30', '#3a7f5a'], ['#6f9a4a', '#fbf5df', '#c2452f'], ['#f0e4ca', '#3a5f8a', '#d2553f']],
     boards: strip([['Taquería', '#fff3c4', '#b3281e'], ['Panadería', '#5a2f1a', '#f6d98a'], ['Frutería', '#fff8dc', '#2f8a45'], ['Joyería', '#ffe9a0', '#3a2a5e'], ['Pupusas', '#ffffff', '#1f6fae'], ['Mariscos', '#fff2c0', '#0f7f8a'], ['Botánica', '#f7e4ff', '#6a2f7a'], ['Discoteca', '#ffea5a', '#a81f4a'], ['Mercado', '#ffffff', '#c2452f'], ['Zapatería', '#fbeccb', '#5a3a28'], ['Quinceañeras', '#ffffff', '#d2478a'], ['Carnicería', '#ffffff', '#a81f1f'], ['Café', '#fff0d8', '#4a2f20'], ['Pollo Asado', '#fff0a0', '#d2661e'], ['Libros', '#f7efd8', '#234a6a'], ['Helados', '#b3286a', '#fbe0ec']], slab),
   });
-  const west = row(t, {
+  const west = yield* row(t, {
     streets: { 'Valencia Street': 18 }, patch: [-175, 700, -40, 1725],
     walls: [['#4f6f7f', '#f1ece0', '#d98a3a'], ['#c9d3c4', '#3f4a45', '#b5532f'], ['#e4d6b8', '#4a3a30', '#3f7f7a'], ['#a34a3a', '#f5e8d0', '#33454f'], ['#33413f', '#d9c9a4', '#c98a3a'], ['#8f9fae', '#ffffff', '#c23a4a'], ['#ead9c9', '#6a3a3a', '#5a7f4a']],
     boards: strip([['Bookstore', '#f3ead0', '#2a4a3a'], ['Espresso', '#f6efdf', '#3a2a22'], ['Bikes', '#1f1f1f', '#f0c23a'], ['Ceramics', '#4a3a30', '#e6dcc6'], ['Ice Cream', '#8a2f5a', '#f8dfe8'], ['Vinyl', '#ffffff', '#1f1f23'], ['Plants', '#eef7dc', '#3a6a3f'], ['Pizza', '#fff3d6', '#b3281e'], ['Furniture', '#2f2a24', '#d9c9a4'], ['Eyewear', '#ffffff', '#1f4a7a'], ['Wine Bar', '#f7e4e0', '#5a1f30'], ['Pirate Supplies', '#f2e6c0', '#23282b'], ['Chocolate', '#f0d8b0', '#4a2a1c'], ['Yoga', '#ffffff', '#6a8f8a'], ['Vintage', '#fff3d0', '#a84a2f'], ['Gallery', '#1f1f1f', '#f4f2ec']], sans),
@@ -190,7 +190,7 @@ function mission(t: Tools): Made {
     const paint = ['#1f7f9a', '#e8892f', '#c22f4a', '#f2c23a', '#2f8f5a', '#6a3f9a', '#e8662f', '#3aa6b8'];
     const g: Geo[] = [mass([ring], mid, -4, 17, '#2a7f94'), mass([ring], mid, 17, 17.5, '#f0dfb0', 0.4)];
     // Joins the small steps of the outline into the two long painted walls.
-    for (const [at, turn, len] of [[[-204, 1339.2], 0.069 - PI, 26], [[-187.9, 1323.6], PI / 2 + 0.069, 28]] as [Point, number, number][]) {
+    for (const [at, turn, len] of [[[-202.6, 1339.1], 0.069 - PI, 28.4], [[-188.95, 1323.6], PI / 2 + 0.069, 28]] as [Point, number, number][]) {
       const w: Geo[] = [box(len, 17, 0.3, 0, 8.5, 0, '#2a8fa4')];
       for (let k = 0; k < 60; k++) {
         const [x, y, r] = [(chance(k * 3) - 0.5) * (len - 3), 1.5 + chance(k * 7) * 14, 0.5 + chance(k * 11) * 1.3];
@@ -229,8 +229,10 @@ function dolores(t: Tools): Made {
       spots.push(at);
     }
   }
-  // And a double row along the park's own walks.
-  for (let k = 0; k < 9; k++) spots.push([-690 + k * 21, 1290 - k * 1.5], [-520 - k * 0.8, 1010 + k * 30]);
+  // And a double row along the park's own walks, on the grass and never in the streets around it.
+  const inLane = lanesOf(features);
+  const onGrass = ([e, n]: Point, r: number) => ![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([x, y]) => inLane(e + x, n + y) || site.pavement(e + x, n + y));
+  for (let k = 0; k < 9; k++) spots.push(...([[-690 + k * 21, 1290 - k * 1.5], [-520 - k * 0.8, 1010 + k * 30]] as Point[]).filter((q) => onGrass(q, 1)));
   const palms = new THREE.InstancedMesh(one.geometry, stone, spots.length);
   const m = new THREE.Matrix4();
   spots.forEach((p, k) => palms.setMatrixAt(k, m.makeRotationY(k * 1.7).scale(new THREE.Vector3().setScalar(0.85 + chance(k) * 0.4)).setPosition(p[0], site.ground(...p) - 0.3, -p[1])));
@@ -242,7 +244,7 @@ function dolores(t: Tools): Made {
   const skin = ['#8d5a3c', '#c68e66', '#e6b893', '#5f3b28', '#f0cdb0'];
   for (let k = 0; k < 84; k++) {
     const at: Point = [-705 + chance(k * 3) * 160, 990 + chance(k * 7) * 270];
-    if (features.buildings.some((b) => Math.hypot(b.rings[0][0][0] - at[0], b.rings[0][0][1] - at[1]) < 16)) continue;
+    if (!onGrass(at, 2.5) || features.buildings.some((b) => Math.hypot(b.rings[0][0][0] - at[0], b.rings[0][0][1] - at[1]) < 16)) continue;
     const e = 1.2;
     const [dx, dy] = [(site.ground(at[0] + e, at[1]) - site.ground(at[0] - e, at[1])) / (2 * e), (site.ground(at[0], at[1] + e) - site.ground(at[0], at[1] - e)) / (2 * e)];
     // Laid along the slope, and spun first so it stays flat to the grass.

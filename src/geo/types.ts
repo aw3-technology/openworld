@@ -1,3 +1,4 @@
+import type { Style } from './presidio.ts';
 import type { Landmark, USES, Use } from './records.ts';
 
 /** Metres east and north of the place's centre. */
@@ -49,6 +50,8 @@ export interface Building {
   /** A real shop from the map trades here. Worked out on arrival. */
   store?: boolean;
   landmark?: Landmark;
+  /** How the army built it, in the Presidio. Worked out on arrival. */
+  quarters?: Style;
   /** Metres at the top that taper to a point. */
   spire?: number;
   /** Outer ring first, then holes. Rings are not closed. */
@@ -59,9 +62,22 @@ export type RoadKind = 'major' | 'street' | 'service' | 'path' | 'crossing' | 'r
 export interface Road {
   kind: RoadKind;
   name?: string;
+  /** Metres from kerb to kerb. */
   width: number;
   oneway?: boolean;
   points: Point[];
+  /** Lanes running the way it's drawn, and against it. */
+  lanes?: [ahead: number, back: number];
+  /** A lane down the middle for turning left from either way. */
+  turn?: boolean;
+  /** Bike lanes on the left and right, 1 where there is one. */
+  bike?: [left: number, right: number];
+  /** Where cars may stand: side (-1 left, 1 right), from and to in metres along, and how far they stick out. */
+  park?: [side: -1 | 1, from: number, to: number, deep: number][];
+  /** Width of the pavement on the left and right, or 0 where there isn't one. */
+  walk?: [left: number, right: number];
+  /** A quiet street with no lines painted on it. */
+  plain?: boolean;
 }
 
 export type AreaKind = 'green' | 'plaza' | 'water';
@@ -78,6 +94,8 @@ export interface Terrain {
   size: number;
   /** Tenths of a metre above sea level. */
   heights: number[];
+  /** Where roads are cut into it. Worked out on arrival. */
+  grade?: import('./grade.ts').Grade;
 }
 
 /** A road held up in the air. */

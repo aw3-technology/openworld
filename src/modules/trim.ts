@@ -109,7 +109,7 @@ export class Trim implements Layer {
     const busy = new Set(taken.flatMap(([e, n]) => [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => `${Math.round(e / 3) + x},${Math.round(n / 3) + y}`))));
     for (const [i, b] of f.buildings.entries()) {
       if (i % 2500 === 2499) yield;
-      if (b.base > 0 || b.height < 5 || b.height > 32 || b.spire) continue;
+      if (b.quarters || b.base > 0 || b.height < 5 || b.height > 32 || b.spire) continue;
       const { key, era, home, low, facade, shops, bays } = look(b, i);
       if (facade !== 'windows') continue;
       const ring = signedArea(b.rings[0]) > 0 ? b.rings[0] : [...b.rings[0]].reverse();
@@ -177,9 +177,15 @@ export class Trim implements Layer {
     add(steps, entry, door, 130, 110);
     for (const [floors, spots] of escapes) add(spots, fireEscape(floors), m, 190, 26);
   }
+  /** Buildings that something else stands in for. */
+  private never = new Set<number>();
+  strip(gone: Set<number>) {
+    this.never = gone;
+    this.open(new Set());
+  }
   /** Takes the trim off buildings you've gone into, and puts back the rest. */
   open(inside: Set<number>) {
-    for (const [i, spots] of this.fixed) for (const s of spots) s.gone = inside.has(i);
+    for (const [i, spots] of this.fixed) for (const s of spots) s.gone = inside.has(i) || this.never.has(i);
     for (const p of this.pools) p.refresh();
   }
   update(now: Moment) {

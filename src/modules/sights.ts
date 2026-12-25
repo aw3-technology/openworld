@@ -2,17 +2,20 @@ import * as THREE from 'three';
 import { toLocal } from '../geo/geometry.ts';
 import type { Place, Point } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
-import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Tools } from './landmarks.ts';
+import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Making, type Tools } from './landmarks.ts';
 import { CHINATOWN } from './chinatown.ts';
 import { GRAND } from './grand.ts';
 import { HEIGHTS } from './heights.ts';
+import { HILLTOPS } from './hilltops.ts';
 import { ICONS } from './icons.ts';
 import { NOB_HILL } from './nobhill.ts';
 import { NORTH_BEACH } from './northbeach.ts';
 import { PARKS } from './park.ts';
+import { GARRISON } from './garrison.ts';
 import { PRESIDIO } from './presidio.ts';
 import { SHORES } from './shores.ts';
 import { SOUTH } from './south.ts';
+import { skyline, TOWER_SIGHTS } from './towers.ts';
 import { VILLAGES } from './villages.ts';
 
 type LatLon = [number, number];
@@ -31,7 +34,9 @@ export interface Sight {
   size: number;
   /** Spots to keep trees back from: metres east, north, and how wide. */
   clear?: [number, number, number][];
-  make(t: Tools): Made;
+  /** Spots where no grass or flowers grow, given the same way. */
+  bare?: [number, number, number][];
+  make(t: Tools): Making;
 }
 
 const PI = Math.PI;
@@ -68,7 +73,7 @@ export function column(h: number, r: number, x: number, z: number, y: number, co
 }
 
 /** Bernard Maybeck's ruin from the 1915 fair: a domed rotunda open to the sky on all sides, and its colonnades. */
-function palace({ put, features }: Tools): Made {
+function* palace({ put, features }: Tools): Generator<void, Made> {
   const group = new THREE.Group();
   const ochre = '#cfa983';
   const clay = '#b98a66';
@@ -106,6 +111,7 @@ function palace({ put, features }: Tools): Made {
     ];
     for (const x of pier) g.push(x.rotateY((i / 8) * PI * 2));
     for (const x of span) g.push(x.rotateY(((i + 0.5) / 8) * PI * 2));
+    yield;
   }
   g.push(
     lathe([[20.4, 33], [20.4, 35], [21, 35], [21, 35.8], [18.6, 35.8], [18.6, 39.4], [19.2, 39.6], [19.2, 40.4], [17.4, 40.4]], ochre, 48),
@@ -117,6 +123,7 @@ function palace({ put, features }: Tools): Made {
   );
   const [a, b] = [Math.cos((14 * PI) / 180), Math.sin((14 * PI) / 180)];
   group.add(put(g, at, [a, b]));
+  yield;
 
   // The colonnades follow their real outlines: columns below, a deep band above.
   const walks = ['way/288371306', 'way/288371310', 'way/288371313', 'way/288371314'];
@@ -141,6 +148,7 @@ function palace({ put, features }: Tools): Made {
       since -= len;
     }
     group.add(put(parts, mid, [1, 0]));
+    yield;
   }
   return { object: group, instead: ['way/288371295', 'way/456820271', 'way/456820274', ...Array.from({ length: 23 }, (_, i) => `way/${1549377328 + i}`), ...[315, 317, 319, 321, 323, 325].map((n) => `way/288371${n}`), ...walks] };
 }
@@ -218,7 +226,7 @@ function paintedLadies({ put, site }: Tools): Made {
     const g: Geo[] = [
       box(wide - 0.12, 10.4, 15.4, 0, 5.2, -7.7, wall),
       // A steep roof with its gable to the street.
-      gable(15.8, wide + 0.7, 4.7, 10.4, slate).rotateY(PI / 2).translate(0, 0, -7.5),
+      gable(15.6, wide + 0.7, 4.7, 10.4, slate).rotateY(PI / 2).translate(0, 0, -7.7),
       gable(0.5, wide - 0.3, 4.4, 10.4, wall).rotateY(PI / 2).translate(0, 0, 0.12),
     ];
     // Fish-scale shingles in the gable.
@@ -747,7 +755,7 @@ const SIGHTS: Sight[] = [
   { city: SF, from: MARINA, at: [-1276, 734], size: 120, make: palace },
   { city: SF, from: CIVIC, at: [789, 508], size: 70, make: cityHall },
   { city: SF, from: CIVIC, at: [-401, 172], size: 30, make: paintedLadies },
-  { city: SF, from: MARINA, at: [1328, 645], size: 72, make: (t) => lombard(t, [0, 0]) },
+  { city: SF, from: MARINA, at: [1328, 645], size: 72, clear: Array.from({ length: 15 }, (_, i): [number, number, number] => [1266 + i * 9, 632 + i * 1.5, 11]), make: (t) => lombard(t, [0, 0]) },
   { city: SF, from: POTRERO, at: [222, 2010], size: 110, make: ballpark },
   { city: SF, from: DOWNTOWN, at: [-1165, 1790], size: 50, make: (t) => pier39(t, [0, 0]) },
   { city: SF, from: ROCK, at: [-220, 80], size: 110, make: alcatraz },
@@ -757,27 +765,27 @@ const SIGHTS: Sight[] = [
 ];
 
 /** Listed here, not at the top, since these files all lean on each other. */
-const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...PARKS, ...SOUTH, ...ICONS, ...NORTH_BEACH];
+const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...GARRISON, ...VILLAGES, ...HEIGHTS, ...HILLTOPS, ...PARKS, ...SOUTH, ...ICONS, ...TOWER_SIGHTS, ...NORTH_BEACH];
 
-/** Whether a spot is free of anything that needs its trees kept back. */
-export function openGround(place: Place): (e: number, n: number) => boolean {
+/** Whether a spot is free of anything that needs its trees kept back, or its grass. */
+export function openGround(place: Place, of: 'clear' | 'bare' = 'clear'): (e: number, n: number) => boolean {
   const kept = every().flatMap((s) => {
-    if (s.city !== place.city || !s.clear) return [];
+    if (s.city !== place.city || !s[of]) return [];
     const [de, dn] = toLocal(place.center, ...s.from);
-    return s.clear.map(([e, n, r]) => [e + de, n + dn, r]);
+    return s[of].map(([e, n, r]) => [e + de, n + dn, r]);
   });
   return (e, n) => !kept.some(([x, y, r]) => Math.hypot(e - x, n - y) < r);
 }
 
 /** The sights that stand in a place, ready to be made. Tools are moved into each one's own frame. */
-export function sightsIn(place: Place): ((t: Tools) => Made)[] {
-  return every().flatMap((s) => {
+export function sightsIn(place: Place): ((t: Tools) => Making)[] {
+  return [...skyline(place), ...every().flatMap((s) => {
     if (s.city !== place.city) return [];
     const [de, dn] = toLocal(place.center, ...s.from);
     if (Math.hypot(s.at[0] + de, s.at[1] + dn) + s.size > place.radius) return [];
     const moved = ([e, n]: Point): Point => [e + de, n + dn];
     const back = ([e, n]: Point): Point => [e - de, n - dn];
-    return [(t: Tools): Made => {
+    return [function* (t: Tools): Generator<void, Made> {
       const site = new Proxy(t.site, {
         get(o, key) {
           const v = o[key as keyof typeof o];
@@ -792,13 +800,14 @@ export function sightsIn(place: Place): ((t: Tools) => Made)[] {
         roads: t.features.roads.filter((r) => r.points.some(near)).map((r) => ({ ...r, points: r.points.map(back) })),
       };
       const lamps = t.lamps.filter(({ p }) => near(p)).map(({ p, turn }) => ({ p: back(p), turn }));
-      const inner = s.make({ ...t, site, features, lamps, put: (g, at, along, up) => {
+      const making = s.make({ ...t, site, features, lamps, put: (g, at, along, up) => {
         const o = t.put(g, moved(at), along, up);
         // Everything is gathered in one group that's already been moved.
         o.position.x -= de;
         o.position.z += dn;
         return o;
       } });
+      const inner = 'next' in making ? yield* making : making;
       const frame = new THREE.Group();
       frame.add(inner.object);
       frame.position.set(de, 0, -dn);
@@ -806,5 +815,5 @@ export function sightsIn(place: Place): ((t: Tools) => Made)[] {
       object.add(frame);
       return { ...inner, object, update: inner.update && ((now) => inner.update!({ ...now, focus: new THREE.Vector3(now.focus.x - de, now.focus.y, now.focus.z + dn) })) };
     }];
-  });
+  })];
 }
