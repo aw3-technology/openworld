@@ -508,8 +508,8 @@ export class PlaceScene {
     this.beam.target.updateMatrixWorld();
   }
   /** How deep an outline is into a tree, a lamp post or moving traffic. Below nought it's clear of them. */
-  touching(o: Outline, up: number): number {
-    let most = Math.abs(up - this.ground(o.east, o.north)) < 4 ? this.posts.depth(o) : -Infinity;
+  touching(o: Outline, up: number, high = 0): number {
+    let most = Math.abs(up - this.ground(o.east, o.north)) < 4 ? this.posts.depth(o, high) : -Infinity;
     for (const m of this.moving) if (Math.abs(m.up - up) < 2) most = Math.max(most, depth(o, m.round));
     return most;
   }

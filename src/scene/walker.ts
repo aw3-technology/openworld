@@ -531,7 +531,7 @@ export class Walker {
     const ends = this.skating ? [0, long * (step < 0 ? -1 : 1)] : [-long, 0, long];
     const ledge = (a: number, x: number, y: number) => ends.some((f) => (this.skating ? [0] : [-wide, wide]).some((r) => this.ledge(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r)));
     // Trees, lamp posts and traffic. If one's already touching you, you can still move away.
-    const touch = (east: number, north: number, a: number) => this.world.touching({ east, north, facing: a, long, wide }, this.floor);
+    const touch = (east: number, north: number, a: number) => this.world.touching({ east, north, facing: a, long, wide }, this.floor, this.high);
     let touched = this.trip ? Infinity : Math.max(0, touch(this.east, this.north, this.facing));
     const clear = (a: number, x = e, y = n) => (touched === Infinity || touch(x, y, a) <= touched) &&
       (!ledge(a, x, y) || ledge(this.facing, this.east, this.north)) &&
@@ -708,7 +708,7 @@ export class Walker {
   private free(e: number, n: number, up: number): boolean {
     if (this.inside) return this.inside.canGo([this.east, this.north], [e, n]);
     if (this.travel === 'walk') {
-      const touch = (east: number, north: number) => this.world.touching({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor);
+      const touch = (east: number, north: number) => this.world.touching({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor, this.high);
       const deep = touch(e, n);
       if (deep > 0 && deep > touch(this.east, this.north)) return false;
     }
