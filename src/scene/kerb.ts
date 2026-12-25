@@ -3,9 +3,11 @@
  * Nothing here draws. It works out the shapes, so it can be tested on its own.
  */
 import { square } from '../geo/geometry.ts';
+import { layout } from '../geo/street.ts';
 import type { Point, Road } from '../geo/types.ts';
 
 export const PAVEMENT_Y = 0.36;
+/** Where nobody has said how wide it is. */
 export const PAVEMENT_WIDTH = 3.2;
 /** How far a kerb drops at a ramp, and how far back the slope runs. */
 export const DROP = 0.13;
@@ -22,6 +24,11 @@ export interface Kerb {
   n: Point;
   /** The street's width. */
   width: number;
+  /** How far the pavement goes back from the kerb. */
+  deep?: number;
+  oneway?: boolean;
+  /** The map already says where cars may park here. */
+  ruled?: boolean;
 }
 /** A rounded corner: the kerb swings from a to b about its middle. */
 export interface Corner {
@@ -90,7 +97,7 @@ export function joinKerbs(kerbs: Kerb[]): Kerb[] {
     const u = unit(sub(k.b, k.a));
     for (const j of starts.get(k.b)) {
       const o = kerbs[j];
-      if (j === i || led.has(j) || o.width !== k.width || dot(o.n, k.n) < 0.996) continue;
+      if (j === i || led.has(j) || o.width !== k.width || o.deep !== k.deep || o.oneway !== k.oneway || o.ruled !== k.ruled || dot(o.n, k.n) < 0.996) continue;
       const d = sub(o.a, k.b);
       if (Math.abs(dot(d, k.n)) > 0.2 || Math.abs(dot(d, u)) > 0.8 || dot(sub(o.b, o.a), u) < 0) continue;
       next.set(i, j);
@@ -102,7 +109,7 @@ export function joinKerbs(kerbs: Kerb[]): Kerb[] {
     const [a, b] = [run[0].a, run.at(-1)!.b];
     const u = unit(sub(b, a));
     const way = Math.sign(u[1] * run[0].n[0] - u[0] * run[0].n[1]);
-    return { a, b, n: run.length > 1 ? [u[1] * way, -u[0] * way] : run[0].n, width: run[0].width };
+    return { ...run[0], a, b, n: run.length > 1 ? [u[1] * way, -u[0] * way] : run[0].n };
   };
   return kerbs.flatMap((k, i) => {
     if (led.has(i)) return [];
@@ -329,7 +336,8 @@ export function limitLines(roads: Road[], controls: Point[]): [Point, Point][] {
           if (!control.some((s) => dot(sub(s, at), u2) > -2)) continue;
           const right: Point = [u2[1], -u2[0]];
           const back = go(at, u2, -(c.width / 2 + 1.3));
-          out.push([go(back, right, r.oneway ? -r.width / 2 + 0.4 : 0.25), go(back, right, r.width / 2 - 0.4)]);
+          const { middle, parked } = layout(r);
+          out.push([go(back, right, r.oneway ? -r.width / 2 + 0.4 : middle * way + 0.25), go(back, right, r.width / 2 - Math.max(0.4, parked[way > 0 ? 1 : 0]))]);
         }
       }
     }

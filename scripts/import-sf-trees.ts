@@ -8,8 +8,9 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { contains, toLocal } from '../src/geo/geometry.ts';
+import { contains } from '../src/geo/geometry.ts';
 import type { Features, Place, StreetTrees } from '../src/geo/types.ts';
+import { onMap } from './sf-data.ts';
 
 const { values: a } = parseArgs({ options: { id: { type: 'string' }, from: { type: 'string' }, save: { type: 'string' } } });
 if (!a.id) throw new Error('Needs --id, the folder name of an imported place.');
@@ -40,7 +41,7 @@ const taken = new Set<string>();
 for (const r of rows) {
   const name = (r.species ?? '').split('::')[0].trim();
   if (/^(planting site|stump|paved over|private shrub|shrub|potential)/i.test(name) || !r.latitude || !r.longitude) continue;
-  const [e, n] = toLocal(place.center, Number(r.latitude), Number(r.longitude)).map((v) => Math.round(v * 10) / 10);
+  const [e, n] = onMap(place.center, Number(r.latitude), Number(r.longitude)).map((v) => Math.round(v * 10) / 10);
   if (Math.hypot(e, n) > place.radius - 5 || !features.land.some((l) => contains(l, e, n))) continue;
   const spot = `${Math.round(e / 1.5)},${Math.round(n / 1.5)}`;
   if (taken.has(spot)) continue;

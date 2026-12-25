@@ -168,9 +168,9 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
       .replace('#include <common>', '#include <common>\nvarying vec3 vGlow; varying float vShine; uniform float uNight;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.85, 0.15, vShine);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vShine * vShine * 0.18;')
-      // Polish glints; it shouldn't dazzle.
-      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45), vec3(0.0));\n#include <opaque_fragment>')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * uNight * 2.5;');
+      // Polish glints; it shouldn't dazzle, least of all by moonlight.
+      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45 * pow(0.12, uNight)), vec3(0.0));\n#include <opaque_fragment>')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * uNight * 1.7;');
   };
   return m;
 }
