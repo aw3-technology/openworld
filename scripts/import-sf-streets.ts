@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util';
 import { clipLine, toLocal } from '../src/geo/geometry.ts';
 import { BIKE, parkedDepth } from '../src/geo/street.ts';
 import type { Features, Place, Point, Road, RoadKind } from '../src/geo/types.ts';
+import { fitStreets } from './fit-streets.ts';
 import { dataset, onMap } from './sf-data.ts';
 
 const { values: a } = parseArgs({ options: { id: { type: 'string' }, keep: { type: 'string', default: './downloads' } } });
@@ -362,9 +363,10 @@ for (const b of blocks) {
 
 const rest = features.roads.filter((r) => r.kind !== 'major' && r.kind !== 'street').map((r) => ({ ...r, points: r.points.map(moved) }));
 features.roads = [...joined, ...rest];
+const fitted = fitStreets(features);
 const body = Object.entries(features).map(([k, list]) => `"${k}":[\n${(list as unknown[]).map((f) => JSON.stringify(f)).join(',\n')}\n]`).join(',\n');
 writeFileSync(file, `{\n${body}\n}\n`);
 place.sources = [...place.sources.filter((s) => !/kerb/i.test(s)), 'Kerbs, kerb rules and sidewalk widths from the City and County of San Francisco (PDDL)'];
 writeFileSync(new URL('place.json', dir), JSON.stringify(place, null, 2) + '\n');
 const spaces = joined.reduce((s, r) => s + (r.park ?? []).reduce((v, [, from, to, d]) => v + (to - from) / (d > 3 ? 2.7 : 6.2), 0), 0);
-console.log(`${a.id}: ${blocks.length} blocks, ${blocks.filter((b) => b.measured).length} measured, room for ${Math.round(spaces)} parked cars. Kerb rules lie ${strays.length ? middle(strays).toFixed(1) : '?'} m from the kerb.`);
+console.log(`${a.id}: ${blocks.length} blocks, ${blocks.filter((b) => b.measured).length} measured, room for ${Math.round(spaces)} parked cars. Kerb rules lie ${strays.length ? middle(strays).toFixed(1) : '?'} m from the kerb. ${fitted} streets moved off a wall.`);

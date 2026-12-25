@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { fitStreets } from '../scripts/fit-streets.ts';
 import { bays, lanesFor, layout, OffStreet } from '../src/geo/street.ts';
 import type { Details, Features, Place, Point, Road, StreetTrees, Terrain } from '../src/geo/types.ts';
 import type { Site } from '../src/modules/layer.ts';
@@ -75,3 +76,13 @@ for (const id of ['downtown-san-francisco', 'mission', 'west-portal']) test(`the
   // A handful sit where two streets meet at a slant, nearer to the other street's traffic than their own.
   expect(wrong).toBeLessThan(cars.length * 0.01);
 }, 120_000);
+
+test('a street against a wall moves to the middle of the gap, and its corners stay put', () => {
+  const wall = (from: number, to: number) => ({ id: '', height: 9, rings: [[[0, from], [100, from], [100, to], [0, to]]] });
+  const f = { buildings: [wall(3.6, 14), wall(-18, -8)], roads: [street({ width: 6, oneway: true, lanes: [1, 0], walk: [3, 3] }), street({ points: [[0, -60], [0, 0], [0, 60]] })] } as unknown as Features;
+  expect(fitStreets(f)).toBe(1);
+  const [r] = f.roads;
+  expect(r.points[0]).toEqual([0, 0]);
+  expect(r.points.at(-1)![1]).toBeLessThan(-0.8);
+  expect(Math.min(...r.walk!)).toBeGreaterThan(1.5);
+});
