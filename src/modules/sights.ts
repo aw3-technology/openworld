@@ -12,6 +12,7 @@ import { PARKS } from './park.ts';
 import { PRESIDIO } from './presidio.ts';
 import { SHORES } from './shores.ts';
 import { SOUTH } from './south.ts';
+import { skyline, TOWER_SIGHTS } from './towers.ts';
 import { VILLAGES } from './villages.ts';
 
 type LatLon = [number, number];
@@ -756,7 +757,7 @@ const SIGHTS: Sight[] = [
 ];
 
 /** Listed here, not at the top, since these files all lean on each other. */
-const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...PARKS, ...SOUTH, ...ICONS];
+const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...PARKS, ...SOUTH, ...ICONS, ...TOWER_SIGHTS];
 
 /** Whether a spot is free of anything that needs its trees kept back. */
 export function openGround(place: Place): (e: number, n: number) => boolean {
@@ -770,7 +771,7 @@ export function openGround(place: Place): (e: number, n: number) => boolean {
 
 /** The sights that stand in a place, ready to be made. Tools are moved into each one's own frame. */
 export function sightsIn(place: Place): ((t: Tools) => Made)[] {
-  return every().flatMap((s) => {
+  return [...skyline(place), ...every().flatMap((s) => {
     if (s.city !== place.city) return [];
     const [de, dn] = toLocal(place.center, ...s.from);
     if (Math.hypot(s.at[0] + de, s.at[1] + dn) + s.size > place.radius) return [];
@@ -804,5 +805,5 @@ export function sightsIn(place: Place): ((t: Tools) => Made)[] {
       object.add(frame);
       return { ...inner, object, update: inner.update && ((now) => inner.update!({ ...now, focus: new THREE.Vector3(now.focus.x - de, now.focus.y, now.focus.z + dn) })) };
     }];
-  });
+  })];
 }

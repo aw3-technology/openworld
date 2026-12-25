@@ -10,6 +10,7 @@ import { signedArea, toLocal } from '../src/geo/geometry.ts';
 import { groundAt } from '../src/geo/terrain.ts';
 import { addRecords } from '../src/geo/records.ts';
 import type { Beyond, Bridge, Cover, Features, Place, Point, Terrain } from '../src/geo/types.ts';
+import { BY_HAND } from '../src/modules/tower-ids.ts';
 import { colorOf } from '../src/scene/look.ts';
 
 interface CityFile {
@@ -102,6 +103,8 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
     f.buildings.forEach((b, i) => {
       if (seen.has(b.id)) return;
       seen.add(b.id);
+      // The towers made by hand stand in every district already.
+      if (BY_HAND.has(b.id)) return;
       const ring = b.rings[0];
       const area = Math.abs(signedArea(ring));
       if (area < 28 || b.height - b.base < 2.6) return;
