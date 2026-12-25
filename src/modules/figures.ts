@@ -233,10 +233,10 @@ export function seated(g: THREE.BufferGeometry): THREE.BufferGeometry {
       if (p.getY(i) < 0.5) turn(i, -1.45, 0.5);
       turn(i, 1.45, 0.9);
     } else if (swing && part.getZ(i) < 1) turn(i, 1.45 * Math.min(1, Math.max(0, (0.95 - p.getY(i)) / 0.12)), 0.9);
-    else if (swing) turn(i, 0.55, 1.4);
-    part.setY(i, 0);
+    else if (swing && part.getZ(i) < HEAD - 0.01) turn(i, 0.55, 1.4);
     // Nothing of theirs walks any more, but the head still turns.
     const z = part.getZ(i);
+    if (z < HEAD - 0.01 || z > LID + 0.01) part.setY(i, 0);
     part.setZ(i, z > HEAD - 0.01 && z < LID + 0.01 ? z + SEATED : RIDING);
     p.setY(i, p.getY(i) - 0.38);
   }

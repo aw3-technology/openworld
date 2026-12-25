@@ -31,6 +31,10 @@ export interface Pose {
   up?: number;
   /** How far they'll walk before they stop, so the last step can end on both feet. */
   whole?: number;
+  /** Who it is, when that's been decided: a place in the list of figures. */
+  who?: number;
+  /** Talking to someone on their right, 1, or on their left, -1. */
+  chat?: number;
   /** Squeezing past you, so you can't be stopped by it. */
   slips?: boolean;
 }

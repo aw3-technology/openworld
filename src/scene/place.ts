@@ -26,7 +26,7 @@ import { streetLayers } from '../modules/street.ts';
 import { Dressing } from '../modules/dressing.ts';
 import { Trim } from '../modules/trim.ts';
 import { anyCar, CAR_KINDS, livery } from '../modules/cars.ts';
-import { CAR_SHAPES, crowdOf, WALKER_SHAPES, whoIs } from '../modules/crowd.ts';
+import { CAR_SHAPES, casting, crowdOf, sheltered, WALKER_SHAPES, type Warmth, warmthOf, whoIs } from '../modules/crowd.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, WATER_Y, type City, type Coming, type Kerbs, type Laid, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
@@ -46,6 +46,7 @@ import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
 import { depth, type Outline, Posts, type Round, row } from '../sim/posts.ts';
 import { aside, Queue } from '../sim/queue.ts';
+import { walkers } from '../sim/walkers.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { lanesOf, roadTop } from '../modules/fronts.ts';
@@ -193,6 +194,13 @@ export class PlaceScene {
   private wet = { value: 0 };
   /** Who walks here, for picking from at random. */
   private crowd: number[] = [];
+  /** The same without children, who don't wait at the lights alone. */
+  private grown: number[] = [];
+  private warmth: Warmth = 'mild';
+  /** Where you're looking from, so that people further off needn't be worked out. */
+  private watched: Point = [0, 0];
+  /** Every pavement people walk along, and the crossings they wait at. */
+  private strolls: { along: Lane[]; lit: Stream[] } = { along: [], lit: [] };
   private mirror: THREE.PMREMGenerator | null = null;
   private skyScene = new THREE.Scene();
   private mirrored = '';
@@ -276,7 +284,6 @@ export class PlaceScene {
     }
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [];
-    this.crowd = crowdOf(place.id);
     for (const { shape, max } of WALKER_DETAIL) for (const figure of FIGURES) {
       this.people.push(this.addInstances(shared(`${FIGURES.indexOf(figure)} on foot ${max}`, () => shape(figure)), max, true));
       yield;
@@ -297,7 +304,8 @@ export class PlaceScene {
     const inRoad = lanesOf(f);
     const zebra = crossings(f.roads, signals, this.pavement.bind(this));
     yield;
-    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...parkWalks(place).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    this.strolls = { along: [...bridgeWalks(bridges), ...parkWalks(place), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))), ...zebra.open], lit: zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)]) };
+    this.populate();
     yield;
     const grove = yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads));
     for (const t of grove.trunks) this.posts.add(t);
@@ -1097,10 +1105,24 @@ export class PlaceScene {
     target?.dispose();
   }
 
+  /** Decides who's out, which depends on the district and how warm it is, and sends them on their way. */
+  private populate() {
+    this.crowd = crowdOf(this.place.id, this.warmth);
+    this.grown = this.crowd.filter((i) => !FIGURES[i].child);
+    const cast = casting(this.crowd);
+    const inRoad = lanesOf(this.features);
+    const ground = { height: this.ground.bind(this), stands: (e: number, n: number) => this.canStand(e, n) && (!inRoad(e, n) || this.pavement(e, n)), seen: (e: number, n: number) => (e - this.watched[0]) ** 2 + (n - this.watched[1]) ** 2 < (WALKER_RANGE + 2) ** 2 };
+    this.walkLanes = [...this.strolls.along.map((l): Stream => [l, walkers(l, cast, ground)]), ...this.strolls.lit];
+  }
   /** Moves the world to a moment in time, under the given weather. */
   update(time: Date, localHour: number, weather: Weather | null, focus: THREE.Vector3) {
     const now = this.shine(time, localHour, weather, focus);
     clock.value = now.seconds % 86400;
+    const warmth = warmthOf(weather?.temperature ?? 16);
+    if (warmth !== this.warmth) {
+      this.warmth = warmth;
+      this.populate();
+    }
     if (this.transit) this.transit.you = this.yieldTo;
     for (const l of this.layers) l.update?.(now);
     const busy = bustle(localHour);
@@ -1200,6 +1222,7 @@ export class PlaceScene {
   private around = new THREE.Sphere(new THREE.Vector3(), 18);
   private move(pools: THREE.InstancedMesh[], lanes: Stream[], colors: THREE.Color[], range: number, focus: THREE.Vector3, seconds: number, busy: number, y: number, dt: number) {
     const counts = pools.map(() => 0);
+    this.watched = [focus.x, -focus.z];
     const driving = pools === this.cars;
     const detail: { to: number; max: number }[] = driving ? CAR_DETAIL : WALKER_DETAIL;
     const kinds = driving ? CAR_KINDS.length : FIGURES.length;
@@ -1224,7 +1247,7 @@ export class PlaceScene {
         // Out of sight, with room for a shadow to reach back into view.
         this.around.center.set(p.east, up, -p.north);
         if (away > 40 && !this.view.intersectsSphere(this.around)) return;
-        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : whoIs(this.crowd, hash(l.seed * 1.9 + i * 7), this.wet.value);
+        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : p.who === undefined ? whoIs(this.grown, hash(l.seed * 1.9 + i * 7), this.wet.value) : sheltered(p.who, hash(l.seed * 1.9 + i * 7), this.wet.value);
         let level = detail.findIndex((d) => away <= d.to);
         while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
         const which = level * kinds + kind;
@@ -1245,7 +1268,8 @@ export class PlaceScene {
         this.pose.updateMatrix();
         const c = (driving && LIVERY[kind]) || colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
         const { coat, stride } = pools[which].geometry.attributes;
-        coat.setXYZW(n, c.r, c.g, c.b, hash(l.seed * 5.3 + i));
+        // Colours stop at 1, so there's room on top to say who they're talking to.
+        coat.setXYZW(n, c.r + (p.chat === 1 ? 4 : 0), c.g + (p.chat === -1 ? 4 : 0), c.b, hash(l.seed * 5.3 + i));
         // Shorter legs take more steps, so feet stay where they land.
         stride.setX(n, driving || p.along < 0 ? p.along : (p.along / build) * (p.whole ? evenly(p.whole / build) : 1));
         pools[which].setMatrixAt(n, this.pose.matrix);
