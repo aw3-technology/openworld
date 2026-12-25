@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { Route, RouteKind } from '../geo/types.ts';
-import { moverMaterial } from '../scene/shapes.ts';
+import { moverMaterial, send } from '../scene/shapes.ts';
 import { makeLine, SERVICE, transitPose, type Line, type TransitPose } from '../sim/transit.ts';
 import type { Layer, Moment, Site } from './layer.ts';
+import { fineTransit } from './coaches.ts';
 import { transitGeometry } from './vehicles.ts';
 
 const KINDS: RouteKind[] = ['cable', 'streetcar', 'tram', 'bus', 'ferry'];
 const RANGE: Record<RouteKind, number> = { cable: 900, streetcar: 1100, tram: 1200, bus: 900, ferry: 3500 };
+/** How near one has to be to get the close-up version, and how many can at once. */
+const NEAR = 75;
+const MOST = 8;
 const WATERLINE = -1.6;
 const RAIL_TOP = 0.34;
 const ROAD_TOP = 0.2;
@@ -31,6 +35,7 @@ export class Transit implements Layer {
   lines: Line[];
   private site: Site;
   private meshes = new Map<RouteKind, THREE.InstancedMesh>();
+  private fine = new Map<RouteKind, THREE.InstancedMesh>();
   private seconds = 0;
   private o = new THREE.Object3D();
   /** Where every vehicle on wheels is right now: east, north, direction and half its length. */
@@ -42,14 +47,17 @@ export class Transit implements Layer {
     for (const kind of KINDS) {
       const most = this.lines.filter((l) => l.route.kind === kind).reduce((n, l) => n + l.count, 0);
       if (!most) continue;
-      const g = transitGeometry(kind);
-      g.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(most * 4).fill(1), 4));
-      g.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(most), 1));
-      const mesh = new THREE.InstancedMesh(g, moverMaterial(site.night), most);
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      this.meshes.set(kind, mesh);
-      this.object.add(mesh);
+      const close = fineTransit(kind);
+      for (const [shape, room, list] of [[transitGeometry(kind), most, this.meshes], ...(close ? [[close, Math.min(most, MOST), this.fine] as const] : [])] as const) {
+        const g = shape.clone();
+        g.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(room * 4).fill(1), 4));
+        g.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(room), 1));
+        const mesh = new THREE.InstancedMesh(g, moverMaterial(site.night), room);
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        list.set(kind, mesh);
+        this.object.add(mesh);
+      }
     }
   }
 
@@ -69,26 +77,31 @@ export class Transit implements Layer {
 
   update({ seconds, focus }: Moment) {
     this.seconds = seconds;
-    const counts = new Map<RouteKind, number>();
+    const counts = new Map<THREE.InstancedMesh, number>();
     this.there.length = 0;
     for (const l of this.lines) {
       const { kind } = l.route;
       if (Math.hypot(l.path.middle[0] - focus.x, l.path.middle[1] + focus.z) - l.path.reach > RANGE[kind]) continue;
-      const mesh = this.meshes.get(kind)!;
       for (let k = 0; k < l.count; k++) {
         const p = transitPose(l, k, seconds);
         if (!p || Math.hypot(p.east - focus.x, p.north + focus.z) > RANGE[kind]) continue;
-        const n = counts.get(kind) ?? 0;
+        const close = this.fine.get(kind);
+        const mesh = close && (counts.get(close) ?? 0) < close.instanceMatrix.count && Math.hypot(p.east - focus.x, p.north + focus.z) < NEAR ? close : this.meshes.get(kind)!;
+        const n = counts.get(mesh) ?? 0;
         this.place(kind, p);
         if (kind !== 'ferry') this.there.push([p.east, p.north, p.angle, SERVICE[kind].length / 2]);
         mesh.setMatrixAt(n, this.o.matrix);
-        counts.set(kind, n + 1);
+        // Each has its own passengers.
+        (mesh.geometry.attributes.coat as THREE.BufferAttribute).setW(n, (l.path.middle[0] * 0.013 + k * 0.37) % 1);
+        counts.set(mesh, n + 1);
       }
     }
-    for (const [kind, mesh] of this.meshes) {
-      mesh.count = counts.get(kind) ?? 0;
+    for (const mesh of [...this.meshes.values(), ...this.fine.values()]) {
+      mesh.count = counts.get(mesh) ?? 0;
       mesh.visible = mesh.count > 0;
-      mesh.instanceMatrix.needsUpdate = true;
+      if (!mesh.visible) continue;
+      send(mesh.instanceMatrix, mesh.count);
+      send(mesh.geometry.attributes.coat as THREE.BufferAttribute, mesh.count);
     }
   }
 
