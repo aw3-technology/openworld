@@ -1,6 +1,8 @@
 # OpenWorld
 
-An open-source replica of Earth, built by the people in it. It starts blank and fills in as places are built.
+OpenWorld is an open-source 3D replica of Earth that runs in your browser, built by the people in it. Walk, drive, sail or fly through it, with real sun, weather and time. It starts blank and fills in as places are built.
+
+[![The Transamerica Pyramid and downtown San Francisco in OpenWorld](public/shots/places/downtown-san-francisco.jpg)](https://openworld.one/place/downtown-san-francisco)
 
 Live at [openworld.one](https://openworld.one). The first city is San Francisco.
 

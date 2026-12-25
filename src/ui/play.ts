@@ -757,6 +757,9 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if (key === 'at') {
       const [e, n, deg] = value.split(',').map(Number);
       if ([e, n, deg].every(Number.isFinite)) walker.goTo(e, n, (deg * Math.PI) / 180);
+    } else if (key === 'tour') {
+      const job = JOBS.find((j) => j.id === value);
+      if (job && (!job.only || job.only === place.id)) startJob(job);
     } else if (key === 'mission') {
       const m = fromLink(value);
       if (!m || m.place !== place.id) return hint('This mission link doesn’t work. Ask for a new one.');

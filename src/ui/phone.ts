@@ -162,7 +162,18 @@ export function phone(host: PhoneHost) {
     const view = $<HTMLCanvasElement>('view');
     // The picture is only there right after a frame is drawn.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      view.toBlob(async (blob) => {
+      // Signed in the corner, so whoever it's sent to can find their way here.
+      const signed = el('canvas', { width: view.width, height: view.height });
+      const pen = signed.getContext('2d')!;
+      const size = Math.max(16, Math.round(Math.min(view.width, view.height) * 0.026));
+      pen.drawImage(view, 0, 0);
+      pen.font = `700 ${size}px "Gabarito Variable", sans-serif`;
+      pen.textAlign = 'right';
+      pen.shadowColor = 'rgb(0 0 0 / 0.55)';
+      pen.shadowBlur = size * 0.5;
+      pen.fillStyle = '#fff';
+      pen.fillText('openworld.one', view.width - size, view.height - size);
+      signed.toBlob(async (blob) => {
         if (!blob) return hint('The photo didn’t work. Try again.');
         const file = new File([blob], `openworld-${new Date().toISOString().slice(0, 19).replaceAll(':', '-')}.jpg`, { type: 'image/jpeg' });
         if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) return navigator.share({ files: [file] }).catch(() => {});

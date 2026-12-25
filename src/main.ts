@@ -13,6 +13,7 @@ import { addRecords, addStores, lowerSheds, recordOf } from './geo/records.ts';
 import { levelQuay } from './play/spots.ts';
 import { loadFar, type Far } from './modules/beyond.ts';
 import { scoped } from './scope.ts';
+import { aboutHtml, homeTitle, titleOf } from './about.ts';
 import type { Ride } from './modules/transit.ts';
 import type { Line } from './sim/transit.ts';
 import type { City, Coming, Kerbs, Laid } from './scene/build.ts';
@@ -28,7 +29,7 @@ import { Sound } from './sound.ts';
 import { store } from './ui/dom.ts';
 import { CHOSEN, fetchWeather, type Weather } from './sim/weather.ts';
 import { LandCover } from './geo/cover.ts';
-import { loadCover, loadDetails, loadFeatures, loadPlaces, loadRecords, loadTerrain, loadTrees } from './world.ts';
+import { loadAbout, loadCover, loadDetails, loadFeatures, loadPlaces, loadRecords, loadTerrain, loadTrees } from './world.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -259,6 +260,18 @@ async function start() {
   $('place-name').textContent = place.name;
   const pin = $<HTMLButtonElement>('pin');
   pin.textContent = place.name;
+
+  /** Names the page after where you are, and says what's there. */
+  async function introduce() {
+    const all = await loadAbout();
+    const about = all?.[place.id];
+    document.title = visiting() && about ? titleOf(about) : homeTitle;
+    $('about-place').hidden = !about;
+    if (about && $('about-text').dataset.place !== place.id) {
+      $('about-text').innerHTML = aboutHtml(place.id, about);
+      $('about-text').dataset.place = place.id;
+    }
+  }
 
   function describe() {
     const time = shownTime();
@@ -548,6 +561,7 @@ async function start() {
     } else if (glow === undefined) glow = afterglow(renderer, world.scene, world.camera);
     place = to;
     $('place-name').textContent = $('arrive-name').textContent = place.name;
+    void introduce();
     const you = walker;
     const run = scoped(() => settleIn(world, you, ready));
     city = { ...run.value, close() {
@@ -822,6 +836,7 @@ async function start() {
     if (visit === (document.body.dataset.mode === 'visit')) return;
     if (visit) landingScroll = scrollY;
     document.body.dataset.mode = visit ? 'visit' : 'landing';
+    void introduce();
     if (visit) {
       walker.active = true;
       sound.on = loud.checked;

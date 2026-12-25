@@ -1,0 +1,28 @@
+name: Ask for a place
+description: Tell us which city or neighbourhood you'd like to see in OpenWorld
+title: "Place: "
+labels: ["place request"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where is it?
+      description: A name, and a latitude and longitude if you have them.
+      placeholder: Shoreditch, London (51.5260, -0.0780)
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What makes it worth visiting?
+      description: Landmarks, streets or views that have to be right.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you like to help build it?
+      options:
+        - "Yes, I can run the importer"
+        - "Yes, I know the area and can check it"
+        - "No, I'd just like to see it"
+    validations:
+      required: true

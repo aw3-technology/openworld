@@ -10,10 +10,10 @@
   "radius": 2000,
   "timezone": "America/Los_Angeles",
   "spawn": [
-    -123,
-    67
+    -331,
+    151
   ],
-  "heading": 290,
+  "heading": 88,
   "builders": [
     "AW3 Technology"
   ],

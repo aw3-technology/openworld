@@ -1,0 +1,183 @@
+{
+  "downtown-san-francisco": {
+    "about": "The city’s waterfront and high-rise heart, from the Ferry Building and Salesforce Tower up through Chinatown and North Beach to Nob Hill and Fisherman’s Wharf. Ride a cable car, follow a guided tour or look back at it all from Coit Tower.",
+    "sights": [
+      "San Francisco Ferry Building",
+      "Coit Tower",
+      "Transamerica Pyramid",
+      "Salesforce Tower",
+      "Grace Cathedral",
+      "City Lights Booksellers",
+      "Cable Car Powerhouse and Barn",
+      "Saints Peter and Paul Church"
+    ]
+  },
+  "golden-gate": {
+    "about": "The south end of the Golden Gate Bridge and the Presidio, an army post for more than two centuries and now a national park site. Old batteries line the bluffs, with Fort Point tucked under the bridge.",
+    "sights": [
+      "Fort Point",
+      "Palace of Fine Arts",
+      "Walt Disney Family Museum",
+      "Presidio Officers' Club"
+    ],
+    "title": "Golden Gate Bridge and the Presidio, San Francisco, in 3D"
+  },
+  "marin-headlands": {
+    "about": "The hills at the north end of the Golden Gate Bridge, in Marin County. Old gun batteries look back across the water to San Francisco, and Fort Baker sits in the cove below.",
+    "sights": [
+      "Battery Kirby",
+      "Battery Yates",
+      "Fort Barry Balloon Hangar",
+      "Cavallo Point - the Lodge at the Golden Gate"
+    ],
+    "title": "Marin Headlands, California, in 3D"
+  },
+  "rodeo-beach": {
+    "about": "The Pacific side of the Marin Headlands, where Rodeo Beach meets the lagoon and Point Bonita’s lighthouse marks the way into the Golden Gate. Fort Barry’s batteries and barracks are spread through the valley behind.",
+    "sights": [
+      "Point Bonita Lighthouse",
+      "Marin Headlands Visitor Center",
+      "Headlands Center for the Arts",
+      "Battery Mendell",
+      "Battery Wallace"
+    ],
+    "title": "Rodeo Beach and Point Bonita, California, in 3D"
+  },
+  "marina": {
+    "about": "San Francisco’s northern shore, from Fort Mason and the Marina to the steep streets of Pacific Heights, and over the hill to Japantown. The Palace of Fine Arts stands at its western end.",
+    "sights": [
+      "Palace of Fine Arts",
+      "Haas-Lilienthal House",
+      "Argonaut Hotel",
+      "Cathedral of Saint Mary of the Assumption"
+    ]
+  },
+  "civic-center": {
+    "about": "The domed City Hall and the opera, symphony and museums around it, with the Victorian houses of Alamo Square up the hill to the west.",
+    "sights": [
+      "San Francisco City Hall",
+      "War Memorial Opera House",
+      "Louise M. Davies Symphony Hall",
+      "Asian Art Museum of San Francisco",
+      "San Francisco Armory"
+    ]
+  },
+  "mission": {
+    "about": "The neighbourhood that grew up around Mission Dolores, founded in 1776. Mission and Valencia streets run down the flat middle, with Bernal Heights rising to the south.",
+    "sights": [
+      "Mission Dolores Basilica",
+      "The Women's Building",
+      "ODC Theater",
+      "KQED Main Headquarters"
+    ]
+  },
+  "potrero": {
+    "about": "New towers and old warehouses along the bay, from the Chase Center arena in Mission Bay to Dogpatch, with Potrero Hill behind them.",
+    "sights": [
+      "Chase Center",
+      "Pier 48",
+      "San Francisco Flower Market",
+      "American Industrial Center - South Building"
+    ]
+  },
+  "golden-gate-park": {
+    "about": "The eastern half of Golden Gate Park, with its museums and glass Conservatory of Flowers, and the Haight, the centre of 1967’s Summer of Love, at its edge.",
+    "sights": [
+      "California Academy of Sciences",
+      "de Young Museum",
+      "Conservatory of Flowers",
+      "Saint Ignatius Roman Catholic Church",
+      "Amoeba Music",
+      "Kezar Pavilion"
+    ]
+  },
+  "twin-peaks": {
+    "about": "The pair of hills near the middle of San Francisco, with views over the whole city. Sutro Tower stands beside them, and the Castro and Noe Valley lie on the slopes to the east.",
+    "sights": [
+      "Sutro Tower",
+      "Sunnyside Conservatory",
+      "West Portal Station"
+    ]
+  },
+  "lands-end": {
+    "about": "San Francisco’s rocky north-western corner, where the city runs out at the Pacific. The Legion of Honor looks out from the hill, the Cliff House from the edge, and the Richmond’s long avenues lead back into town.",
+    "sights": [
+      "Legion of Honor",
+      "Cliff House",
+      "Lands End Lookout Visitor Center",
+      "Holy Virgin Cathedral"
+    ]
+  },
+  "ocean-beach": {
+    "about": "The long, straight Pacific beach along San Francisco’s western edge, and the Sunset, the wide grid of avenues and row houses that climbs away from it.",
+    "sights": [
+      "Holy Name of Jesus Roman Catholic Church",
+      "Ortega Branch Library",
+      "Saint Gabriel Roman Catholic Church",
+      "Sunset Recreation Center"
+    ]
+  },
+  "lake-merced": {
+    "about": "The lake in San Francisco’s south-western corner, with the zoo by the ocean on one side and San Francisco State University on the other.",
+    "sights": [
+      "Mother's Building",
+      "Trocadero Clubhouse",
+      "J. Paul Leonard Library",
+      "Stonestown Galleria Mall"
+    ]
+  },
+  "west-portal": {
+    "about": "The village at the western mouth of the Twin Peaks Tunnel, where trains come out from under the hill, and the length of Ocean Avenue to the south.",
+    "sights": [
+      "West Portal Station",
+      "San Francisco Scottish Rite Masonic Center",
+      "Batmale Hall (BATL)",
+      "Stonestown Galleria Mall"
+    ]
+  },
+  "excelsior": {
+    "about": "A hilly neighbourhood on San Francisco’s southern side, strung along Mission Street, with the open grass and trees of McLaren Park to the east.",
+    "sights": [
+      "Geneva Car Barn and Powerhouse",
+      "Church of the Epiphany",
+      "Gleneagles Golf Clubhouse",
+      "Cow Palace"
+    ]
+  },
+  "bayview": {
+    "about": "San Francisco’s working south-eastern shore, along Third Street from the industrial blocks near Islais Creek to the old naval shipyard at Hunters Point.",
+    "sights": [
+      "Bayview Opera House Ruth Williams Memorial Theatre",
+      "Shipwright’s Cottage",
+      "Speakeasy Ales & Lagers",
+      "The Midway"
+    ]
+  },
+  "visitacion-valley": {
+    "about": "The valley at San Francisco’s south-eastern edge, between McLaren Park and the bay. The Cow Palace arena stands just over the city line in Daly City.",
+    "sights": [
+      "Cow Palace",
+      "Bayshore Roundhouse",
+      "Visitacion Valley Branch Library"
+    ]
+  },
+  "alcatraz": {
+    "about": "The island in San Francisco Bay that was a fort, then an army prison, then a federal penitentiary from 1934 to 1963. Its cell house, lighthouse and water tower are all here, a short sail from Fisherman’s Wharf.",
+    "sights": [
+      "Main Prison",
+      "Alcatraz Island Lighthouse",
+      "Warden's House",
+      "Water Tower",
+      "New Industries Building"
+    ]
+  },
+  "treasure-island": {
+    "about": "An island made for the 1939 world’s fair, later a naval station, joined to rocky Yerba Buena Island in the middle of the Bay Bridge. It looks straight across the water at downtown San Francisco.",
+    "sights": [
+      "Treasure Island Museum",
+      "Torpedo Assembly Building",
+      "Navy Chapel Building 187",
+      "Building 3"
+    ]
+  }
+}

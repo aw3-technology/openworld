@@ -1,4 +1,5 @@
 import { withPlaces } from './geo/venues.ts';
+import type { About } from './about.ts';
 import type { Records } from './geo/records.ts';
 import type { Cover, Details, Features, Place, Shop, StreetTrees, Terrain } from './geo/types.ts';
 
@@ -9,6 +10,9 @@ async function json<T>(path: string): Promise<T> {
 }
 
 export const loadPlaces = () => json<Place[]>('/world/index.json');
+let about: Promise<Record<string, About> | null> | undefined;
+/** What to say about each place. Asked for once. */
+export const loadAbout = () => (about ??= json<Record<string, About>>('/world/about.json').catch(() => null));
 export const loadTerrain = (id: string) => json<Terrain>(`/world/places/${encodeURIComponent(id)}/terrain.json`);
 export const loadFeatures = (id: string) => json<Features>(`/world/places/${encodeURIComponent(id)}/features.json`);
 /** Extra street life. Places can do without it. */

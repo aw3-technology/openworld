@@ -15,5 +15,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "server", "api", "scripts", "test", "vite.config.ts"]
+  "include": ["src", "server", "api", "scripts", "site", "test", "vite.config.ts"]
 }

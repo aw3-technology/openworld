@@ -1,0 +1,278 @@
+[
+  {
+    "id": "ferry-building",
+    "place": "downtown-san-francisco",
+    "building": "San Francisco Ferry Building",
+    "name": "The Ferry Building",
+    "line": "San Francisco’s front door on the bay, where Market Street meets the water.",
+    "text": [
+      "Designed by A. Page Brown and opened in 1898, the Ferry Building was the way into San Francisco for almost everyone until the bridges were built in the 1930s. Its clock tower was modelled on the Giralda in Seville.",
+      "The hall reopened in 2003 as a food market, and ferries still leave from behind it. In OpenWorld the tower clock tells the real time."
+    ]
+  },
+  {
+    "id": "coit-tower",
+    "place": "downtown-san-francisco",
+    "building": "Coit Tower",
+    "name": "Coit Tower",
+    "line": "The white tower on top of Telegraph Hill.",
+    "text": [
+      "Lillie Hitchcock Coit left money to make the city more beautiful, and it paid for this tower, finished in 1933. She had been devoted to the city’s firefighters since she was a girl. Arthur Brown, Jr. and Henry Howard designed it.",
+      "The murals inside, painted in 1934, show working life in California during the Depression."
+    ]
+  },
+  {
+    "id": "transamerica-pyramid",
+    "place": "downtown-san-francisco",
+    "building": "Transamerica Pyramid",
+    "name": "The Transamerica Pyramid",
+    "line": "The 260-metre pyramid on the edge of the Financial District.",
+    "from": [
+      315,
+      330
+    ],
+    "text": [
+      "William Pereira’s pyramid was finished in 1972 and stayed the tallest building in San Francisco for more than forty years, until Salesforce Tower passed it.",
+      "Its narrow shape lets more daylight reach the streets below than a square tower of the same height would."
+    ]
+  },
+  {
+    "id": "salesforce-tower",
+    "place": "downtown-san-francisco",
+    "building": "Salesforce Tower",
+    "name": "Salesforce Tower",
+    "line": "The tallest building in San Francisco, at 326 metres.",
+    "text": [
+      "Designed by Pelli Clarke Pelli and opened in 2018, Salesforce Tower stands beside the Transit Center, which has a park on its roof.",
+      "It’s easiest to find your way around downtown by looking for it. In OpenWorld you can fly around the top, or go in at street level and take the lift."
+    ]
+  },
+  {
+    "id": "grace-cathedral",
+    "place": "downtown-san-francisco",
+    "building": "Grace Cathedral",
+    "name": "Grace Cathedral",
+    "line": "The Gothic cathedral at the top of Nob Hill.",
+    "from": [
+      95,
+      110
+    ],
+    "text": [
+      "Work began in 1928 to a design by Lewis P. Hobart, on land the Crocker family gave after their mansions burned in 1906. The cathedral was finished in 1964.",
+      "Its east doors are casts of Lorenzo Ghiberti’s Gates of Paradise in Florence."
+    ]
+  },
+  {
+    "id": "saints-peter-and-paul-church",
+    "place": "downtown-san-francisco",
+    "building": "Saints Peter and Paul Church",
+    "name": "Saints Peter and Paul Church",
+    "line": "The twin-spired church on Washington Square in North Beach.",
+    "from": [
+      165,
+      110
+    ],
+    "text": [
+      "Finished in the 1920s, this is known as the Italian cathedral of the West. Its spires can be seen from most of North Beach.",
+      "Joe DiMaggio and Marilyn Monroe had their picture taken on its steps in 1954, after marrying at City Hall."
+    ]
+  },
+  {
+    "id": "fort-point",
+    "place": "golden-gate",
+    "building": "Fort Point",
+    "name": "The Golden Gate Bridge and Fort Point",
+    "line": "A brick fort at the foot of the Golden Gate Bridge.",
+    "from": [
+      150,
+      130
+    ],
+    "text": [
+      "The army built Fort Point between 1853 and 1861 to guard the way into San Francisco Bay. When the Golden Gate Bridge was planned in the 1930s, its engineers put a steel arch over the fort rather than knock it down.",
+      "The bridge opened in 1937. In OpenWorld you can cross it on foot, by bike or by car, sail under it, or fly over the towers."
+    ]
+  },
+  {
+    "id": "palace-of-fine-arts",
+    "place": "marina",
+    "building": "Palace of Fine Arts",
+    "name": "The Palace of Fine Arts",
+    "line": "A Roman ruin that was never Roman, beside a lagoon in the Marina.",
+    "text": [
+      "Bernard Maybeck designed it for the Panama-Pacific International Exposition of 1915. It was only meant to last for the fair, but the city was too fond of it to pull it down.",
+      "The original was made of plaster and wood and slowly fell apart, so it was rebuilt in concrete in the 1960s."
+    ]
+  },
+  {
+    "id": "city-hall",
+    "place": "civic-center",
+    "building": "San Francisco City Hall",
+    "name": "San Francisco City Hall",
+    "line": "The domed centre of the city’s government.",
+    "from": [
+      75,
+      210
+    ],
+    "text": [
+      "The old City Hall fell in the 1906 earthquake. This one, by Bakewell and Brown, opened in 1915. Its dome rises higher than the one on the Capitol in Washington.",
+      "After the 1989 earthquake the whole building was fitted with bearings underneath, so it can sway without breaking."
+    ]
+  },
+  {
+    "id": "mission-dolores",
+    "place": "mission",
+    "building": "Mission Dolores Basilica",
+    "name": "Mission Dolores",
+    "line": "The mission the neighbourhood is named after, and the basilica beside it.",
+    "from": [
+      80,
+      70
+    ],
+    "text": [
+      "Mission San Francisco de Asís was founded in 1776. The small adobe chapel, finished in 1791, is the oldest building in San Francisco still standing as it was built.",
+      "The larger basilica next door replaced a church damaged in the 1906 earthquake."
+    ]
+  },
+  {
+    "id": "chase-center",
+    "place": "potrero",
+    "building": "Chase Center",
+    "name": "Chase Center",
+    "line": "The Golden State Warriors’ arena in Mission Bay.",
+    "from": [
+      75,
+      200
+    ],
+    "text": [
+      "Chase Center opened in 2019, when the Warriors moved back across the bay from Oakland. It also holds concerts.",
+      "It stands near the water in a part of the city that was rail yards until the 1990s."
+    ]
+  },
+  {
+    "id": "de-young-museum",
+    "place": "golden-gate-park",
+    "building": "de Young Museum",
+    "name": "The de Young Museum",
+    "line": "The copper-covered art museum in Golden Gate Park.",
+    "from": [
+      165,
+      150
+    ],
+    "text": [
+      "The museum grew out of the park’s Midwinter Exposition of 1894. The present building, by Herzog and de Meuron, opened in 2005.",
+      "Its copper skin is punched and dimpled in a pattern taken from light falling through trees, and it’s slowly turning green. The twisting tower has a viewing floor at the top."
+    ]
+  },
+  {
+    "id": "california-academy-of-sciences",
+    "place": "golden-gate-park",
+    "building": "California Academy of Sciences",
+    "name": "The California Academy of Sciences",
+    "line": "An aquarium, planetarium and natural history museum under a living roof.",
+    "from": [
+      330,
+      150
+    ],
+    "text": [
+      "The Academy was founded in 1853. Renzo Piano’s building in Golden Gate Park opened in 2008, facing the de Young Museum.",
+      "Its hilly roof is planted with native species. In OpenWorld, fly up to see it properly."
+    ]
+  },
+  {
+    "id": "conservatory-of-flowers",
+    "place": "golden-gate-park",
+    "building": "Conservatory of Flowers",
+    "name": "The Conservatory of Flowers",
+    "line": "The white Victorian glasshouse in Golden Gate Park.",
+    "from": [
+      175,
+      100
+    ],
+    "text": [
+      "Open since 1879, this is one of the oldest buildings in the park, made of wood and glass and filled with tropical plants.",
+      "A storm in 1995 broke thousands of its panes. It took eight years to repair, and reopened in 2003."
+    ]
+  },
+  {
+    "id": "sutro-tower",
+    "place": "twin-peaks",
+    "building": "Sutro Tower",
+    "name": "Sutro Tower",
+    "line": "The three-legged red and white mast above Twin Peaks.",
+    "from": [
+      140,
+      900
+    ],
+    "text": [
+      "Sutro Tower is 298 metres tall and has carried the Bay Area’s television and radio since 1973.",
+      "It’s often the only thing showing above the fog. In OpenWorld, set the weather to “Fog rolling in” and fly up to see it."
+    ]
+  },
+  {
+    "id": "legion-of-honor",
+    "place": "lands-end",
+    "building": "Legion of Honor",
+    "name": "The Legion of Honor",
+    "line": "A French palace on the hill above Lands End.",
+    "from": [
+      190,
+      110
+    ],
+    "text": [
+      "Alma de Bretteville Spreckels gave this museum to the city in 1924, in memory of the Californian soldiers who died in the First World War. It’s modelled on the Palais de la Légion d’Honneur in Paris.",
+      "A cast of Rodin’s Thinker sits in its courtyard."
+    ]
+  },
+  {
+    "id": "cliff-house",
+    "place": "lands-end",
+    "building": "Cliff House",
+    "name": "The Cliff House",
+    "line": "The white building at the edge of the Pacific, above Seal Rocks.",
+    "from": [
+      170,
+      110
+    ],
+    "text": [
+      "There has been a Cliff House here since 1863. Two burned down, one of them a grand Victorian palace, and the present one dates from 1909.",
+      "The ruins of the Sutro Baths, once a vast indoor swimming pool, are just to the north."
+    ]
+  },
+  {
+    "id": "alcatraz-prison",
+    "place": "alcatraz",
+    "building": "Main Prison",
+    "name": "Alcatraz prison",
+    "line": "The cell house on top of the island.",
+    "text": [
+      "The army finished the cell house in 1912. From 1934 to 1963 it was a federal penitentiary, for prisoners other prisons couldn’t manage.",
+      "From 1969 to 1971 Native American activists occupied the island. It’s now one of the most visited parks in the Bay Area. In OpenWorld you can sail there from Fisherman’s Wharf."
+    ]
+  },
+  {
+    "id": "alcatraz-lighthouse",
+    "place": "alcatraz",
+    "building": "Alcatraz Island Lighthouse",
+    "name": "Alcatraz lighthouse",
+    "line": "The lighthouse beside the cell house on Alcatraz.",
+    "text": [
+      "The first lighthouse on the West Coast of the United States was lit here in 1854. It was replaced in 1909, when the new cell house would have hidden it.",
+      "The taller tower that took its place still works."
+    ]
+  },
+  {
+    "id": "point-bonita-lighthouse",
+    "place": "rodeo-beach",
+    "building": "Point Bonita Lighthouse",
+    "name": "Point Bonita Lighthouse",
+    "line": "The lighthouse on the last rock before the open Pacific.",
+    "from": [
+      60,
+      70
+    ],
+    "text": [
+      "Ships have steered by Point Bonita since 1855. The first light stood so high that fog often hid it, so it was moved down to this rock in 1877.",
+      "The way out to it is through a hand-dug tunnel and over a small suspension bridge."
+    ]
+  }
+]
