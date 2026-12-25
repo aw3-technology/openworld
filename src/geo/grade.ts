@@ -31,6 +31,70 @@ function evened(t: Terrain, e: number, n: number): number {
   return groundAt(t, e, n) * 0.2 + (near / 8) * 0.45 + (far / 8) * 0.35;
 }
 
+/**
+ * Where streets run close together at different heights, each drags the other's ground its way and both
+ * end up leaning. This goes over the ones that still do, levelling only their own width, and leaves the
+ * drop to the strip between them.
+ */
+function* settle(level: Float32Array, known: Float32Array, size: number, half: number, f: Pick<Features, 'roads'>): Generator<void> {
+  const read = (e: number, n: number): number | null => {
+    const [u, v] = [(e + half) / STEP, (n + half) / STEP];
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    if (i < 0 || j < 0 || i > size - 2 || j > size - 2) return null;
+    const k = j * size + i;
+    if (!known[k] || !known[k + 1] || !known[k + size] || !known[k + size + 1]) return null;
+    const [x, y] = [u - i, v - j];
+    return (level[k] * (1 - x) + level[k + 1] * x) * (1 - y) + (level[k + size] * (1 - x) + level[k + size + 1] * x) * y;
+  };
+  let steps: { at: [number, number]; along: [number, number]; wide: number; long: number }[] = [];
+  for (const r of f.roads) {
+    if (r.kind !== 'major' && r.kind !== 'street') continue;
+    for (let i = 1; i < r.points.length; i++) {
+      const [a, b] = [r.points[i - 1], r.points[i]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1) continue;
+      const count = Math.ceil(len / 3);
+      for (let k = 0; k < count; k++) {
+        const t = (k + 0.5) / count;
+        steps.push({ at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], along: [(b[0] - a[0]) / len, (b[1] - a[1]) / len], wide: r.width / 2, long: len / count / 2 });
+      }
+    }
+  }
+  yield;
+  for (let pass = 0; pass < 8 && steps.length; pass++) {
+    const pull = new Map<number, [height: number, weight: number]>();
+    const still: typeof steps = [];
+    for (const s of steps) {
+      const [de, dn] = s.along;
+      const side = (d: number) => read(s.at[0] + dn * d, s.at[1] - de * d);
+      const [l, m, r] = [side(-s.wide), side(0), side(s.wide)];
+      if (l === null || m === null || r === null || Math.abs(l - r) < s.wide * 2 * 0.05) continue;
+      still.push(s);
+      const mean = (l + r + m * 2) / 4;
+      // How it climbs along its length stays as it was.
+      const [back, front] = [read(s.at[0] - de * 3, s.at[1] - dn * 3), read(s.at[0] + de * 3, s.at[1] + dn * 3)];
+      const climb = back === null || front === null ? 0 : (front - back) / 6;
+      const out = s.wide + STEP * 0.75;
+      const reach = Math.hypot(out, s.long + STEP);
+      for (let j = Math.max(0, Math.ceil((s.at[1] - reach + half) / STEP)); j <= Math.min(size - 1, (s.at[1] + reach + half) / STEP); j++) {
+        for (let i = Math.max(0, Math.ceil((s.at[0] - reach + half) / STEP)); i <= Math.min(size - 1, (s.at[0] + reach + half) / STEP); i++) {
+          const [e, n] = [i * STEP - half - s.at[0], j * STEP - half - s.at[1]];
+          const [x, y] = [e * de + n * dn, e * dn - n * de];
+          if (Math.abs(y) > out || Math.abs(x) > s.long + STEP) continue;
+          const k = j * size + i;
+          const w = 1 / (0.1 + (Math.abs(y) / Math.max(2, s.wide)) ** 4);
+          const p = pull.get(k);
+          if (p) [p[0], p[1]] = [p[0] + (mean + climb * x) * w, p[1] + w];
+          else pull.set(k, [(mean + climb * x) * w, w]);
+        }
+      }
+    }
+    for (const [k, [h, w]] of pull) level[k] += (h / w - level[k]) * 0.8;
+    steps = still;
+    yield;
+  }
+}
+
 const made = new WeakMap<Terrain, Terrain>();
 /** The same land with its roads levelled. Stops for breath now and then. */
 export function* grading(land: Terrain, f: Pick<Features, 'roads'>): Generator<void, Terrain> {
@@ -87,6 +151,7 @@ export function* grading(land: Terrain, f: Pick<Features, 'roads'>): Generator<v
     }
   }
   for (let i = 0; i < sum.length; i++) if (share[i]) sum[i] /= share[i];
+  yield* settle(sum, share, size, half, f);
   // Untouched points next to a road take its height, so the levels blend cleanly up to the last step.
   for (let j = 1; j < size - 1; j++) for (let i = 1; i < size - 1; i++) {
     const k = j * size + i;

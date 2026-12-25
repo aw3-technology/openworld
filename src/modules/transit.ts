@@ -1,3 +1,4 @@
+import type { Outline } from '../sim/posts.ts';
 import * as THREE from 'three';
 import type { Route, RouteKind } from '../geo/types.ts';
 import { moverMaterial, send } from '../scene/shapes.ts';
@@ -30,6 +31,18 @@ export interface Seat {
 }
 
 /** Everything on a timetable. Its vehicles are where world time says, for everyone. */
+/** How much of its usual speed a driver keeps with you ahead, from 0 to 1. */
+export function pace(p: TransitPose, you: Outline, { speed, length }: { speed: number; length: number }): number {
+  const [de, dn] = [you.east - p.east, you.north - p.north];
+  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
+  const [f, r] = [de * c + dn * s, dn * c - de * s];
+  const turn = Math.PI / 2 - you.facing - p.angle;
+  const long = Math.abs(Math.cos(turn)) * you.long + Math.abs(Math.sin(turn)) * you.wide;
+  const wide = Math.abs(Math.sin(turn)) * you.long + Math.abs(Math.cos(turn)) * you.wide;
+  if (f < 0 || Math.abs(r) > wide + 1.45) return 1;
+  return Math.min(1, Math.sqrt(2 * 3 * Math.max(0, f - long - length / 2 - 1.5)) / speed);
+}
+
 export class Transit implements Layer {
   object = new THREE.Group();
   lines: Line[];
@@ -38,6 +51,10 @@ export class Transit implements Layer {
   private fine = new Map<RouteKind, THREE.InstancedMesh>();
   private seconds = 0;
   private o = new THREE.Object3D();
+  /** Whoever is on the street, for drivers to stop for. */
+  you: Outline | null = null;
+  /** Seconds each one is running behind, having waited for you. */
+  private late = new Map<string, number>();
   /** Where every vehicle on wheels is right now: east, north, direction and half its length. */
   private there: [number, number, number, number][] = [];
 
@@ -75,7 +92,11 @@ export class Transit implements Layer {
     this.o.updateMatrix();
   }
 
+  private pose(l: Line, k: number, seconds = this.seconds) {
+    return transitPose(l, k, seconds - (this.late.get(`${l.path.seed} ${k}`) ?? 0));
+  }
   update({ seconds, focus }: Moment) {
+    const dt = Math.min(0.2, Math.max(0, seconds - this.seconds));
     this.seconds = seconds;
     const counts = new Map<THREE.InstancedMesh, number>();
     this.there.length = 0;
@@ -83,7 +104,18 @@ export class Transit implements Layer {
       const { kind } = l.route;
       if (Math.hypot(l.path.middle[0] - focus.x, l.path.middle[1] + focus.z) - l.path.reach > RANGE[kind]) continue;
       for (let k = 0; k < l.count; k++) {
-        const p = transitPose(l, k, seconds);
+        let p = this.pose(l, k, seconds);
+        const key = `${l.path.seed} ${k}`;
+        if (p && kind !== 'ferry' && dt && (this.late.get(key) || Math.hypot(p.east - focus.x, p.north + focus.z) < 60)) {
+          const late = this.late.get(key) ?? 0;
+          const go = this.you ? pace(p, this.you, SERVICE[kind]) : 1;
+          // Held up, or making the time back.
+          const next = go < 1 ? late + (1 - go) * dt : Math.max(0, late - dt * 0.2);
+          if (next !== late) {
+            this.late.set(key, next);
+            p = this.pose(l, k, seconds);
+          }
+        }
         if (!p || Math.hypot(p.east - focus.x, p.north + focus.z) > RANGE[kind]) continue;
         const close = this.fine.get(kind);
         const mesh = close && (counts.get(close) ?? 0) < close.instanceMatrix.count && Math.hypot(p.east - focus.x, p.north + focus.z) < NEAR ? close : this.meshes.get(kind)!;
@@ -105,11 +137,11 @@ export class Transit implements Layer {
     }
   }
 
-  /** Whether a car here would be inside a bus or cable car. */
   /** Those close by: east, north, direction and half its length. */
   close(east: number, north: number, within: number) {
     return this.there.filter(([e, n, , half]) => Math.hypot(e - east, n - north) < within + half);
   }
+  /** Whether a car here would be inside a bus or cable car. */
   blocks(east: number, north: number): boolean {
     return this.there.some(([e, n, angle, half]) => {
       const [de, dn] = [east - e, north - n];
@@ -124,7 +156,7 @@ export class Transit implements Layer {
       if (only && !only(line)) continue;
       const reach = within + SERVICE[line.route.kind].length / 2;
       for (let index = 0; index < line.count; index++) {
-        const p = transitPose(line, index, this.seconds);
+        const p = this.pose(line, index);
         if (!p) continue;
         const d = Math.hypot(p.east - east, p.north - north);
         // Only worth boarding if there's some way left to go.
@@ -136,7 +168,7 @@ export class Transit implements Layer {
 
   /** Null once the trip is over. */
   seat({ line, index }: Ride): Seat | null {
-    const p = transitPose(line, index, this.seconds);
+    const p = this.pose(line, index);
     if (!p || p.along >= line.halts.at(-1)! - 0.05) return null;
     this.place(line.route.kind, p);
     return {
