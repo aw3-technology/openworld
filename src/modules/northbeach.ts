@@ -3,7 +3,7 @@ import { contains } from '../geo/geometry.ts';
 import type { Point, Shop } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { bush, leafy } from './flora.ts';
-import { inBlocks } from './fronts.ts';
+import { blocksOf, inBlocks } from './fronts.ts';
 import { box, collar, cornice, drum, gable, type Geo, lancet, letters, type Made, type Tools } from './landmarks.ts';
 import MAP from './north-beach.json' with { type: 'json' };
 import { Scatter, type Spot } from './scatter.ts';
@@ -266,7 +266,7 @@ function vesuvio(t: Tools): Made {
 function condor(t: Tools): Made {
   const { night } = t.site;
   const h = new House(t, 'relation/12657661');
-  const [white, brick, grey] = ['#e6e3da', '#8d4f45', '#6d6f70'];
+  const [white, brick, grey] = ['#e6e3da', '#8f635a', '#6d6f70'];
   h.top = Math.max(h.top, 13);
   h.solid(-6, h.top, white).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
   h.walls((w) => {
@@ -702,7 +702,7 @@ function stinkingRose(t: Tools): Made {
 }
 
 /** Buildings drawn in this file, which have their own shopfronts. */
-const REDRAWN = new Set(['relation/12657661', 'way/148666773', 'way/206629810', 'way/206629811', 'way/260958974', 'way/262076706', 'way/262079667', 'way/288485994', 'way/288487235', 'way/32610420', 'way/32611696', 'way/32858591', 'way/32858754', 'way/32866034', 'way/35537202']);
+const REDRAWN = new Set(['relation/12657661', 'way/937954552', 'way/937954553', 'way/1395041690', 'way/307077936', 'way/262435071', 'way/148666773', 'way/206629810', 'way/206629811', 'way/260958974', 'way/262076706', 'way/262079667', 'way/288485994', 'way/288487235', 'way/32610420', 'way/32611696', 'way/32858591', 'way/32858754', 'way/32866034', 'way/35537202']);
 /** Golden Boy Pizza: a red awning, and a hand that points the way in. */
 function goldenBoy(t: Tools): Made {
   const { night } = t.site;
@@ -817,7 +817,7 @@ function* shopfronts(t: Tools): Generator<void, Made> {
     pieces.push({ at: s.at, geos: against(front(s, wide, i * 13 + Math.round(-s.at[0])), s.at, s.turn, site.floor(s.at[0] + Math.sin(a) * 1.2, s.at[1] + Math.cos(a) * 1.2)) });
     if (i % 12 === 11) yield;
   }
-  return { object: inBlocks(pieces, stone) };
+  return { object: yield* blocksOf(pieces, stone) };
 }
 
 /** Strings of bulbs, back and forth over upper Grant Avenue. */
@@ -845,6 +845,397 @@ function grantLights(t: Tools): Made {
     g.push({ at: at(n), geos });
   }
   return { object: inBlocks(g, t.stone) };
+}
+
+/** A flat sign that stands out from a wall and reads the same from both sides. */
+function flag(wide: number, high: number, night: { value: number }, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, lit = 1.2): THREE.Group {
+  const group = new THREE.Group();
+  const face = picture(wide, high, night, draw, { clear: true, lit, detail: 100 });
+  const other = face.clone();
+  face.position.z = 0.13;
+  other.position.z = -0.13;
+  other.rotation.y = PI;
+  group.add(face, other);
+  return group;
+}
+/** Letters one above another, centred on x. */
+function down(g: CanvasRenderingContext2D, text: string, x: number, from: number, to: number, size: number, font = 'Georgia, serif') {
+  [g.textAlign, g.textBaseline] = ['center', 'middle'];
+  g.font = `800 ${size}px ${font}`;
+  const step = (to - from) / text.length;
+  [...text].forEach((c, i) => g.fillText(c, x, from + step * (i + 0.53)));
+}
+/** A bay window with slanted sides, hung over the pavement. */
+const slantBay = (x: number, from: number, floors: number, tall: number, wall: string, trim: string, seed: number): Geo[] => {
+  const [half, deep, slant] = [1.65, 0.85, 0.7];
+  const s = new THREE.Shape([[-half, 0.1], [-half, 0], [slant - half, -deep], [half - slant, -deep], [half, 0], [half, 0.1]].map(([a, b]) => new THREE.Vector2(a, b)));
+  const high = floors * tall;
+  const g: Geo[] = [piece(new THREE.ExtrudeGeometry(s, { depth: high, bevelEnabled: false }).rotateX(-PI / 2).translate(x, from, 0), { color: wall }), box((half - slant) * 2 + 0.3, 0.2, deep + 0.12, x, from + high + 0.05, deep / 2, trim)];
+  const lean = Math.atan2(deep, slant);
+  for (let f = 0; f < floors; f++) {
+    const y = from + f * tall + 0.75;
+    g.push(...pane(1.5, 1.75, x, y, deep, trim, seed + f * 5));
+    for (const side of [-1, 1]) g.push(...pane(0.62, 1.75, 0, 0, 0, trim, seed + f * 5 + side).map((q) => q.rotateY(side * lean).translate(x + side * (half - slant / 2), y, deep / 2)));
+  }
+  return g;
+};
+
+/** Big Al’s: a narrow front with bays, a striped awning, and the man in the hat and pinstripes on his tall sign. */
+function bigAls(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/937954552');
+  const [wall, trim] = ['#b9bcc0', '#d9dadb'];
+  const street = h.facing(0.16, -0.98);
+  h.top = Math.max(h.top, street.low + 10.8);
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  h.walls((w) => {
+    if (!looks(w, 0.16, -0.98) || w.length < 4) return [];
+    const y = w.low;
+    return [...glazed(w.length, y, 3, '#2b2a2c', '#3a3230'), box(w.length, 0.9, 0.3, 0, y + 3.5, 0.1, '#e9e5da', 0.2, '#e8dcc0'), box(w.length, 0.12, 0.5, 0, y + 4, 0.16, '#7d2325'), ...cornice(w.length, h.top - 0.5, 0.1, trim, 0.7), ...slantBay(-1.6, y + 4.3, 2, 3, wall, trim, 3), ...slantBay(1.75, y + 4.3, 2, 3, wall, trim, 8)];
+  });
+  const man = flag(1.7, 6, night, (g, w, y) => {
+    g.fillStyle = '#17181b';
+    g.fillRect(0, 0, w, y);
+    g.fillStyle = '#efe9dc';
+    g.fillRect(w * 0.08, y * 0.02, w * 0.84, y * 0.67);
+    // The suit, its stripes, the shirt and tie.
+    g.fillStyle = '#1b1c20';
+    g.beginPath();
+    for (const [a, b] of [[0.24, 0.2], [0.76, 0.2], [0.88, 0.3], [0.84, 0.46], [0.72, 0.46], [0.72, 0.67], [0.53, 0.67], [0.5, 0.5], [0.47, 0.67], [0.28, 0.67], [0.28, 0.46], [0.16, 0.46], [0.12, 0.3]]) g.lineTo(w * a, y * b);
+    g.fill();
+    g.strokeStyle = '#8d8f94';
+    g.lineWidth = w * 0.008;
+    for (let k = 0; k < 9; k++) {
+      g.beginPath();
+      g.moveTo(w * (0.3 + k * 0.05), y * 0.21);
+      g.lineTo(w * (0.3 + k * 0.05), y * 0.66);
+      g.stroke();
+    }
+    for (const [c, at] of [['#f4f0e6', [[0.4, 0.195], [0.6, 0.195], [0.5, 0.31]]], ['#c23a2a', [[0.47, 0.2], [0.53, 0.2], [0.5, 0.29]]]] as [string, number[][]][]) {
+      g.fillStyle = c;
+      g.beginPath();
+      for (const [a, b] of at) g.lineTo(w * a, y * b);
+      g.fill();
+    }
+    g.fillStyle = '#d9ab86';
+    g.beginPath();
+    g.ellipse(w * 0.5, y * 0.155, w * 0.12, y * 0.043, 0, 0, 7);
+    g.fill();
+    g.fillStyle = '#f7f4ea';
+    g.strokeStyle = '#1b1c20';
+    g.lineWidth = w * 0.02;
+    g.beginPath();
+    g.ellipse(w * 0.5, y * 0.123, w * 0.25, y * 0.014, -0.08, 0, 7);
+    g.roundRect(w * 0.36, y * 0.07, w * 0.28, y * 0.05, w * 0.06);
+    g.stroke();
+    g.fill();
+    g.fillStyle = '#1b1c20';
+    g.fillRect(w * 0.36, y * 0.105, w * 0.28, y * 0.011);
+    g.fillStyle = '#d2461f';
+    g.fillRect(w * 0.08, y * 0.71, w * 0.84, y * 0.27);
+    g.fillStyle = '#191919';
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `900 ${w * 0.36}px Gabarito Variable, Gabarito, sans-serif`;
+    g.fillText('BIG', w / 2, y * 0.785, w * 0.74);
+    g.fillText('AL’S', w / 2, y * 0.905, w * 0.74);
+  }, 1);
+  man.add(new THREE.Mesh(new THREE.BoxGeometry(1.7, 6, 0.24), new THREE.MeshStandardMaterial({ color: '#17181b', roughness: 0.5 })));
+  return h.hang(man, street, 0.1, street.low + 8.4, 1.95, PI / 2).done();
+}
+
+/** The Marconi Hotel at Romolo Place: the Roaring 20’s, a yellow awning over the cigar shop, and the Hungry I. */
+function marconi(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/937954553');
+  const [wall, trim, teal] = ['#ddd9d0', '#efece4', '#1f4f58'];
+  const street = h.facing(0.16, -0.98);
+  h.top = Math.max(h.top, street.low + 11.6);
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  // Along the wall from Big Al’s: the club, the shop, and the corner.
+  const [roar, shop, corner] = [-5.6, -0.1, 5.75];
+  h.walls((w, i) => {
+    const y = w.low;
+    if (looks(w, 0.98, 0.16) && w.length > 8) return [box(5, 3.7, 0.12, -w.length / 2 + 2.5, y + 1.75, 0.03, teal), ...windows(w, y + 5.1, 2, 3.2, trim, i * 9, [0.95, 1.75], 3), ...cornice(w.length, h.top - 0.7, 0.1, trim, 0.5)];
+    if (!looks(w, 0.16, -0.98) || w.length < 8) return [];
+    const g: Geo[] = [box(w.length, 0.3, 0.3, 0, y + 4.25, 0.1, trim), ...cornice(w.length, h.top - 0.7, 0.1, trim, 0.7)];
+    g.push(...shopfront(5.6, y, 3, '#2b2a2c', '#3a3230').map((q) => q.translate(roar, 0, 0)), ...awning(5.6, roar, y + 3.5, 1.3, ['#8f3a34', '#e8dcc8'], 0.12));
+    g.push(...shopfront(5, y, 2.9, '#3a3a34', '#4a4a42').map((q) => q.translate(shop, 0, 0)), ...awning(5.2, shop, y + 3.55, 1.5, ['#dcbb2c'], 0.12));
+    // Two pairs of blue doors under fanlights, between teal brick piers.
+    g.push(box(5.9, 3.3, 0.14, corner, y + 1.6, 0.04, '#20304a'), ...[-2.55, 2.55].map((x) => box(0.75, 3.2, 0.26, corner + x, y + 1.6, 0.08, teal)));
+    for (const x of [-1.05, 1.05]) {
+      g.push(...arch(1.85, 3, corner + x, y, 0.1, '#c29a35', '#20304a', '#b98a34'), box(1.85, 2.1, 0.08, corner + x, y + 1.05, 0.13, '#345f94'), ...[-1.1, -0.55, 0, 0.55, 1.1].map((a) => box(0.13, 0.84, 0.03, 0, 0.44, 0, '#2a2433').rotateZ(a).translate(corner + x, y + 2.1, 0.16)), box(0.04, 2.1, 0.1, corner + x, y + 1.05, 0.14, '#1d2f4a'));
+      for (const s of [-1, 1]) g.push(box(0.6, 1.5, 0.03, corner + x + s * 0.46, y + 1.1, 0.18, '#c8a04a'), box(0.5, 1.4, 0.04, corner + x + s * 0.46, y + 1.1, 0.185, '#345f94'));
+    }
+    g.push(...slantBay(-0.7, y + 4.6, 2, 3.2, wall, trim, 21), ...slantBay(6.7, y + 4.6, 2, 3.2, wall, trim, 33));
+    for (const x of [-7.4, -4.1, 2.8]) for (const f of [0, 1]) g.push(...pane(1, 1.8, x, y + 5.3 + f * 3.2, 0.02, trim, x * 3 + f));
+    return g;
+  });
+  h.hang(board('BROADWAY CIGARS & LIQUORS', 4.7, 0.3, night, '#dcbb2c', '#a3261f', { lit: 0.8 }), street, shop, street.low + 3.03, 1.64);
+  h.hang(picture(5.9, 1.15, night, (g, w, y) => {
+    g.fillStyle = teal;
+    g.fillRect(0, 0, w, y);
+    g.fillStyle = '#22307c';
+    g.fillRect(w * 0.015, y * 0.08, w * 0.97, y * 0.84);
+    g.strokeStyle = g.fillStyle = '#e3b52c';
+    g.lineWidth = y * 0.03;
+    g.strokeRect(w * 0.022, y * 0.12, w * 0.956, y * 0.76);
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `800 ${y * 0.56}px Georgia, serif`;
+    g.fillText('HUNGRY I CLUB', w / 2, y * 0.53, w * 0.84);
+    g.fillStyle = '#ffe9a8';
+    for (let k = 0; k < 40; k++) for (const e of [0.04, 0.96]) g.fillRect((w * (k + 0.4)) / 40, y * e - 2, 5, 5);
+  }, { lit: 1.1, detail: 150 }), street, corner, street.low + 3.75, 0.32);
+  // The red oval, with its name down the middle inside rows of bulbs.
+  const oval = flag(1.7, 5.6, night, (g, w, y) => {
+    for (const [c, m] of [['#c9c6bf', 0.01], ['#30201f', 0.07], ['#a92a20', 0.12]] as const) {
+      g.fillStyle = c;
+      g.beginPath();
+      g.roundRect(w * m, w * m, w * (1 - 2 * m), y - 2 * w * m, w * (0.5 - m));
+      g.fill();
+    }
+    g.fillStyle = '#ffd98a';
+    for (let k = 0; k < 42; k++) for (const s of [0.095, 0.905]) {
+      g.beginPath();
+      g.arc(w * s, w * 0.5 + ((y - w) * k) / 41, w * 0.018, 0, 7);
+      g.fill();
+    }
+    g.fillStyle = '#f3d9a0';
+    down(g, 'ROARING', w / 2, y * 0.09, y * 0.78, w * 0.44);
+    g.font = `800 ${w * 0.38}px Georgia, serif`;
+    g.fillText('20’s', w / 2, y * 0.85, w * 0.62);
+  }, 1.4);
+  h.hang(oval, street, -8.1, street.low + 7.6, 1.2, PI / 2);
+  // Over the corner, the long blue sign without its pictures.
+  return h.hang(blade('HUNGRY I', 1.25, 5.4, night, '#22307c', '#e0752c'), street, 8.6, street.low + 7.6, 1.55, PI / 2).done();
+}
+
+/** The Palace, 2017: brown flats on the site of the old picture house, with its fin sign made again on the corner. */
+function palace(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/1395041690');
+  const [wall, dark, stone] = ['#8a7565', '#2a2b2d', '#a08c7a'];
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#6a655e', -0.4);
+  const columbus = h.facing(0.66, 0.75);
+  h.walls((w, i) => {
+    const y = w.low;
+    const tall = (h.top - y - 4.2) / 3;
+    const g: Geo[] = [box(w.length, 0.3, 0.2, 0, h.top - 0.1, 0.06, stone)];
+    if (w.length < 5) return g;
+    const streets = looks(w, 0.66, 0.75) || looks(w, 0.98, 0.16) || looks(w, 0.16, -0.98);
+    if (!streets) return [...g, ...windows(w, y + 5, 3, tall, dark, i * 7, [1.2, 1.5], 4.5)];
+    g.push(box(w.length, 0.35, 0.3, 0, y + 3.95, 0.1, stone));
+    const spots = every(w.length, 3.3, 0.3);
+    const step = spots.length > 1 ? spots[1] - spots[0] : w.length;
+    spots.forEach((x, k) => {
+      // Shops below; above, tall black-framed windows behind shallow balconies, with piers and strips of light between.
+      g.push(box(2.6, 3.3, 0.1, x, y + 1.75, 0.03, dark), piece(new THREE.PlaneGeometry(2.4, 2.9).translate(x, y + 1.75, 0.1), { color: '#3b474c', shine: 0.8, glow: '#c9a06a' }), box(0.06, 2.9, 0.06, x, y + 1.75, 0.12, dark), box(2.4, 0.06, 0.06, x, y + 2.6, 0.12, dark));
+      g.push(box(0.42, h.top - y + 0.5, 0.36, x + step / 2, (h.top + y) / 2 + 0.25, 0.1, wall));
+      for (let f = 0; f < 3; f++) {
+        const z = y + 4.3 + f * tall;
+        g.push(box(2.3, tall - 0.55, 0.08, x, z + tall / 2 - 0.1, 0.03, dark), piece(new THREE.PlaneGeometry(2.1, tall - 0.75).translate(x, z + tall / 2 - 0.1, 0.08), { color: '#40505a', shine: 0.8, glow: chance(i * 31 + k * 7 + f) > 0.5 ? '#d9a866' : undefined }));
+        for (const e of [-0.35, 0.35]) g.push(box(0.06, tall - 0.75, 0.05, x + e, z + tall / 2 - 0.1, 0.1, dark));
+        g.push(box(2.4, 0.08, 0.6, x, z + 0.05, 0.3, dark), box(2.4, 0.06, 0.05, x, z + 1, 0.58, dark), ...every(2.4, 0.2, 0).map((e) => box(0.025, 0.95, 0.025, x + e, z + 0.52, 0.58, dark)));
+        if (f % 2 === 0) g.push(box(0.12, 1.1, 0.1, x + step / 2, z + tall * 0.55, 0.32, '#f0ead8', 0.2, '#ffe6b4'));
+      }
+    });
+    return g;
+  });
+  // A stepped fin in cream and brown, higher than the roof.
+  const [wide, high] = [1.9, 10.6];
+  const fin = new THREE.Group();
+  const add = (w: number, y: number, d: number, x: number, up: number, color: string) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, y, d), new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
+    m.position.set(x, up, 0);
+    m.castShadow = true;
+    fin.add(m);
+  };
+  add(wide, high, 0.7, 0, 0, '#cfc4ae');
+  add(wide * 0.72, high + 0.8, 0.6, 0, 0, '#c4b89f');
+  add(wide * 0.44, high + 1.5, 0.5, 0, 0, '#b9ab90');
+  for (const s of [-1, 1]) add(0.3, high + 1, 0.8, s * (wide / 2 + 0.05), -0.2, '#7b5a45');
+  const words = flag(wide * 0.8, high * 0.86, night, (g, w, y) => {
+    // Only the letters light up, so there is no board behind them.
+    g.fillStyle = '#54392a';
+    down(g, 'PALACE', w / 2 + w * 0.03, y * 0.03, y * 0.97, w * 0.78, 'Gabarito Variable, Gabarito, sans-serif');
+    g.fillStyle = '#fff6df';
+    down(g, 'PALACE', w / 2 - w * 0.025, y * 0.03, y * 0.97, w * 0.74, 'Gabarito Variable, Gabarito, sans-serif');
+  }, 1.3);
+  words.children[0].position.z = 0.37;
+  words.children[1].position.z = -0.37;
+  fin.add(words);
+  return h.hang(fin, columbus, -columbus.length / 2 - 0.1, columbus.low + 13.2, 1.1, PI / 2).done();
+}
+
+/** Piazza Pellegrini at Columbus and Filbert: ochre boards with painted signs, a red awning, tables and flags. */
+function pellegrini(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/307077936');
+  const [ochre, red] = ['#c4a566', '#74403a'];
+  const front = h.facing(0.66, 0.75);
+  h.top = front.low + 7;
+  h.solid(-6, h.top, red).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  h.walls((w) => {
+    const y = w.low;
+    const street = looks(w, 0.66, 0.75);
+    if (!street && !looks(w, -0.16, 0.98)) return [];
+    return [...glazed(w.length, y, 3, '#54302c', '#452825'), box(w.length, 3.2, 0.12, 0, y + 5.3, 0.04, street ? ochre : red), ...every(w.length, 0.3, 0.1).map((x) => box(0.03, 3.1, 0.03, x, y + 5.3, 0.11, street ? '#ad9054' : '#653530')), ...awning(w.length, 0, y + 3.45, 1.6, ['#85443d'], 0.1), box(w.length + 0.1, 0.25, 0.4, 0, h.top - 0.05, 0.1, '#4a3a30')];
+  });
+  const sign = (wide: number, high: number, back: string, rows: string[]) => picture(wide, high, night, (g, w, y) => {
+    g.fillStyle = back;
+    g.strokeStyle = '#d8b04c';
+    g.lineWidth = w * 0.035;
+    g.beginPath();
+    g.roundRect(w * 0.03, w * 0.03, w * 0.94, y - w * 0.06, [w * 0.47, w * 0.47, w * 0.04, w * 0.04]);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#ead9a4';
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    rows.forEach((r, i) => {
+      g.font = `italic 700 ${w * 0.25}px Georgia, serif`;
+      g.fillText(r, w / 2, y * (0.36 + i * 0.19), w * 0.78);
+    });
+  }, { clear: true, lit: 0.5, detail: 160 });
+  h.hang(sign(1.4, 2.3, '#28382c', ['Fine', 'Italian', 'Cuisine']), front, 3, front.low + 5.35, 0.18);
+  h.hang(sign(1.1, 1.9, '#28382c', ['Vino', 'Pasta', 'Pizza']), front, -2.9, front.low + 5.2, 0.18);
+  h.hang(picture(2.9, 2.5, night, (g, w, y) => {
+    // A square with arcades in the evening sun, over the name.
+    g.fillStyle = '#c9682f';
+    g.fillRect(0, 0, w, y);
+    g.fillStyle = '#a4482a';
+    g.fillRect(w * 0.1, y * 0.2, w * 0.8, y * 0.5);
+    g.fillRect(w * 0.42, y * 0.06, w * 0.12, y * 0.3);
+    g.fillStyle = '#5e2a20';
+    for (let k = 0; k < 7; k++) {
+      g.beginPath();
+      g.arc(w * (0.17 + k * 0.11), y * 0.5, w * 0.032, PI, 0);
+      g.rect(w * (0.138 + k * 0.11), y * 0.5, w * 0.064, y * 0.2);
+      g.fill();
+    }
+    g.fillStyle = '#1f2a24';
+    g.fillRect(0, y * 0.74, w, y * 0.26);
+    g.fillStyle = '#d8b04c';
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `700 ${y * 0.19}px Georgia, serif`;
+    g.fillText('PELLEGRINI', w / 2, y * 0.88, w * 0.9);
+  }, { lit: 0.5, detail: 160 }), front, 0.1, front.low + 5.4, 0.18);
+  // Tables under check cloths, along the wall.
+  const tables: Geo[] = [];
+  for (const x of every(front.length, 2.3, 0.6)) {
+    const [e, n] = [front.at[0] - front.out[1] * x + front.out[0] * 1.5, front.at[1] + front.out[0] * x + front.out[1] * 1.5];
+    const y = t.site.ground(e, n) + 0.15 - h.base;
+    const g = [box(0.75, 0.05, 0.75, 0, 0.75, 0, '#b8443c'), box(0.06, 0.75, 0.06, 0, 0.37, 0, DARK), ...[-0.25, 0, 0.25].map((q) => box(0.75, 0.055, 0.09, 0, 0.752, q, '#eee6da')), ...[-1, 1].flatMap((s) => [box(0.4, 0.05, 0.4, s * 0.68, 0.45, 0, '#6b4429'), box(0.05, 0.5, 0.4, s * 0.87, 0.7, 0, '#6b4429'), box(0.34, 0.45, 0.34, s * 0.68, 0.22, 0, '#3d291b')])];
+    tables.push(...g.map((q) => q.rotateY(Math.atan2(front.out[0], -front.out[1])).translate(e - h.mid[0], y, -(n - h.mid[1]))));
+  }
+  h.add(...tables);
+  [-4.6, -1.6, 1.6, 4.6].forEach((x) => {
+    const cloth = flag(1.25, 0.85, night, (g, w, y) => ['#2f7d4a', '#f0ede4', '#c23a34'].forEach((c, k) => {
+      g.fillStyle = c;
+      g.fillRect((k * w) / 3, 0, w / 3 + 1, y);
+    }), 0.1);
+    cloth.children.forEach((c) => (c.position.z *= 0.05));
+    cloth.rotation.order = 'YXZ';
+    h.hang(cloth, front, x, front.low + 4.15, 1.6, PI / 2);
+    cloth.rotation.z = 0.5;
+  });
+  return h.done();
+}
+
+/** Bimbo’s 365 Club, 1931: a long low wall of patterned block between fluted piers, and the great neon sign. */
+function bimbos(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/262435071');
+  const [wall, pale] = ['#a5a29b', '#bdb9b0'];
+  const front = h.facing(0.68, 0.73);
+  const ground = (x: number, z = 1) => t.site.ground(front.at[0] - front.out[1] * x + front.out[0] * z, front.at[1] + front.out[0] * x + front.out[1] * z) - h.base;
+  h.top = Math.max(h.top, front.low + 7.2);
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  const beam = h.top - 2;
+  const step = front.length / 12;
+  h.walls((w) => {
+    if (!looks(w, 0.68, 0.73) || w.length < 20) return [box(w.length, 0.3, 0.3, 0, beam, 0.08, pale)];
+    const g: Geo[] = [box(w.length, 0.42, 0.75, 0, beam, 0.3, pale), box(w.length + 0.1, 0.16, 0.3, 0, h.top, 0.08, pale)];
+    for (let k = 0; k <= 12; k++) {
+      const x = -w.length / 2 + k * step;
+      const y = ground(x);
+      // Three round flutes to a pier, and a small lamp over it.
+      for (const f of [-0.25, 0, 0.25]) g.push(piece(new THREE.CylinderGeometry(0.15, 0.15, beam - y + 0.5, 8).translate(x + f, (beam + y) / 2 - 0.25, 0.14), { color: pale }));
+      g.push(piece(new THREE.CylinderGeometry(0.14, 0.2, 0.09, 10).translate(x, beam - 0.27, 0.5), { color: '#e8e2d2', glow: '#ffe2ae' }));
+    }
+    // The way in, under the sign: a curved canopy over three pairs of doors.
+    const y = ground(0);
+    g.push(box(step * 1.8, 2.9, 0.2, 0, y + 1.4, 0.14, '#1d1c1e'), piece(new THREE.CylinderGeometry(step * 0.95, step * 0.95, 0.5, 28, 1, false, -PI / 2, PI).scale(1, 1, 0.55).translate(0, y + 3.1, 0.1), { color: '#1d1c1e' }));
+    for (const o of [0.14, -0.14]) g.push(piece(new THREE.TorusGeometry(step * 0.97, 0.03, 5, 28, PI).rotateX(PI / 2).scale(1, 1, 0.55).translate(0, y + 3.1 + o, 0.1), { color: '#f0eee6', glow: '#ffffff' }));
+    for (const x of [-1.9, 0, 1.9]) g.push(box(1.6, 2.2, 0.08, x, y + 1.1, 0.24, '#5b1f22'), box(0.04, 2.2, 0.1, x, y + 1.1, 0.25, '#1d1c1e'), ...[-0.4, 0.4].map((s) => piece(new THREE.CircleGeometry(0.2, 18).translate(x + s, y + 1.55, 0.3), { color: '#d8c08a', shine: 0.6, glow: '#d9a45a' })));
+    return g;
+  });
+  // Rings and squares cut in concrete blocks, 40 centimetres each.
+  const tall = 5;
+  const grille = picture(step - 0.95, tall, night, (g, w, y) => {
+    g.fillStyle = '#3f3d3a';
+    g.fillRect(0, 0, w, y);
+    const n = Math.round((step - 0.95) / 0.4);
+    const s = w / n;
+    g.strokeStyle = '#b3aea4';
+    for (let r = 0; r * s < y; r++) for (let c = 0; c < n; c++) {
+      g.lineWidth = s * 0.13;
+      g.strokeRect(c * s, r * s, s, s);
+      g.beginPath();
+      g.arc((c + 0.5) * s, (r + 0.5) * s, s * 0.26, 0, 7);
+      for (const [a, b] of [[0, 0.5], [1, 0.5], [0.5, 0], [0.5, 1]]) {
+        g.moveTo((c + a) * s, (r + b) * s);
+        g.lineTo((c + 0.5 + (a - 0.5) * 0.52) * s, (r + 0.5 + (b - 0.5) * 0.52) * s);
+      }
+      g.stroke();
+    }
+  }, { lit: 0.05, detail: 110 });
+  for (let k = 0; k < 12; k++) if (k !== 5 && k !== 6) h.hang(grille.clone(), front, -front.length / 2 + (k + 0.5) * step, beam - tall / 2, 0.07);
+  // One great sign: the name along the top, the number down the stem, and a board for the show.
+  const [wide, high] = [4, 9.6];
+  const sign = flag(wide, high, night, (g, w, y) => {
+    const m = w / wide;
+    const block = (x: number, z: number, a: number, b: number, c: string, r = 0) => {
+      g.fillStyle = c;
+      g.beginPath();
+      g.roundRect(x * m, z * m, a * m, b * m, r * m);
+      g.fill();
+    };
+    block(0.15, 0, 3.7, 1.45, '#17181a');
+    block(1.35, 1.4, 1.3, 5, '#17181a');
+    block(0.7, 6.1, 2.6, 0.6, '#17181a', 0.28);
+    block(0.1, 6.55, 3.8, 2.75, '#17181a', 0.1);
+    block(1.5, 9.2, 1, 0.4, '#17181a');
+    block(0.45, 6.95, 3.1, 1.95, '#efeee6');
+    g.strokeStyle = '#f7f6f0';
+    g.lineWidth = 0.035 * m;
+    for (const z of [1.65, 3.15, 4.65, 6.2, 6.4, 6.68, 9.1]) {
+      const half = z < 6 ? 0.6 : z < 6.5 ? 1.15 : 1.8;
+      g.beginPath();
+      g.moveTo((2 - half) * m, z * m);
+      g.lineTo((2 + half) * m, z * m);
+      g.stroke();
+    }
+    g.strokeStyle = '#a9aaa8';
+    g.lineWidth = 0.015 * m;
+    for (let k = 1; k < 7; k++) {
+      g.beginPath();
+      g.moveTo(0.45 * m, (6.95 + k * 0.28) * m);
+      g.lineTo(3.55 * m, (6.95 + k * 0.28) * m);
+      g.stroke();
+    }
+    g.fillStyle = '#fbfaf4';
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `800 ${1.25 * m}px Gabarito Variable, Gabarito, sans-serif`;
+    g.fillText('BIMBO’S', 2 * m, 0.8 * m, 3.35 * m);
+    down(g, '365', 2 * m, 1.65 * m, 6.1 * m, 1.3 * m, 'Gabarito Variable, Gabarito, sans-serif');
+  }, 0.85);
+  const metal = new THREE.MeshStandardMaterial({ color: '#17181a', roughness: 0.5 });
+  for (const [a, b, y] of [[3.7, 1.45, 4.07], [1.3, 5, 0.9], [3.8, 2.75, -3.1]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(a, b, 0.24), metal);
+    m.position.y = y;
+    m.castShadow = true;
+    sign.add(m);
+  }
+  return h.hang(sign, front, 0, ground(0) + 3.35 + high / 2, 2.3, PI / 2).done();
 }
 
 /** Two of the figures scratched into the plaster of the Malloch Building, in greys. */
@@ -1474,6 +1865,11 @@ export const NORTH_BEACH: Sight[] = [
   { city: SF, from: HOME, at: [-937, 678], size: 6, make: ginoAndCarlo },
   { city: SF, from: HOME, at: [-936, 600], size: 12, make: stinkingRose },
   { city: SF, from: HOME, at: [-931, 679], size: 8, make: goldenBoy },
+  { city: SF, from: HOME, at: [-800, 508], size: 26, make: bigAls },
+  { city: SF, from: HOME, at: [-787, 499], size: 18, make: marconi },
+  { city: SF, from: HOME, at: [-1215, 785], size: 32, make: palace },
+  { city: SF, from: HOME, at: [-1214, 805], size: 16, make: pellegrini },
+  { city: SF, from: HOME, at: [-1598, 1125], size: 45, make: bimbos },
   { city: SF, from: HOME, at: [-1025, 685], size: 330, make: shopfronts },
   { city: SF, from: HOME, at: [-872, 680], size: 110, make: grantLights },
   { city: SF, from: HOME, at: [-1115, 800], size: 75, clear: [[-1102.1, 801.4, 3.5], [-1161.1, 803.4, 5], [-1165, 820, 7], [-1157.2, 757.2, 3], [-1151.7, 754.7, 2]], make: washingtonSquare },

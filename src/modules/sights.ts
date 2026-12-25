@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toLocal } from '../geo/geometry.ts';
+import { gather, square, toLocal } from '../geo/geometry.ts';
 import type { Place, Point } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Making, type Tools } from './landmarks.ts';
@@ -775,7 +775,13 @@ export function openGround(place: Place, of: 'clear' | 'bare' = 'clear'): (e: nu
     const [de, dn] = toLocal(place.center, ...s.from);
     return s[of].map(([e, n, r]) => [e + de, n + dn, r]);
   });
-  return (e, n) => !kept.some(([x, y, r]) => Math.hypot(e - x, n - y) < r);
+  // Kept by the 50 m squares they reach into, since every tree and tuft of grass asks.
+  const around = new Map<number, number[][]>();
+  for (const spot of kept) {
+    const [x, y, r] = spot;
+    for (let i = Math.floor((x - r) / 50); i <= Math.floor((x + r) / 50); i++) for (let j = Math.floor((y - r) / 50); j <= Math.floor((y + r) / 50); j++) gather(around, square(i, j), spot);
+  }
+  return (e, n) => !around.get(square(e / 50, n / 50))?.some(([x, y, r]) => Math.hypot(e - x, n - y) < r);
 }
 
 /** The sights that stand in a place, ready to be made. Tools are moved into each one's own frame. */
@@ -793,7 +799,12 @@ export function sightsIn(place: Place): ((t: Tools) => Making)[] {
           return typeof v === 'function' ? (e: number, n: number): unknown => Reflect.apply(v, o, [e + de, n + dn]) : v;
         },
       });
-      const near = (p: Point) => Math.hypot(p[0] - s.at[0] - de, p[1] - s.at[1] - dn) < s.size * 1.6;
+      const reach = s.size * 1.6;
+      const near = (p: Point) => {
+        const [x, y] = [p[0] - s.at[0] - de, p[1] - s.at[1] - dn];
+        // Nearly everything in the district is too far off, which is quick to tell.
+        return x < reach && x > -reach && y < reach && y > -reach && Math.hypot(x, y) < reach;
+      };
       const features = {
         ...t.features,
         buildings: t.features.buildings.filter((b) => near(b.rings[0][0])).map((b) => ({ ...b, rings: b.rings.map((r) => r.map(back)) })),

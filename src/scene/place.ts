@@ -26,7 +26,7 @@ import { streetLayers } from '../modules/street.ts';
 import { Dressing } from '../modules/dressing.ts';
 import { Trim } from '../modules/trim.ts';
 import { anyCar, CAR_KINDS, livery } from '../modules/cars.ts';
-import { CAR_SHAPES, crowdOf, WALKER_SHAPES, whoIs } from '../modules/crowd.ts';
+import { CAR_SHAPES, casting, crowdOf, sheltered, WALKER_SHAPES, type Warmth, warmthOf, whoIs } from '../modules/crowd.ts';
 import { bridgeLanes, bridgeMeshes, bridgeWalks, Decks } from './bridge.ts';
 import { at, WATER_Y, type City, type Coming, type Kerbs, type Laid, type Shape } from './build.ts';
 import { Slopes } from './kerb.ts';
@@ -34,6 +34,7 @@ import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { clock, discard, gaitShadow, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
+import { Lawns } from '../modules/lawns.ts';
 import { Folk } from '../modules/folk.ts';
 import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
@@ -46,6 +47,7 @@ import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
 import { depth, type Outline, Posts, type Round, row } from '../sim/posts.ts';
 import { aside, Queue } from '../sim/queue.ts';
+import { walkers } from '../sim/walkers.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { lanesOf, roadTop } from '../modules/fronts.ts';
@@ -193,6 +195,13 @@ export class PlaceScene {
   private wet = { value: 0 };
   /** Who walks here, for picking from at random. */
   private crowd: number[] = [];
+  /** The same without children, who don't wait at the lights alone. */
+  private grown: number[] = [];
+  private warmth: Warmth = 'mild';
+  /** Where you're looking from, so that people further off needn't be worked out. */
+  private watched: Point = [0, 0];
+  /** Every pavement people walk along, and the crossings they wait at. */
+  private strolls: { along: Lane[]; lit: Stream[] } = { along: [], lit: [] };
   private mirror: THREE.PMREMGenerator | null = null;
   private skyScene = new THREE.Scene();
   private mirrored = '';
@@ -276,7 +285,6 @@ export class PlaceScene {
     }
     // Everyone close by is sculpted finely; further off, a sketch will do.
     this.people = [];
-    this.crowd = crowdOf(place.id);
     for (const { shape, max } of WALKER_DETAIL) for (const figure of FIGURES) {
       this.people.push(this.addInstances(shared(`${FIGURES.indexOf(figure)} on foot ${max}`, () => shape(figure)), max, true));
       yield;
@@ -297,14 +305,22 @@ export class PlaceScene {
     const inRoad = lanesOf(f);
     const zebra = crossings(f.roads, signals, this.pavement.bind(this));
     yield;
-    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...parkWalks(place).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    this.strolls = { along: [...bridgeWalks(bridges), ...parkWalks(place), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))), ...zebra.open], lit: zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)]) };
+    this.populate();
     yield;
     const grove = yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads));
     for (const t of grove.trunks) this.posts.add(t);
     for (const { p } of city.lamps) this.posts.add([...p, 0.13]);
+    // Walls and barriers, as a row of posts too close to slip between.
+    for (let i = 0; i < city.barriers.length; i += 4) {
+      const [ax, ay, bx, by] = city.barriers.subarray(i, i + 4);
+      const count = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.55));
+      for (let k = 0; k <= count; k++) this.posts.add([ax + ((bx - ax) * k) / count, ay + ((by - ay) * k) / count, 0.24]);
+    }
     this.add(grove);
     yield;
-    this.add(new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare')));
+    const meadow = new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare'));
+    this.add(meadow);
     yield;
     this.add(new Fauna(place, f, site, this.afloat.bind(this), this.waterAt.bind(this), few));
     yield;
@@ -325,6 +341,7 @@ export class PlaceScene {
       yield;
       const props = new Props(details.props, site);
       for (const p of props.solid) this.posts.add(p);
+      this.add(new Lawns(place, f, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, few, meadow.under.bind(meadow)));
       this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
       signs = new Signs(details.shops, site, f.buildings);
@@ -512,11 +529,15 @@ export class PlaceScene {
     this.beam.target.position.set(nose + 24, -1.1, 0).applyMatrix4(from.matrixWorld);
     this.beam.target.updateMatrixWorld();
   }
-  /** How deep an outline is into a tree, a lamp post or moving traffic. Below nought it's clear of them. */
+  /** How deep an outline is into a tree, a lamp post, a wall or moving traffic. Below nought it's clear of them. */
   touching(o: Outline, up: number, high = 0): number {
-    let most = Math.abs(up - this.ground(o.east, o.north)) < 4 ? this.posts.depth(o, high) : -Infinity;
+    return Math.max(...this.touches(o, up, high));
+  }
+  /** The same for things that stay put and for traffic, apart: a nudge from a car is no way through a wall. */
+  touches(o: Outline, up: number, high = 0): [fixed: number, moving: number] {
+    let most = -Infinity;
     for (const m of this.moving) if (Math.abs(m.up - up) < 2) most = Math.max(most, depth(o, m.round));
-    return most;
+    return [Math.abs(up - this.ground(o.east, o.north)) < 4 ? this.posts.depth(o, high) : -Infinity, most];
   }
   /** Whether there's room here, counting parked cars. */
   clear(east: number, north: number): boolean {
@@ -854,6 +875,10 @@ export class PlaceScene {
             vec2 off = vec2(fine + coarse, texture2D(uNoise, at / 9.1 + 0.37).r - 0.5 + coarse) * 11.0;
             grows = texture2D(uCover, vec2(at.x + off.x, -at.y + off.y) / uSpan + 0.5);
             wildness = min(1.0, dot(grows, vec4(1.0)));
+            // Nobody paves a hillside, whatever the map says.
+            float bankside = earth ? smoothstep(0.955, 0.9, vUp.y + fine * 0.05) : 0.0;
+            grows = mix(vec4(0.55, 0.35, 0.0, 0.1), grows, smoothstep(0.0, 0.35, wildness));
+            wildness = max(wildness, bankside);
             if (earth) wildness = smoothstep(0.32, 0.6, wildness + fine * 0.25);
           }
           bool land = earth && wildness < 0.5; bool wild = (earth || (vKind > 2.5 && vKind < 3.5)) && !land;
@@ -887,7 +912,14 @@ export class PlaceScene {
             diffuseColor.rgb = vKind < 3.5 ? mix(lawn, natural, clamp(grows.g + grows.b * 0.85 + grows.a, 0.0, 1.0)) : natural;
             // Too steep for soil.
             float cliff = smoothstep(0.86, 0.7, vUp.y + fine * 0.12);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.155, 0.11) * (1.0 + coarse * 0.9 + 0.35 * sin(vGround.y * 1.7 + coarse * 9.0)) * matColour(5.0, vec2(at.x + at.y, vGround.y) / 5.0), cliff);
+            // Rock in tilted beds, broken by cracks, with scrub holding on where it can.
+            vec2 face = vec2((at.x + at.y) * 0.7, vGround.y + (at.x - at.y) * 0.22);
+            float beds = texture2D(uNoise, face * vec2(0.021, 0.16)).r - 0.5;
+            float chips = texture2D(uNoise, face * vec2(0.13, 0.21) + 0.3).r;
+            vec3 rock = mix(vec3(0.17, 0.135, 0.105), vec3(0.3, 0.255, 0.2), clamp(0.45 + beds * 1.8 + wide, 0.0, 1.0)) * (0.8 + (chips - 0.5) * 1.1) * matColour(5.0, face / 5.0);
+            rock *= 1.0 - 0.45 * smoothstep(0.05, 0.0, abs(chips - 0.47));
+            rock = mix(rock, bush, smoothstep(0.08, 0.3, coarse + fine * 0.7) * 0.75 * smoothstep(0.45, 0.75, vUp.y));
+            diffuseColor.rgb = mix(diffuseColor.rgb, rock, cliff);
           } else if (vKind > 3.5 && vKind < 4.5) {
             // Kerbstones, a little lighter, with a joint every couple of metres.
             diffuseColor.rgb *= matColour(5.0, at / 1.7) * (1.0 + coarse * 0.3);
@@ -925,7 +957,34 @@ export class PlaceScene {
     };
     const meshes = [...roads.ground, ...this.city.ground].map((g) => new THREE.Mesh(unpack(g), material));
     const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
-    const sides = [...roads.edges, ...this.city.edges].map((g) => new THREE.Mesh(unpack(g), stone));
+    // Shores and the walls beside roads are rock and old concrete, so they get a surface to look at up close.
+    const worn = (rough: number) => {
+      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+      m.onBeforeCompile = (s) => {
+        Object.assign(s.uniforms, surfaces, { uNoise: { value: billows() }, uRough: { value: rough } });
+        s.vertexShader = s.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vRock; varying vec3 vOut;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = position; vOut = normal;');
+        s.fragmentShader = s.fragmentShader
+          .replace('#include <common>', `#include <common>\nvarying vec3 vRock, vOut; uniform sampler2D uNoise; uniform float uRough;\n${SURFACE_GLSL}
+            float creases(vec2 p) { float a = texture2D(uNoise, p / 7.0).r, b = texture2D(uNoise, p / 2.3 + 0.4).r; return a * 0.6 + b * 0.4; }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            vec3 w = pow(abs(normalize(vOut)), vec3(4.0)); w /= w.x + w.y + w.z;
+            vec3 r = vRock; r.y = r.y * 1.8 + r.x * 0.25;
+            vec3 scan = matColour(5.0, r.zy / 4.0) * w.x + matColour(5.0, r.xz / 4.0) * w.y + matColour(5.0, r.xy / 4.0) * w.z;
+            float crease = creases(r.zy) * w.x + creases(r.xz) * w.y + creases(r.xy) * w.z;
+            float split = smoothstep(0.035, 0.0, abs(crease - 0.5));
+            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.0), scan, 0.85) * (1.02 + (crease - 0.5) * 1.8) * (1.0 - split * 0.4), uRough);`)
+          .replace('#include <normal_fragment_maps>', `vec3 dx = dFdx(vViewPosition), dy = dFdy(vViewPosition);
+            float hx = dFdx(crease), hy = dFdy(crease);
+            vec3 c1 = cross(dy, normal), c2 = cross(normal, dx); float area = dot(dx, c1);
+            float seen = 1.0 - smoothstep(0.1, 0.6, max(length(dx), length(dy)));
+            normal = normalize(abs(area) * normal - sign(area) * (hx * c1 + hy * c2) * 1.6 * uRough * seen);`);
+      };
+      return m;
+    };
+    const [shore, walls] = [worn(1), worn(0.22)];
+    const sides = [...roads.edges.map((g) => new THREE.Mesh(unpack(g), shore)), ...this.city.edges.map((g, i) => new THREE.Mesh(unpack(g), i ? walls : stone))];
     for (const m of [...sides, water, blank, ...meshes]) m.receiveShadow = true;
     for (const m of [...sides, ...meshes]) still(m);
     this.scene.add(blank, water, ...sides, ...meshes);
@@ -1097,10 +1156,24 @@ export class PlaceScene {
     target?.dispose();
   }
 
+  /** Decides who's out, which depends on the district and how warm it is, and sends them on their way. */
+  private populate() {
+    this.crowd = crowdOf(this.place.id, this.warmth);
+    this.grown = this.crowd.filter((i) => !FIGURES[i].child);
+    const cast = casting(this.crowd);
+    const inRoad = lanesOf(this.features);
+    const ground = { height: this.ground.bind(this), stands: (e: number, n: number) => this.canStand(e, n) && (!inRoad(e, n) || this.pavement(e, n)), seen: (e: number, n: number) => (e - this.watched[0]) ** 2 + (n - this.watched[1]) ** 2 < (WALKER_RANGE + 2) ** 2 };
+    this.walkLanes = [...this.strolls.along.map((l): Stream => [l, walkers(l, cast, ground)]), ...this.strolls.lit];
+  }
   /** Moves the world to a moment in time, under the given weather. */
   update(time: Date, localHour: number, weather: Weather | null, focus: THREE.Vector3) {
     const now = this.shine(time, localHour, weather, focus);
     clock.value = now.seconds % 86400;
+    const warmth = warmthOf(weather?.temperature ?? 16);
+    if (warmth !== this.warmth) {
+      this.warmth = warmth;
+      this.populate();
+    }
     if (this.transit) this.transit.you = this.yieldTo;
     for (const l of this.layers) l.update?.(now);
     const busy = bustle(localHour);
@@ -1200,6 +1273,7 @@ export class PlaceScene {
   private around = new THREE.Sphere(new THREE.Vector3(), 18);
   private move(pools: THREE.InstancedMesh[], lanes: Stream[], colors: THREE.Color[], range: number, focus: THREE.Vector3, seconds: number, busy: number, y: number, dt: number) {
     const counts = pools.map(() => 0);
+    this.watched = [focus.x, -focus.z];
     const driving = pools === this.cars;
     const detail: { to: number; max: number }[] = driving ? CAR_DETAIL : WALKER_DETAIL;
     const kinds = driving ? CAR_KINDS.length : FIGURES.length;
@@ -1224,7 +1298,7 @@ export class PlaceScene {
         // Out of sight, with room for a shadow to reach back into view.
         this.around.center.set(p.east, up, -p.north);
         if (away > 40 && !this.view.intersectsSphere(this.around)) return;
-        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : whoIs(this.crowd, hash(l.seed * 1.9 + i * 7), this.wet.value);
+        const kind = driving ? anyCar(hash(l.seed * 1.9 + i * 7)) : p.who === undefined ? whoIs(this.grown, hash(l.seed * 1.9 + i * 7), this.wet.value) : sheltered(p.who, hash(l.seed * 1.9 + i * 7), this.wet.value);
         let level = detail.findIndex((d) => away <= d.to);
         while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
         const which = level * kinds + kind;
@@ -1245,7 +1319,8 @@ export class PlaceScene {
         this.pose.updateMatrix();
         const c = (driving && LIVERY[kind]) || colors[Math.floor(hash(l.seed * 3.7 + i) * colors.length)];
         const { coat, stride } = pools[which].geometry.attributes;
-        coat.setXYZW(n, c.r, c.g, c.b, hash(l.seed * 5.3 + i));
+        // Colours stop at 1, so there's room on top to say who they're talking to.
+        coat.setXYZW(n, c.r + (p.chat === 1 ? 4 : 0), c.g + (p.chat === -1 ? 4 : 0), c.b, hash(l.seed * 5.3 + i));
         // Shorter legs take more steps, so feet stay where they land.
         stride.setX(n, driving || p.along < 0 ? p.along : (p.along / build) * (p.whole ? evenly(p.whole / build) : 1));
         pools[which].setMatrixAt(n, this.pose.matrix);

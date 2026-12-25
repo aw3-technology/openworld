@@ -293,6 +293,8 @@ export class Meadow implements Layer {
   private known = new Map<number, boolean>();
   private paths = new Map<number, { a: Point; b: Point; wide: number }[]>();
   private last = new THREE.Vector3(Infinity, 0, 0);
+  /** Where something's lying on the grass, and how much room it needs. */
+  private spread: (e: number, n: number, room: number) => boolean = () => false;
   private site: Site;
   private reach: number;
 
@@ -338,6 +340,11 @@ export class Meadow implements Layer {
       return mesh;
     });
   }
+  /** Flattens whatever grows under the blankets, and plants again when they're gone. */
+  under(spread: (e: number, n: number, room: number) => boolean) {
+    this.spread = spread;
+    this.last.x = Infinity;
+  }
   private onPath(e: number, n: number): boolean {
     return !!this.paths.get(square(e / 8, n / 8))?.some(({ a, b, wide }) => {
       const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
@@ -382,14 +389,14 @@ export class Meadow implements Layer {
         const seed = i * 12.9 + j * 78.2;
         const [e, n] = [(i + hash(seed) - 0.5) * size, (j + hash(seed + 1) - 0.5) * size];
         const d = Math.hypot(e - focus.x, n + focus.z);
-        if (d > this.reach || !this.green(i, j, size)) continue;
+        if (d > this.reach || !this.green(i, j, size) || this.spread(e, n, 0.12)) continue;
         // Beds of flowers and clumps of shrubs, with open lawn between them.
         const patch = hash(Math.floor(i / 9) * 3.7 + Math.floor(j / 9) * 9.1);
         const edge = Math.min(1, (this.reach - d) / 5);
         if (patch > 0.93 && hash(seed + 2) < 0.5) {
           color.copy(BLOOMS[Math.floor(patch * 1e4) % BLOOMS.length]);
           put(1, e, n, 0.8 + hash(seed + 3) * 0.5, seed);
-        } else if (patch < 0.05 && hash(seed + 2) < 0.09) {
+        } else if (patch < 0.05 && hash(seed + 2) < 0.09 && !this.spread(e, n, 1.3)) {
           color.set('#7d9a55').multiplyScalar(0.8 + hash(seed + 4) * 0.4);
           put(2, e, n, 0.7 + hash(seed + 3) * 0.7, seed);
         }

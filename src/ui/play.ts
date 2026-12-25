@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 import { toLatLon, toLocal } from '../geo/geometry.ts';
-import type { Details, Features, Place, Point } from '../geo/types.ts';
+import type { Details, Features, Place, Point, Road } from '../geo/types.ts';
 import type { LandCover } from '../geo/cover.ts';
 import { cityId, type Far } from '../modules/beyond.ts';
 import { GARAGE, modelOf, wayOf, type Model } from '../modules/garage.ts';
@@ -12,9 +12,10 @@ import { TOUR_JOBS } from '../play/tours.ts';
 
 const JOBS = [...TOUR_JOBS, ...GENERAL];
 import { fromLink, readMission, Run, toLink, type Mission, type Step, type Way } from '../play/mission.ts';
-import { cityStreets } from '../play/city-streets.ts';
+import { cityRoads, cityStreets } from '../play/city-streets.ts';
 import { distance as farOff, measure, pointAt, progress, type Turn, turns } from '../play/directions.ts';
 import { type By, lengthOf, Streets, type Way as Trip } from '../play/streets.ts';
+import { around, climbOf, meant, spoken } from '../play/finding.ts';
 import { Combo, TRICKS, type TrickId } from '../play/tricks.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Travel, Walker } from '../scene/walker.ts';
@@ -30,6 +31,9 @@ const WAY: Record<Way, string> = { walk: 'on foot', bike: 'by bike', drive: 'dri
 
 const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const distance = (m: number) => (m < 950 ? `${Math.max(0, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`);
+
+/** Metres a second, on an ordinary trip. */
+const PACE: Record<Travel, number> = { walk: 1.5, bike: 5.5, drive: 11, fly: 50, sail: 10 };
 
 interface World {
   world: PlaceScene;
@@ -63,6 +67,29 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   const blaze = new Blaze(world.floor.bind(world));
   world.add(guide, blaze);
   const here = (): Point => [walker.east, walker.north];
+
+  // Read aloud, for anyone who'd rather listen or can't see the screen
+
+  const aloud = $<HTMLInputElement>('aloud');
+  aloud.checked = store.get('aloud', false);
+  function say(text: string) {
+    if (!aloud.checked || !('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(spoken(text)));
+  }
+  aloud.addEventListener('change', () => {
+    store.set('aloud', aloud.checked);
+    if (aloud.checked) say('Directions and places will be read aloud.');
+    else window.speechSynthesis?.cancel();
+  });
+  /** Says where you are and what's near, on screen and aloud. */
+  function describe() {
+    const { inside } = walker;
+    const text = inside ? `You’re inside ${inside.name}, ${inside.floorName(inside.storey)}.` : around({ features, details, here: here(), look: walker.look, ground: world.ground.bind(world) });
+    hint(text, Math.max(8000, text.length * 65));
+    say(text);
+  }
+  $('describe').addEventListener('click', describe);
 
   // The garage
 
@@ -173,6 +200,27 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   /** Every street in the city, once a trip has needed them. */
   let everywhere: Streets | null = null;
   let asked = false;
+  /** Loads the rest of the city's streets, then says so. */
+  function reachOut(then: () => void) {
+    if (!place.city || asked) return;
+    asked = true;
+    void cityStreets(place.city, place.center).then((all) => {
+      asked = !!all;
+      everywhere = all;
+      if (all) then();
+    });
+  }
+  const gentle = $<HTMLInputElement>('gentle');
+  gentle.checked = store.get('gentle', false);
+  /** The best way there on real streets, or null when it needs streets that haven't loaded. */
+  function find(to: Point, how: By, facing?: number): Trip | null {
+    const local = (p: Point) => Math.hypot(...p) < place.radius - 30;
+    if (local(to) && local(here())) {
+      const w = streets.way(here(), to, how, facing, gentle.checked && how !== 'drive' ? world.ground.bind(world) : undefined);
+      if (w.found) return w;
+    }
+    return everywhere?.way(here(), to, how, facing) ?? null;
+  }
   const board = $('way');
   const by = (): By | null => (walker.travel === 'drive' || walker.travel === 'bike' || walker.travel === 'walk' ? walker.travel : null);
   function aim(to: Point | null, who = false) {
@@ -187,20 +235,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if (!target) way = null;
     else if (!how) way = { line: [here(), target], names: [''], sides: [0], found: false };
     else {
-      const local = (p: Point) => Math.hypot(...p) < place.radius - 30;
-      const facing = how === 'walk' ? undefined : walker.heading;
-      way = local(target) && local(here()) ? streets.way(here(), target, how, facing) : { line: [here(), target], names: [''], sides: [0], found: false };
-      if (!way.found && place.city) {
-        if (everywhere) way = everywhere.way(here(), target, how, facing);
-        else if (!asked) {
-          asked = true;
-          void cityStreets(place.city, place.center).then((all) => {
-            asked = !!all;
-            everywhere = all;
-            if (all && target) reroute();
-          });
-        }
-      }
+      way = find(target, how, how === 'walk' ? undefined : walker.heading) ?? { line: [here(), target], names: [''], sides: [0], found: false };
+      if (!way.found && !everywhere) reachOut(() => (target && reroute(), sum()));
     }
     sums = way ? measure(way.line) : [0];
     steps = way ? turns(way) : [];
@@ -260,11 +296,19 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   const [bend, says, rest] = [el('span', { className: 'bend' }), el('b'), el('small')];
   // The district you came from left its own words here.
   board.replaceChildren($('way-stop'), bend, el('div', {}, says, rest));
+  let told = '';
   function tell(next: Turn | null, left: number) {
+    if (aloud.checked && next && target) {
+      // Once when a turn comes up, and again when you're almost on it.
+      const close = left < Math.max(18, Math.abs(walker.speed) * 4);
+      const key = `${next.text}${close}`;
+      if (key !== told && !(next.angle === 0 && close)) say(next.angle === 0 ? `Straight on for ${farOff(left)}` : close || next.angle === Math.PI ? next.text : `In ${farOff(left)}, ${next.text[0].toLowerCase()}${next.text.slice(1)}`);
+      told = key;
+    }
     // A short walk or a mission's next stop needs no fuss.
     board.hidden = !target || (walker.travel === 'walk' && (sums.at(-1) ?? 0) - gone < 60);
     const text = !next ? `${farOff(left)} away` : !next.angle ? `Straight on for ${farOff(left)}` : next.angle === Math.PI ? next.text : `${left < 25 ? 'Now' : `In ${farOff(left)}`}, ${next.text[0].toLowerCase()}${next.text.slice(1)}`;
-    const pace = { walk: 1.5, bike: 5.5, drive: 11, fly: 50, sail: 10 }[walker.travel];
+    const pace = PACE[walker.travel];
     const remaining = next ? sums.at(-1)! - gone : left;
     const minutes = Math.max(1, Math.round(remaining / Math.max(pace, Math.abs(walker.speed) * 0.7) / 60));
     const more = `${goal ? `${goal}, ` : ''}${next?.angle ? `${farOff(remaining)}, ` : ''}about ${minutes} min`;
@@ -559,11 +603,40 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       drawMarks(c, { here: here(), look: walker.look, target: chosen?.at ?? target, route, pins: draft.length && !maker.hidden ? draft.flatMap((s) => (s.do === 'go' ? [s.at] : [])) : [] }, ink() / scale);
     });
   }
+  /** How far the chosen place is, how long it takes and how hilly it is. */
+  function sum() {
+    const line = $('picked-trip');
+    const how = by() ?? 'walk';
+    const trip = chosen && find(chosen.at, how);
+    $('picked-gentle').hidden = how === 'drive' || !chosen || Math.hypot(...chosen.at) > place.radius - 30;
+    if (!chosen || !trip?.found) {
+      line.textContent = '';
+      if (chosen && !everywhere) reachOut(sum);
+      return;
+    }
+    const along = measure(trip.line);
+    const long = along.at(-1)!;
+    const time = Math.max(1, Math.round(long / PACE[how] / 60));
+    let text = `${farOff(long)}, about ${time} min ${WAY[how]}.`;
+    // Further off, the ground hasn't loaded.
+    if (how !== 'drive' && trip.line.every((p) => Math.hypot(...p) < place.radius)) {
+      const { up, steepest } = climbOf(trip.line, along, pointAt, world.ground.bind(world));
+      text += up < 5 ? ' Mostly flat.' : ` Climbs ${Math.round((up * 3.281) / 10) * 10} ft, and the steepest part is ${Math.round(steepest * 100)}%.`;
+    }
+    line.textContent = text;
+  }
+  gentle.addEventListener('change', () => {
+    store.set('gentle', gentle.checked);
+    sum();
+    if (target) reroute();
+    drawMap();
+  });
   function choose(f: Found | null) {
     chosen = f;
     $('picked').hidden = !f;
     $('picked-name').textContent = f?.name ?? '';
     $('picked-stop').hidden = maker.hidden;
+    sum();
     drawMap();
   }
   function openMap() {
@@ -571,6 +644,11 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     middle = here();
     if (far) void chart.surround(`/world/cities/${cityId(place.city!)}/map.webp`, far.map, districts).then(drawMap);
     atlas.showModal();
+    if (place.city && roads === features.roads) void cityRoads(place.city, place.center).then((all) => {
+      if (!all) return;
+      roads = [...features.roads, ...all];
+      if (look.value && !chosen) seek();
+    });
     paper.width = paper.clientWidth * Math.min(2, devicePixelRatio);
     paper.height = paper.clientHeight * Math.min(2, devicePixelRatio);
     choose(null);
@@ -610,17 +688,21 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   }, { passive: false });
   const look = $<HTMLInputElement>('search');
   const results = $('results');
-  look.addEventListener('input', () => {
-    const list = search(names, look.value);
-    results.replaceChildren(...list.map((f) => el('li', {}, button(`${f.name}`, () => {
+  let roads: Road[] = features.roads;
+  function seek() {
+    const special = meant(look.value, { roads, details, center: place.center, here: here() });
+    const list = [...special.slice(0, 8), ...search(names, look.value).filter((f) => !special.includes(f))].slice(0, 8);
+    results.replaceChildren(...list.map((f) => el('li', {}, button(f.name, () => {
       middle = f.at;
       zoom = Math.max(zoom, 0.9);
       results.replaceChildren();
       look.value = f.name;
       choose(f);
     }))));
-    if (look.value.trim() && !list.length) results.append(el('li', { textContent: 'Nothing by that name here.' }));
-  });
+    list.forEach((f, i) => special.includes(f) && results.children[i].firstElementChild!.append(el('small', { textContent: [f.kind, farOff(Math.hypot(f.at[0] - walker.east, f.at[1] - walker.north))].filter(Boolean).join(', ') })));
+    if (look.value.trim() && !list.length) results.append(el('li', { textContent: 'Nothing found here. Try a name, two streets that cross, or a word like coffee.' }));
+  }
+  look.addEventListener('input', seek);
   $('search-form').addEventListener('submit', (e) => {
     e.preventDefault();
     results.querySelector('button')?.click();
@@ -665,6 +747,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if ((e.target as Element).closest?.('input, textarea, select, dialog')) return;
     if (e.code === 'KeyM') openMap();
     if (e.code === 'KeyJ') openMissions();
+    if (e.code === 'KeyN') describe();
   });
 
   // Links
@@ -789,6 +872,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       goal = '';
       aim(null);
       hint('You’re here.');
+      say('You’re here.');
     }
     tick();
   }, 250);

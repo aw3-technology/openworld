@@ -26,7 +26,7 @@ const KNOWN: [RegExp, string, string][] = [
   [/^super duper/i, '#f7941d', '#ffffff'], [/^sightglass|^ritual/i, '#1b1b1c', '#f4f1ea'], [/^bi-rite/i, '#1f5f3b', '#ffffff'], [/^the home depot|^home depot/i, '#f96302', '#ffffff'],
 ];
 /** Shops drawn by hand in part of a building, which hang their own signs. */
-const BY_HAND = /^(cafe tosca|molinari delicatessen|original joe's|tony's pizza napoletana|the saloon|the stinking rose|golden boy pizza|savoy tivoli)$/i;
+const BY_HAND = /^(cafe tosca|molinari delicatessen|original joe's|tony's pizza napoletana|the saloon|the stinking rose|golden boy pizza|savoy tivoli|big al's|broadway cigar & liquors|piazza pellegrini|bimbo's 365 club)$/i;
 /** Places with a sign standing out from the wall, read from the bottom up. */
 const TALL = /^(theatre|cinema|music_venue|hotel|motel|hostel)$/;
 const SHOWS = /^(theatre|cinema|music_venue)$/;
@@ -57,7 +57,9 @@ export function underBay(s: Shop, up: number, buildings: Building[], site: Pick<
 /** Real shop names on their buildings. Only the nearest are drawn, all on one shared image. */
 export class Signs implements Layer {
   object = new THREE.Group();
-  private shops: { s: Shop; up: number; under: boolean }[];
+  /** `under` is worked out when a sign first goes up, since it means looking through the whole district's buildings. */
+  private shops: { s: Shop; up: number; under?: boolean }[];
+  private isUnder: (s: Shop, up: number) => boolean;
   private slots: (number | null)[] = Array(SLOTS).fill(null);
   private last = new THREE.Vector3(Infinity, 0, 0);
   private canvas = document.createElement('canvas');
@@ -70,8 +72,9 @@ export class Signs implements Layer {
     this.shops = shops.filter((s) => !s.signed && !BY_HAND.test(s.name)).map((s) => {
       const a = (s.turn * Math.PI) / 180;
       const up = site.floor(s.at[0] + Math.sin(a) * 1.5, s.at[1] + Math.cos(a) * 1.5);
-      return { s, up, under: !s.building && underBay(s, up, buildings, site) };
+      return { s, up };
     });
+    this.isUnder = (s, up) => !s.building && underBay(s, up, buildings, site);
     this.canvas.width = 512 * COLS;
     this.canvas.height = 64 * ROWS;
     this.texture = new THREE.CanvasTexture(this.canvas);
@@ -173,7 +176,8 @@ export class Signs implements Layer {
     for (const { i } of near) {
       if (held.has(i)) continue;
       const slot = free.pop()!;
-      const { s, up, under } = this.shops[i];
+      const { s, up } = this.shops[i];
+      const under = (this.shops[i].under ??= this.isUnder(s, up));
       this.slots[slot] = i;
       this.paint(slot, s, i + 1);
       painted = true;

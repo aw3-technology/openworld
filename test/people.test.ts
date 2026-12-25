@@ -4,11 +4,12 @@ import { figureGeometry, FIGURES, seated } from '../src/modules/figures.ts';
 import { BODY, HEAD, LID, RIDING, SEATED } from '../src/modules/joints.ts';
 import { ROLES } from '../src/modules/roles.ts';
 import { roadTop } from '../src/modules/fronts.ts';
-import { crowdOf, whoIs } from '../src/modules/crowd.ts';
+import { walkers } from '../src/sim/walkers.ts';
+import { casting, crowdOf, whoIs } from '../src/modules/crowd.ts';
 import { wingMaterial } from '../src/modules/fauna.ts';
 import { evenly } from '../src/modules/joints.ts';
 import { cross, crossings } from '../src/sim/flow.ts';
-import { type Pose } from '../src/sim/movers.ts';
+import { lane, type Pose } from '../src/sim/movers.ts';
 import { keepOff } from '../src/sim/movers.ts';
 
 const everyone = [...FIGURES, ...Object.values(ROLES).map((r) => r.figure)];
@@ -101,4 +102,40 @@ test('umbrellas go up in the rain, and each district has its own crowd', () => {
   }
   const suits = (f: (typeof FIGURES)[number]) => f.top === 'suit';
   expect(count('downtown-san-francisco', 0, suits)).toBeGreaterThan(count('mission', 0, suits) * 4);
+});
+
+test('walkers never jump, slow down on hills, stop now and then, and bring children along', () => {
+  const l = { ...lane([[0, 0], [300, 0], [300, 200]], 0, 1.3, 22, 77)!, count: 40 };
+  // Flat, then a steep hill to the north.
+  const all = walkers(l, casting(crowdOf('mission')), { height: (_, n) => Math.max(0, n) * 0.2, stands: () => true });
+  let before = new Map<number, Pose>();
+  let [stops, pairs, flat, flats, hill, hills] = [0, 0, 0, 0, 0, 0];
+  let [furthest, alone] = [0, 0];
+  for (let t = 0; t < 250; t += 0.05) {
+    const now = new Map<number, Pose>();
+    all(1_700_000_000 + t, 1, (p, id) => now.set(id, p));
+    for (const [id, p] of now) {
+      if (id >= 500) pairs++;
+      if (FIGURES[p.who!].child && id < 500) alone++;
+      if (p.along <= 0) stops++;
+      const was = before.get(id);
+      if (!was || was.scale < 1 || p.scale < 1) continue;
+      const moved = Math.hypot(p.east - was.east, p.north - was.north);
+      furthest = Math.max(furthest, moved);
+      if (p.along > 3 && p.north > 20) { hill += moved; hills++; }
+      if (p.along > 3 && p.east < 280) { flat += moved; flats++; }
+    }
+    before = now;
+  }
+  expect(furthest).toBeLessThan(0.14);
+  expect(alone).toBe(0);
+  expect(stops).toBeGreaterThan(1000);
+  expect(pairs).toBeGreaterThan(1000);
+  expect(hill / hills).toBeLessThan((flat / flats) * 0.75);
+});
+
+test('clothes follow the weather', () => {
+  const share = (warmth: 'cold' | 'hot', top: string) => { const c = crowdOf('marina', warmth); return c.filter((i) => FIGURES[i].top === top).length / c.length; };
+  expect(share('cold', 'tank')).toBe(0);
+  expect(share('cold', 'coat')).toBeGreaterThan(share('hot', 'coat') * 3);
 });
