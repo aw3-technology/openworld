@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from '../scene/lamplight.ts';
 import { away, type Block, contains } from '../geo/geometry.ts';
 import type { Point } from '../geo/types.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
@@ -51,6 +52,7 @@ export function brick(color = '#6b4a40', own = 0): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide });
   m.customProgramCacheKey = () => `hillstone-brick-${own}`;
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     Object.assign(s.uniforms, surfaces);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying vec3 vOut;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vOut = normal;');
     s.fragmentShader = s.fragmentShader

@@ -58,7 +58,13 @@ const BUILT: Partial<Record<PropKind, { shape: () => THREE.BufferGeometry; range
         piece(box(0.025, 1.7, 1.9, -0.55, 1.35, 1), { color: '#9fb4b8', shine: 1 }),
         piece(box(0.025, 1.7, 1.9, -0.55, 1.35, -1), { color: '#9fb4b8', shine: 1 }),
         piece(box(1.0, 1.75, 0.14, 0, 1.25, -2.15), { color: '#33373a', shine: 0.5 }),
-        piece(box(0.86, 1.5, 0.16, 0, 1.28, -2.15), { color: '#e8dfc9', glow: '#d8c9a4' }),
+        piece(box(0.86, 1.5, 0.16, 0, 1.28, -2.15), { color: '#e8dfc9', glow: '#5e564a' }),
+        // The map of the city in it: water, a park, streets and the lines that run along them.
+        ...([-1, 1] as const).flatMap((side) => ([
+          [0.8, 0.24, 0, 1.87, '#7fa9bf', '#2b4250'], [0.3, 0.12, -0.2, 1.42, '#8aa77c', '#33442c'], [0.8, 0.2, 0, 0.67, '#2f4a63', '#152330'],
+          ...[0, 1, 2, 3].map((k) => [0.8, 0.012, 0, 0.92 + k * 0.21, '#b8ad97', '#4a4438']), ...[0, 1, 2].map((k) => [0.012, 0.9, -0.24 + k * 0.24, 1.26, '#b8ad97', '#4a4438']),
+          [0.8, 0.028, 0, 1.2, '#c8322b', '#7c1712'], [0.028, 0.9, 0.12, 1.26, '#2f73b5', '#163f6b'], [0.8, 0.028, 0, 1.62, '#d79a2b', '#7a5110'],
+        ] as [number, number, number, number, string, string][]).map(([w, h, x, y, color, glow]) => piece(box(w, h, 0.006, x, y, -2.15 + side * 0.084), { color, glow }))),
         piece(box(0.36, 0.05, 2.6, -0.3, 0.48, 0.5), { color: '#b9bdbf', shine: 0.6 }),
         ...[-0.6, 1.6].map((z) => piece(tube(0.03, 0.48, -0.3, 0, z), { color: '#6d7276' })),
       ]);

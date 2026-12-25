@@ -65,6 +65,24 @@ export function coast(ring: Ring, solids: Solids, streets: (p: Point, slack: num
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     return [((b[1] - a[1]) / l) * hand, (-(b[0] - a[0]) / l) * hand];
   };
+  /** The grass folds between two points on its edge. Fills whatever would show between it and the rock. */
+  const fill = (a: Point, b: Point, c: (e: number, n: number) => THREE.Color) => {
+    const ts = [0, 1];
+    for (const f of [(p: Point) => p[0], (p: Point) => p[1], (p: Point) => p[0] - p[1]]) {
+      const [u, v] = [f(a) / 4, f(b) / 4];
+      for (let k = Math.ceil(Math.min(u, v)); k < Math.max(u, v); k++) if (u !== v) ts.push((k - u) / (v - u));
+    }
+    const tops = ts.filter((t) => t >= 0 && t <= 1).sort((x, y) => x - y).map((t): number[] => {
+      const [e, m] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      return [e, solids.ground(e, m), -m];
+    });
+    for (let k = 1; k < tops.length; k++) {
+      // Down past the straight edge of the rock, so none of it is left open.
+      const [p, q] = [tops[k - 1], tops[k]];
+      const [pl, ql] = [p, q].map(([x, y, z]) => [x, y - 1.2, z]);
+      for (const v of [pl, ql, q, pl, q, p]) put(v, c(v[0], -v[2]));
+    }
+  };
   const low = WATER_Y - 0.8;
   /** Points from the edge of the grass down into the sea. */
   const profile = (i: number): { at: number[]; c: THREE.Color }[] => {
@@ -95,6 +113,7 @@ export function coast(ring: Ring, solids: Solids, streets: (p: Point, slack: num
     }
     const now = natural[j] ? profile(j) : null;
     if (i && now && before) {
+      fill(line[prior].p, line[j].p, (e, m) => ROCK.clone().lerp(PALE, Math.max(0, Math.min(1, 0.4 + rough(e, m, 7) * 1.6))));
       for (let k = 1; k < now.length; k++) {
         const [a, b, c, d] = [before[k - 1], now[k - 1], now[k], before[k]];
         // Cut across the shorter way, so facets look broken instead of woven.

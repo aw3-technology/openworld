@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from '../scene/lamplight.ts';
 import { toLocal } from '../geo/geometry.ts';
 import type { Bridge, Place, Point } from '../geo/types.ts';
 import { WATER_Y } from '../scene/build.ts';
@@ -103,6 +104,7 @@ const launch = () => merge([...hull(7, 2.5, 0.85), box(1, 0.7, 1.7, 0.5, 1.1, 0,
 function paint(night: { value: number }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     s.uniforms.uNight = night;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 part; attribute vec3 glow; varying vec3 vGlow; varying float vShine;')

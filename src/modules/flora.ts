@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lamplit } from '../scene/lamplight.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { contains, Inside, square } from '../geo/geometry.ts';
@@ -17,6 +18,7 @@ const breeze = { time: { value: 0 }, wind: { value: 0.3 }, view: { value: 0 } };
 function sway(m: THREE.MeshStandardMaterial, give: number) {
   m.customProgramCacheKey = () => `sway-${give}`;
   m.onBeforeCompile = (s) => {
+    lamplit(s);
     Object.assign(s.uniforms, { uBreeze: breeze.time, uWind: breeze.wind, uView: breeze.view });
     // Leaves between the camera and you thin out, so a street tree never hides the road.
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uView;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
