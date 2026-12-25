@@ -16,7 +16,16 @@
         } catch {
           return false;
         }
-        setTimeout(() => location.reload(), 800);
+        // The new files can take a few seconds to reach everywhere, and the browser may have been told to remember that
+        // one was missing. So each is asked for afresh until it's there.
+        const files = [...document.querySelectorAll('script[src*="/assets/"], link[href*="/assets/"]')].map((f) => f.src || f.href);
+        const there = (file) => fetch(file, { cache: 'reload' }).then((r) => r.ok, () => false);
+        const wait = async (tries) => {
+          await new Promise((done) => setTimeout(done, 1500));
+          if ((await Promise.all(files.map(there))).every(Boolean) || !tries) location.reload();
+          else wait(tries - 1);
+        };
+        wait(6);
         return true;
       };
       addEventListener('error', ({ target }) => {
