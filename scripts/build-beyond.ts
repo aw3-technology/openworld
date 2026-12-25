@@ -8,9 +8,11 @@ import sharp, { type OverlayOptions } from 'sharp';
 import { BARE, COVER_STEP, GRASS, LandCover, MAP_COVER, MARSH, SCRUB, WOOD } from '../src/geo/cover.ts';
 import { signedArea, toLocal } from '../src/geo/geometry.ts';
 import { groundAt } from '../src/geo/terrain.ts';
+import { withPlaces } from '../src/geo/venues.ts';
 import { cityRoads } from './build-roads.ts';
 import { addRecords } from '../src/geo/records.ts';
-import type { Beyond, Bridge, Cover, Features, Place, Point, Terrain } from '../src/geo/types.ts';
+import type { Beyond, Bridge, Cover, Features, Details, Place, Point, Shop, Terrain } from '../src/geo/types.ts';
+import type { CityList } from '../src/play/city-streets.ts';
 import { BY_HAND } from '../src/modules/tower-ids.ts';
 import { colorOf } from '../src/scene/look.ts';
 
@@ -147,6 +149,21 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
       heights.push(k < 0 ? -1 : Math.round(groundAt(terrains[k], e - shift[k][0], n - shift[k][1]) * 10));
     }
   }
+  // Everywhere the map can look for, each from the district that reaches furthest past it.
+  const listed: CityList = [];
+  for (const [k, p] of mine.entries()) {
+    const has = (name: string) => existsSync(new URL(`places/${p.id}/${name}.json`, from));
+    if (!has('details')) continue;
+    for (const s of withPlaces(read<Details>(p, 'details').shops, has('places') ? read<Shop[]>(p, 'places') : [])) {
+      const [e, n] = [s.at[0] + shift[k][0], s.at[1] + shift[k][1]];
+      if (owner(e, n) === k) listed.push([s.name, s.kind, s.sells ?? '', Math.round(e), Math.round(n)]);
+    }
+  }
+  const outdoors = new URL(`${id}-spots.json`, dir);
+  if (existsSync(outdoors)) for (const s of JSON.parse(readFileSync(outdoors, 'utf8')) as { name: string; kind: string; at: Point }[]) {
+    const [e, n] = toLocal(center, ...s.at);
+    listed.push([s.name, s.kind, '', Math.round(e), Math.round(n)]);
+  }
   const outer = around.heights.map((h2, i) => {
     const [e, n] = [around.west + (i % around.wide) * around.step, around.south + Math.floor(i / around.wide) * around.step];
     return owner(e, n) >= 0 ? -1 : h2;
@@ -173,6 +190,7 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
   mkdirSync(out, { recursive: true });
   const body = Int16Array.from([...heights, ...outer].concat(list.flatMap((t) => t.all.flatMap((b) => b.data.map(Math.round)))));
   writeFileSync(new URL('roads.json', out), JSON.stringify(cityRoads(center, mine, (p) => read<Features>(p, 'features'), city.bridges ?? [])));
+  writeFileSync(new URL('spots.json', out), JSON.stringify(listed));
   writeFileSync(new URL('beyond.json', out), JSON.stringify(meta));
   writeFileSync(new URL('beyond.bin', out), gzipSync(Buffer.from(body.buffer), { level: 9 }));
   await sharp({ create: { width: w, height: h, channels: 4, background: '#00000000' }, limitInputPixels: false }).composite(layers).webp({ quality: 82, alphaQuality: 90 }).toFile(new URL('ground.webp', out).pathname);

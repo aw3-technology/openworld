@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { toLatLon } from '../src/geo/geometry.ts';
+import { toLatLon, toLocal } from '../src/geo/geometry.ts';
 import { groundAt } from '../src/geo/terrain.ts';
 import type { Details, Features, Place, Point, Road, Terrain } from '../src/geo/types.ts';
+import { cityGround } from '../src/play/city-streets.ts';
 import { measure, pointAt } from '../src/play/directions.ts';
 import { around, climbOf, compass, corners, meant, ofKind, position, side, spoken, streetName } from '../src/play/finding.ts';
 import { Streets } from '../src/play/streets.ts';
@@ -10,6 +11,7 @@ import { Streets } from '../src/play/streets.ts';
 const read = <T>(n: string): T => JSON.parse(readFileSync(new URL(`../world/places/downtown-san-francisco/${n}.json`, import.meta.url), 'utf8'));
 const [place, features, details, terrain] = [read<Place>('place'), read<Features>('features'), read<Details>('details'), read<Terrain>('terrain')];
 const ground = (e: number, n: number) => groundAt(terrain, e, n);
+const all = { spots: details.shops, props: details.props };
 const at = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 
 test('street names match however they’re written', () => {
@@ -19,7 +21,7 @@ test('street names match however they’re written', () => {
 });
 
 test('two streets find the corner where they cross', () => {
-  const ask = (text: string) => meant(text, { roads: features.roads, details, center: place.center, here: [0, 0] });
+  const ask = (text: string) => meant(text, { roads: features.roads, places: all, center: place.center, here: [0, 0] });
   const [corner] = ask('columbus and broadway');
   expect(corner.name).toBe('Columbus Avenue and Broadway');
   const [lat, lon] = toLatLon(place.center, corner.at);
@@ -39,13 +41,13 @@ test('corners need whole words and count a divided road once', () => {
 
 test('kinds of place come nearest first', () => {
   const here: Point = [-700, 300];
-  const cafes = ofKind(details, 'nearest coffee', here);
+  const cafes = ofKind(all, 'nearest coffee', here);
   expect(cafes.length).toBeGreaterThan(20);
   for (let i = 1; i < cafes.length; i++) expect(at(cafes[i].at, here)).toBeGreaterThanOrEqual(at(cafes[i - 1].at, here));
-  expect(ofKind(details, 'sushi', here).length).toBeGreaterThan(0);
-  expect(ofKind(details, 'benches near me', here)[0].name).toBe('Bench');
-  expect(ofKind(details, 'coit tower', here)).toEqual([]);
-  expect(ofKind(details, 's', here)).toEqual([]);
+  expect(ofKind(all, 'sushi', here).length).toBeGreaterThan(0);
+  expect(ofKind(all, 'benches near me', here)[0].name).toBe('Bench');
+  expect(ofKind(all, 'coit tower', here)).toEqual([]);
+  expect(ofKind(all, 's', here)).toEqual([]);
 });
 
 test('positions are read, and only near by', () => {
@@ -102,4 +104,24 @@ test('numbered streets cross in the Mission', () => {
   const [lat, lon] = toLatLon(center, c.at);
   expect(lat).toBeCloseTo(37.7617, 2);
   expect(lon).toBeCloseTo(-122.4214, 2);
+});
+
+test('parks, views and toilets are found by what they are', () => {
+  const list: { name: string; kind: string; at: Point }[] = JSON.parse(readFileSync(new URL('../world/cities/san-francisco-spots.json', import.meta.url), 'utf8'));
+  const spots = list.map((s) => ({ ...s, at: toLocal(place.center, ...s.at) }));
+  const first = (text: string, here: Point) => ofKind({ spots }, text, here)[0];
+  const twin = toLocal(place.center, 37.7544, -122.4477);
+  expect(first('nearest hill', twin).name).toMatch(/Peak/);
+  expect(first('beaches', toLocal(place.center, 37.7936, -122.4837)).name).toMatch(/Baker Beach/);
+  expect(first('parks', toLocal(place.center, 37.7597, -122.4270)).name).toMatch(/Dolores/);
+  for (const word of ['view', 'restroom', 'wc', 'playgrounds', 'water']) expect(first(word, twin), word).toBeDefined();
+});
+
+test('the city’s ground is read between its points', () => {
+  const map = { center: place.center, west: -50, south: -50, step: 50, wide: 3, high: 3 };
+  const ground = cityGround(map, [0, 0, 0, 0, 100, 200, 0, 0, 0], place.center);
+  expect(ground(0, 0)).toBeCloseTo(10);
+  expect(ground(25, 0)).toBeCloseTo(15);
+  expect(ground(0, 25)).toBeCloseTo(5);
+  expect(ground(9000, 0)).toBeCloseTo(20, 0);
 });
