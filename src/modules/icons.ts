@@ -284,7 +284,7 @@ function concourse({ put, site, features, stone }: Tools): Made {
   const fountains: [Point, number][] = [[[-554.8, -250], 10.4], [[-518.4, -217.7], 4.2], [[-591.2, -282.5], 4.2]];
   fountains.forEach(([p, r], i) => {
     const big = i === 0;
-    const g: Geo[] = [lathe([[r + 0.7, -0.3], [r + 0.7, 0.55], [r - 0.1, 0.55], [r - 0.1, -0.2]], rock, 40), lathe([[0, 0.1], [r, 0.1]], '#5f93a6', 40, 0.8).scale(1, 1, -1)];
+    const g: Geo[] = [lathe([[r + 0.7, -0.3], [r + 0.7, 0.55], [r - 0.1, 0.55], [r - 0.1, -0.2]], rock, 40), lathe([[0, 0.4], [r, 0.4]], '#5f93a6', 40, 0.8).scale(1, 1, -1)];
     const s = big ? 1.5 : 1;
     g.push(lathe([[1.3 * s, 0], [1.1 * s, 0.7 * s], [0.5 * s, 1 * s], [0.4 * s, 1.7 * s], [1.6 * s, 2.1 * s], [1.7 * s, 2.3 * s], [0.3 * s, 2.2 * s], [0.25 * s, 3 * s], [0, 3.2 * s]], rock, 20));
     for (let k = 0; k < (big ? 14 : 8); k++) {
