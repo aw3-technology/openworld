@@ -19,7 +19,7 @@ const SF = 'San Francisco';
 const HOME: [number, number] = [37.7936, -122.3975];
 const DARK = '#23262a';
 
-interface Wall {
+export interface Wall {
   /** Middle of the wall, and the way it faces. */
   at: Point;
   out: Point;
@@ -30,7 +30,7 @@ interface Wall {
 type Dress = (w: Wall, i: number) => Geo[];
 
 /** A building from the map, redrawn on its own outline. Heights count from the ground at its middle. */
-class House {
+export class House {
   group = new THREE.Group();
   id: string;
   ring: Point[];
@@ -86,10 +86,10 @@ class House {
     return { object: this.group, instead: [this.id], ...more };
   }
 }
-const looks = (w: Wall, east: number, north: number, least = 0.8) => (w.out[0] * east + w.out[1] * north) / Math.hypot(east, north) > least;
+export const looks = (w: Wall, east: number, north: number, least = 0.8) => (w.out[0] * east + w.out[1] * north) / Math.hypot(east, north) > least;
 
 /** A painted or printed panel. `lit` is how brightly it shows after dark. */
-function picture(wide: number, high: number, night: { value: number }, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, { lit = 0.12, clear = false, detail = 64 } = {}): THREE.Mesh {
+export function picture(wide: number, high: number, night: { value: number }, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, { lit = 0.12, clear = false, detail = 64 } = {}): THREE.Mesh {
   const c = document.createElement('canvas');
   const scale = Math.min(detail, 1024 / Math.max(wide, high));
   [c.width, c.height] = [Math.round(wide * scale), Math.round(high * scale)];

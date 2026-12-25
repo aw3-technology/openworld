@@ -15,7 +15,7 @@ import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Moment, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
 import { Props } from '../modules/props.ts';
-import { Harbor, harborDecks } from '../modules/harbor.ts';
+import { Harbor, harborDecks, harborPaving } from '../modules/harbor.ts';
 import { Shore } from '../modules/shore.ts';
 import { openGround } from '../modules/sights.ts';
 import { parkDeck, parkSitters, parkWalks } from '../modules/transitcenter.ts';
@@ -221,7 +221,7 @@ export class PlaceScene {
   }
 
   private constructor(place: Place, f: Features, terrain: Terrain, far: Far | null, cover: LandCover) {
-    this.cover = cover.clearUnder(f.buildings).pave((PLAZAS[place.id]?.boxes ?? []).map((b) => b.at), 16);
+    this.cover = cover.clearUnder(f.buildings).pave([...(PLAZAS[place.id]?.boxes ?? []).map((b) => b.at), ...harborPaving(place)], 16);
     this.place = place;
     this.far = far;
     this.terrain = terrain;

@@ -25,6 +25,12 @@ function shift(place: Place): Point | null {
   return Math.hypot(MIDDLE[0] + e, MIDDLE[1] + n) + 280 < place.radius ? [e, n] : null;
 }
 
+/** Paving by Pier 40 that satellites mistake for sand. */
+export function harborPaving(place: Place): Point[] {
+  const by = shift(place);
+  return by ? ([[840, -1372], [848, -1362], [852, -1344], [862, -1338]] as Point[]).map(([e, n]) => [e + by[0], n + by[1]]) : [];
+}
+
 /** The docks as decks, so you can walk out along them. */
 export function harborDecks(place: Place, ground: (e: number, n: number) => number): Bridge[] {
   const by = shift(place);
@@ -204,10 +210,6 @@ export class Harbor implements Layer {
     const mesh = new THREE.Mesh(merge(g), material);
     mesh.castShadow = mesh.receiveShadow = true;
     this.object.add(mesh);
-    const name = letters('SOUTH BEACH HARBOR', 12, 1.05, site.night, '#1f4a6b', '#ffe3ac');
-    name.position.set(858, site.ground(858 + by[0], -1441 + by[1]) + 3.7, 1441);
-    name.rotation.y = -Math.PI / 2;
-    this.object.add(name);
 
     [sloop, cruiser, launch].forEach((shape, kind) => {
       const own = berths.filter((b) => b.kind === kind);
