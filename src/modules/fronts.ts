@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { square } from '../geo/geometry.ts';
 import type { Building, Features, Point } from '../geo/types.ts';
 import { merge, squeeze } from '../scene/shapes.ts';
 import type { Geo } from './landmarks.ts';
@@ -27,6 +28,18 @@ const near = (p: Point, a: Point, b: Point): { gap: number; to: Point } => {
 export function frontsOn(features: Features, streets: Record<string, number>, [w, s, e, n]: [number, number, number, number], least = 4): Front[] {
   const inside = (p: Point) => p[0] > w && p[0] < e && p[1] > s && p[1] < n;
   const lines = features.roads.filter((r) => r.name && r.name in streets).flatMap((r) => r.points.slice(1).map((q, i) => ({ a: r.points[i], b: q, name: r.name!, reach: streets[r.name!] })));
+  // Kept by the 60 m squares they can be seen from, so each wall only looks at the streets around it.
+  const around = new Map<number, typeof lines>();
+  const cell = (v: number) => Math.floor(v / 60);
+  for (const l of lines) {
+    const [x0, x1, y0, y1] = [Math.min(l.a[0], l.b[0]) - l.reach, Math.max(l.a[0], l.b[0]) + l.reach, Math.min(l.a[1], l.b[1]) - l.reach, Math.max(l.a[1], l.b[1]) + l.reach].map(cell);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const key = square(x, y);
+      const list = around.get(key);
+      if (list) list.push(l);
+      else around.set(key, [l]);
+    }
+  }
   const found: Front[] = [];
   for (const building of features.buildings) {
     if (building.base > 0 || building.height < 4 || !building.rings[0].some(inside)) continue;
@@ -38,7 +51,7 @@ export function frontsOn(features: Features, streets: Record<string, number>, [w
       if (length < least || !inside(at)) return;
       const out: Point = [(q[1] - p[1]) / length, (p[0] - q[0]) / length];
       let best: { gap: number; to: Point; street: string } | null = null;
-      for (const l of lines) {
+      for (const l of around.get(square(cell(at[0]), cell(at[1]))) ?? []) {
         const hit = near(at, l.a, l.b);
         if (hit.gap < l.reach && (!best || hit.gap < best.gap)) best = { ...hit, street: l.name };
       }
