@@ -42,7 +42,10 @@ export interface Move {
   out: number;
   /** How far the knees are bent, and the arms lifted. */
   tuck: number;
+  /** How far the middle of the board is above where it would roll. */
+  lift: number;
 }
+export const still: Move = { flip: 0, shove: 0, spin: 0, nose: 0, clear: 0, out: 0, tuck: 0, lift: 0 };
 /** Where everything is at `t`, from 0 as you leave the ground to 1 as you land. Angles are in radians. */
 export function motion(id: TrickId, t: number): Move {
   const { flip, shove, spin }: Trick = TRICKS[id];
@@ -52,7 +55,7 @@ export function motion(id: TrickId, t: number): Move {
     flip: flip * round, shove: shove * round, spin: spin * ease(0.02, 0.96, t) * Math.PI * 2,
     nose: 0.55 * bump(-0.12, 0.36, t),
     clear: 0.24 * loose, out: Math.sign(flip) * 0.2 * bump(0.08, 0.5, t),
-    tuck: bump(0, 1, t),
+    tuck: bump(0, 1, t), lift: 0,
   };
 }
 
@@ -64,16 +67,15 @@ export class Combo {
   get points() {
     return this.sum * this.names.length;
   }
-  add(id: TrickId) {
-    const { name, points } = TRICKS[id];
+  add(name: string, points: number) {
     // The same trick again is worth half.
     this.sum += this.names.includes(name) ? points / 2 : points;
     this.names.push(name);
     this.left = 2.2;
   }
   /** Returns the points once the run of tricks is over. */
-  update(dt: number, airborne: boolean): number {
-    if (!this.names.length || airborne || (this.left -= dt) > 0) return 0;
+  update(dt: number, busy: boolean): number {
+    if (!this.names.length || busy || (this.left -= dt) > 0) return 0;
     const { points } = this;
     [this.names, this.sum] = [[], 0];
     return points;

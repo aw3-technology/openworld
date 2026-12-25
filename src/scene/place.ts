@@ -39,6 +39,8 @@ import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
 import { Interior, lit, waitOn } from './interior.ts';
+import { Spots } from '../play/spots.ts';
+import { SkatePlaza } from '../modules/skate.ts';
 import { hillstonePatio, ORIGIN } from '../modules/hillstone.ts';
 import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
@@ -177,6 +179,8 @@ export class PlaceScene {
   /** Chosen by the visitor. Null follows the real thing. */
   chosen: { moon: number | null; sea: number | null } = { moon: null, sea: null };
   private landmarks!: Landmarks;
+  /** Ledges, rails and benches to skate on. */
+  spots: Spots | null = null;
   private decks = new Decks([]);
   private trim: Trim | null = null;
   private dressing: Dressing | null = null;
@@ -222,6 +226,7 @@ export class PlaceScene {
     const { place } = this;
     let signs: Signs | null = null;
     this.road = roadTop(f);
+    this.spots = new Spots(place.id, details);
     if (place.id === 'downtown-san-francisco') {
       const { seats, people, blocks } = hillstonePatio;
       const base = this.ground(...ORIGIN) + 0.1;
@@ -324,6 +329,7 @@ export class PlaceScene {
       this.add(signs);
       yield;
       this.add(...streetLayers(f, details, site));
+      if (this.spots?.boxes.length) this.add(new SkatePlaza(site));
       yield;
     }
     this.dressing = new Dressing(this.solids.list, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, few);
