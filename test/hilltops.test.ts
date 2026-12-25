@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import type { Features, Place } from '../src/geo/types.ts';
 import { flight, HILLTOPS } from '../src/modules/hilltops.ts';
-import { box, type Tools } from '../src/modules/landmarks.ts';
+import { box, type Made, type Tools } from '../src/modules/landmarks.ts';
 import { openGround } from '../src/modules/sights.ts';
 import { piece } from '../src/scene/shapes.ts';
 
@@ -29,7 +29,7 @@ test('steps climb with the hill', () => {
 test('the hilltop parks are built from their real courts and playgrounds', () => {
   const features = read<Features>('features');
   for (const sight of HILLTOPS) {
-    const { object } = sight.make({ site, features, stone: new THREE.MeshBasicMaterial() } as unknown as Tools);
+    const { object } = sight.make({ site, features, stone: new THREE.MeshBasicMaterial() } as unknown as Tools) as Made;
     let corners = 0;
     object.traverse((o) => {
       const at = (o as THREE.Mesh).geometry?.getAttribute('position');

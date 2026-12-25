@@ -59,16 +59,22 @@ const clockText = (place: Place, time: Date) =>
   clock(place.timezone, undefined, 'numeric').format(time);
 
 const buildAway = async (place: Place, features: Features, terrain: Terrain, details: Details | null): Promise<City> => {
+  let sent = Promise.resolve();
   const build = <T>(part: 'houses' | 'more houses' | 'roads' | 'kerbs') => new Promise<T>((done, fail) => {
     // It closes itself, once it has also kept a copy for next time.
     const worker = new Worker(new URL('./scene/build.worker.ts', import.meta.url), { type: 'module' });
     const failed = (why: string) => fail(new Error(`The city couldn’t be built: ${why}`));
-    worker.onmessage = ({ data }) => (data.failed ? failed(data.failed) : done(data));
+    worker.onmessage = ({ data }) => {
+      if (data.failed) failed(data.failed);
+      // Copying the map over takes a moment, so each worker gets a frame of its own.
+      else if (data.asks) sent = sent.then(nextFrame).then(() => worker.postMessage({ features, terrain, props: details?.props }));
+      else done(data);
+    };
     worker.onerror = (e) => {
       worker.terminate();
       failed(e.message);
     };
-    worker.postMessage({ part, place, features, terrain, props: details?.props });
+    worker.postMessage({ part, place });
   });
   const [houses, more, roads, kerbs] = await Promise.all([build<Pick<City, 'buildings'>>('houses'), build<Pick<City, 'buildings'>>('more houses'), build<Pick<City, 'ground' | 'edges'>>('roads'), build<Omit<City, 'buildings'>>('kerbs')]);
   return { ...kerbs, buildings: [...houses.buildings, ...more.buildings], ground: [...roads.ground, ...kerbs.ground], edges: [...roads.edges, ...kerbs.edges] };
@@ -148,19 +154,20 @@ function prepare(place: Place): Promise<Ready> {
   return ready;
 }
 
+/** Frames stop in a hidden tab, so this doesn't wait for one for ever. */
+const nextFrame = () => new Promise<void>((done) => {
+  const late = setTimeout(done, 120);
+  requestAnimationFrame(() => {
+    clearTimeout(late);
+    done();
+  });
+});
 /** Lets the page draw a frame whenever `ms` have gone by since it last could. */
 function breather(ms: number) {
   let since = performance.now();
   return async () => {
     if (performance.now() - since < ms) return;
-    // Frames stop in a hidden tab, so don't wait for one for ever.
-    await new Promise<void>((done) => {
-      const late = setTimeout(done, 120);
-      requestAnimationFrame(() => {
-        clearTimeout(late);
-        done();
-      });
-    });
+    await nextFrame();
     since = performance.now();
   };
 }
@@ -179,6 +186,8 @@ async function start() {
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.autoClear = false;
+  // Asking each shader whether it worked makes the page wait for the graphics card.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   // Shadows are drawn about thirty times a second, whatever the screen does.
@@ -464,21 +473,31 @@ async function start() {
   const blank = new Map(['garage', 'line', 'builder-kind'].map((id) => [id, $(id).innerHTML]));
 
   let moving = false;
-  /** Opens a district. Coming from another one, you keep your place, your ride and your clothes. */
-  async function open(to: Place, at?: () => Point) {
+  /**
+   * Opens a district. Coming from another one, you keep your place, your ride and your clothes.
+   * `when` holds a finished district back until it's time to step in, or gives it up.
+   */
+  async function open(to: Place, at?: () => Point, when?: () => 'now' | 'wait' | 'never') {
     const [ready] = await Promise.all([prepare(to), surfacesReady]);
     // While you're walking about, the work fits in between frames.
     const rest = breather(city ? 9 : 40);
     const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far, ready.cover);
     {
       // Shaders are made ready before the first look, which would otherwise stop everything for half a second.
-      const [e, n] = at?.() ?? (city ? [0, 0] : to.spawn);
+      const from = at?.() ?? (city ? [0, 0] : to.spawn);
+      // You may still be outside it.
+      const inside = Math.min(1, (to.radius - 60) / (Math.hypot(...from) || 1));
+      const [e, n] = [from[0] * inside, from[1] * inside];
       const time = shownTime();
       world.chosen = chosen;
       await world.warm(rest, renderer, (city ? !!glow : !phone) && fancy, time, localMinutes(to, time) / 60, weather, new THREE.Vector3(e, world.ground(e, n) + 1.6, -n));
     }
     // Its triangles are on the graphics card now, and coming back builds them afresh.
     readied.delete(to.id);
+    for (let now = when?.() ?? 'now'; now !== 'now'; now = when!()) {
+      if (now === 'never') return world.dispose();
+      await nextFrame();
+    }
     world.chosen = chosen;
     const before = city;
     // You kept moving while it was made.
@@ -523,28 +542,56 @@ async function start() {
     if (moving || !city || !walker || !place.city) return;
     const [lat, lon] = toLatLon(place.center, [walker.east, walker.north]);
     const own = room(place, lat, lon);
-    const next = places.filter((p) => p !== place && p.city === place.city).map((p) => ({ p, room: room(p, lat, lon) })).sort((a, b) => b.room - a.room)[0];
-    if (!next || next.room < 120) return;
     const speed = Math.max(walker.speed, walker.travel === 'fly' ? 40 : 0);
     // Too fast and high to be worth building what's below. It's built once you slow down or come lower.
     if (walker.model?.flight && speed > 120 && walker.up > 130) return;
-    if (next.room > own - 260 - speed * 14) prepare(next.p).catch(() => {});
-    if (next.room < own + 240 && own > 60) return;
-    if (walker.inside || walker.ride || walker.hailed || document.querySelector('dialog[open]')) return;
+    // At speed, what matters is where you'll be by the time the next district is ready.
+    const soon = ahead(walker.speed > 20 ? 12 : 0);
+    const [later, next] = [room(place, ...soon), nearest(...soon)];
+    if (!next || next.room < 120) return;
+    if (next.room > later - 260 - speed * 14) prepare(next.p).catch(() => {});
+    if (next.room < later + 240 && Math.min(own, later) > 60) return;
+    if (busy()) return;
     if (city.game?.busy) {
       if (own < 60) edge = `Finish or give up what you’re doing to carry on into ${next.p.name}.`;
       return;
     }
     void travel(next.p);
   };
+  /** Where you'll be after some seconds of going straight on. */
+  const ahead = (seconds: number) => {
+    const { east, north, heading, speed } = walker!;
+    return toLatLon(place.center, [east + Math.sin(heading) * speed * seconds, north + Math.cos(heading) * speed * seconds]);
+  };
+  /** The other district that surrounds a spot best. */
+  const nearest = (lat: number, lon: number) => places.filter((p) => p !== place && p.city === place.city).map((p) => ({ p, room: room(p, lat, lon) })).sort((a, b) => b.room - a.room)[0];
+  /** No time to change district. */
+  const busy = () => !!(walker!.inside || walker!.ride || walker!.hailed || document.querySelector('dialog[open]'));
+  /** Whether to step into a district that was made early. */
+  const timely = (to: Place) => () => {
+    if (dropped || busy() || city?.game?.busy) return 'never';
+    const [lat, lon] = ahead(0);
+    const [own, there, later] = [room(place, lat, lon), room(to, lat, lon), room(to, ...ahead(walker!.speed > 20 ? 6 : 0))];
+    if (there > 40 && (there >= own || own < 60)) return 'now';
+    // You may have turned away.
+    return Math.max(there, later) < 40 ? 'never' : 'wait';
+  };
+  /** Set when you go somewhere else before the next district is needed. */
+  let dropped = false;
+  let going: Promise<void> | null = null;
   let edge = '';
-  async function travel(to: Place, at?: Point) {
+  function travel(to: Place, at?: Point) {
+    return (going = go(to, at).finally(() => (going = null)));
+  }
+  async function go(to: Place, at?: Point) {
     moving = true;
+    dropped = false;
     try {
       await prepare(to);
       // A spot or mission in the address belongs to the district you're leaving.
       if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-      await open(to, () => at ?? spotIn(to));
+      await open(to, () => at ?? spotIn(to), at ? undefined : timely(to));
+      if (place !== to) return;
       if (visiting()) history.replaceState(null, '', `/place/${to.id}`);
       edge = '';
       announce(to.name);
@@ -558,7 +605,12 @@ async function start() {
   /** Goes anywhere in the city, through whichever district surrounds the spot best. */
   async function jump(lat: number, lon: number, look?: number, up?: number) {
     const to = places.filter((p) => p.city === place.city).sort((a, b) => room(b, lat, lon) - room(a, lat, lon))[0];
-    if (!to || !walker || moving) return;
+    if (!to || !walker) return;
+    if (moving) {
+      dropped = true;
+      await going;
+      if (moving) return;
+    }
     const you = walker;
     if (you.ride) you.alight();
     if (you.inside) you.goOut();

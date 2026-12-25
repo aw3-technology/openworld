@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { fitStreets } from '../scripts/fit-streets.ts';
+import { closeFans, fitStreets } from '../scripts/fit-streets.ts';
 import { bays, lanesFor, layout, OffStreet } from '../src/geo/street.ts';
 import type { Details, Features, Place, Point, Road, StreetTrees, Terrain } from '../src/geo/types.ts';
 import type { Site } from '../src/modules/layer.ts';
@@ -44,7 +44,9 @@ for (const id of ['downtown-san-francisco', 'mission', 'west-portal']) test(`the
   const lanes = flows(f.roads, details.props.signal ?? []);
   const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
   const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): Point => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
-  const cars = new Parked(buildKerbs(place, f, terrain, details.props).parking, clear, { ground: () => 0 } as unknown as Site, lanes).all();
+  const parked = new Parked({ ground: () => 0 } as unknown as Site);
+  for (const _ of parked.fill(buildKerbs(place, f, terrain, details.props).parking, clear, lanes));
+  const cars = parked.all();
   // Every bit of every lane, in squares, to find the traffic beside each car.
   const near = new Map<string, [Point, Point][]>();
   for (const l of lanes) for (let i = 1; i < l.points.length; i++) {
@@ -85,4 +87,11 @@ test('a street against a wall moves to the middle of the gap, and its corners st
   expect(r.points[0]).toEqual([0, 0]);
   expect(r.points.at(-1)![1]).toBeLessThan(-0.8);
   expect(Math.min(...r.walk!)).toBeGreaterThan(1.5);
+});
+
+test('no ground shows between lanes that fan out at a toll plaza', () => {
+  const roads = [0, 4.4, 8.8, 13.2].map((n) => street({ kind: 'major', oneway: true, lanes: [1, 0], width: 3.6, points: [[0, 6], [40, n], [80, n]] }));
+  const f = { buildings: [], roads } as unknown as Features;
+  expect(closeFans(f)).toBe(4);
+  for (const r of f.roads) expect(r.width).toBeGreaterThanOrEqual(4.4);
 });
