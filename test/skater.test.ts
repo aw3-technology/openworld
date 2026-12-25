@@ -48,6 +48,22 @@ test('coming in at an angle makes it a boardslide, and straight across does noth
   expect(ride(over, way + Math.PI / 2, 4, 0, 3).landed).toEqual(['Kickflip']);
 });
 
+test('coming off mid-trick counts for nothing, and you get back on', () => {
+  const s = new Skater();
+  let landed = 0;
+  s.onTrick = () => landed++;
+  s.pop('kickflip');
+  for (let i = 0; i < 10; i++) s.update(1 / 60, [0, 0], 0, 5, false, null);
+  s.bail(true);
+  for (let i = 0; i < 40; i++) s.update(1 / 60, [0, 0], 0, 0, false, null);
+  s.pop('ollie');
+  expect([s.airborne, s.down, landed]).toEqual([false, 1, 0]);
+  for (let i = 0; i < 120; i++) s.update(1 / 60, [0, 0], 0, 0, false, null);
+  expect([s.fallen, s.down, s.loose]).toEqual([false, 0, [0, 0, 0]]);
+  s.pop('ollie');
+  expect(s.airborne).toBe(true);
+});
+
 test('you can land on a block, roll along it and drop off', () => {
   const pad = UN_PLAZA.boxes.find((b) => b.wide === 1)!;
   const from: Point = [pad.at[0] - pad.along[0] * 4.2, pad.at[1] - pad.along[1] * 4.2];
@@ -78,8 +94,14 @@ test('rolling off the side of a block just drops you, with no grind', () => {
 test('a manual lasts while you hold it, and not for ever', () => {
   const flat: Point = [0, 0];
   expect(ride(flat, 0, 4, 99, 3, 60, (t) => t < 2).landed).toEqual(['Manual']);
-  // Holding on past your balance ends it once, until you let go.
-  expect(ride(flat, 0, 4, 99, 12, 60, () => true).landed).toEqual(['Manual']);
+  // Holding on past your balance throws you off, once, until you let go.
+  const s = new Skater();
+  let [bails, landed] = [0, 0];
+  s.onBail = () => bails++;
+  s.onTrick = () => landed++;
+  for (let i = 0; i < 720; i++) s.update(1 / 60, flat, 0, 4, true, null);
+  expect([bails, landed]).toEqual([1, 0]);
+  expect(s.fallen).toBe(false);
 });
 
 test('the skate plaza is on open ground, with a way through', () => {

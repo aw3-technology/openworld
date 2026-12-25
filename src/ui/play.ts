@@ -145,6 +145,11 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     const said = combo.names.slice(-4).join(' + ');
     hint(`${combo.names.length > 4 ? '… + ' : ''}${said}. ${combo.points} points.`, 3000);
   };
+  walker.skater.onBail = (hit) => {
+    const lost = combo.points;
+    combo.clear();
+    hint(`${hit ? 'You hit something and came off.' : 'You held that too long and lost your balance.'}${lost ? ` There go ${lost} points.` : ''}`, 3000);
+  };
   const skate = (dt: number) => {
     const points = combo.update(dt, walker.skater.busy);
     const best = store.get('skate', 0);
