@@ -1,0 +1,8 @@
+[
+{"name":"Treasure Island Museum","kind":"museum","at":[-90.9,38],"turn":283,"width":3.2,"building":"relation/16681702","height":20},
+{"name":"Navy Chapel Building 187","kind":"place_of_worship","at":[-187.4,142.9],"turn":332,"width":14,"building":"way/291189336","height":10},
+{"name":"Oasis - pizzeria & event venue","kind":"restaurant","sells":"pizza","at":[-13,256.4],"turn":242,"width":14,"building":"way/291189918","height":9},
+{"name":"US Dept of Labor Job Corps Food Service","kind":"restaurant","at":[-154,612],"turn":62,"width":14,"building":"way/34313521","height":6},
+{"name":"Treasure Island Community YMCA","kind":"sports_centre","at":[183.8,1059.6],"turn":62,"width":14,"building":"way/34313547","height":9},
+{"name":"San Francisco Fire Station 48","kind":"fire_station","at":[78.3,1070.4],"turn":242,"width":14,"building":"way/764313741","height":9}
+]

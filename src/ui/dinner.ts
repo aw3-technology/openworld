@@ -1,6 +1,7 @@
 import { COURSES, dishOf, MENU, type Meal } from '../modules/meal.ts';
 import type { Someone } from '../modules/folk.ts';
 import type { Role } from '../modules/roles.ts';
+import type { PlaceScene } from '../scene/place.ts';
 import type { Walker } from '../scene/walker.ts';
 import { $, el } from './dom.ts';
 
@@ -8,7 +9,7 @@ const MOST = 5;
 export const talkTo = (r: Role) => `Talk to ${r.name ?? `the ${r.title}`}`;
 
 /** Sitting down, reading the menu, ordering and eating. */
-export function dinner({ walker, hint, nearby, chat }: { walker: Walker; hint: (text: string, ms?: number) => void; nearby: () => Someone | null; chat: (who: Someone) => void }) {
+export function dinner({ walker, world, hint, nearby, chat }: { walker: Walker; world: Pick<PlaceScene, 'seatNear' | 'dine'>; hint: (text: string, ms?: number) => void; nearby: () => Someone | null; chat: (who: Someone) => void }) {
   const dialog = $<HTMLDialogElement>('menu');
   const order = $<HTMLButtonElement>('menu-order');
   const eyes = $<HTMLInputElement>('eyes');
@@ -26,7 +27,7 @@ export function dinner({ walker, hint, nearby, chat }: { walker: Walker; hint: (
   };
   function read() {
     picked.clear();
-    $('menu-title').textContent = walker.inside?.name ?? 'Menu';
+    $('menu-title').textContent = walker.inside?.name ?? 'Hillstone';
     $('menu-list').replaceChildren(...COURSES.map((c) => el('section', {}, el('h3', { textContent: c }), ...MENU.filter((d) => d.course === c).map((d) => {
       const box = el('input', { type: 'checkbox', value: d.id });
       box.addEventListener('change', () => {
@@ -44,8 +45,8 @@ export function dinner({ walker, hint, nearby, chat }: { walker: Walker; hint: (
   order.addEventListener('click', () => {
     dialog.close();
     const { seated, inside } = walker;
-    if (!seated || !inside?.dine) return;
-    meal ??= inside.dine(seated.seat);
+    if (!seated) return;
+    meal ??= inside?.dine ? inside.dine(seated.seat) : world.dine(seated.seat);
     meal.onServed = (d) => hint(`${d.length > 1 ? 'Here’s your food' : `Here’s your ${d[0].drink ? d[0].name.toLowerCase() : d[0].name}`}. Enjoy.`);
     meal.order(MENU.filter((d) => picked.has(d.id)));
     hint('Good choice. It won’t be long.');
@@ -62,7 +63,7 @@ export function dinner({ walker, hint, nearby, chat }: { walker: Walker; hint: (
       const { inside, seated } = walker;
       const who = nearby();
       if (!seated) {
-        const seat = inside?.seatNear?.();
+        const seat = inside ? inside.seatNear?.() : world.seatNear(walker.east, walker.north);
         if (!seat) return null;
         // With someone close by as well, it's whichever you're looking at.
         const pull = ([e, n]: [number, number]) => {

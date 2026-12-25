@@ -12,6 +12,7 @@ import { TOUR_JOBS } from '../play/tours.ts';
 const JOBS = [...TOUR_JOBS, ...GENERAL];
 import { fromLink, readMission, Run, toLink, type Mission, type Step, type Way } from '../play/mission.ts';
 import { lengthOf, Streets } from '../play/streets.ts';
+import { Combo, TRICKS, type TrickId } from '../play/tricks.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Travel, Walker } from '../scene/walker.ts';
 import { Blaze } from '../modules/blaze.ts';
@@ -72,6 +73,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     sync();
     const { model } = walker;
     if (model?.flight) hint(phone ? 'Steer with the stick. Go up and down with the arrows.' : `Steer with W A S D. Space takes you up, C brings you down.${model.burners ? ' Hold Shift for the afterburners.' : ''}`, 8000);
+    if (model?.id === 'skateboard') hint(phone ? 'Push the stick to ride. Tap a trick to do it.' : 'Space to ollie. K kickflip, L heelflip, O pop shove-it, I 360 flip, U 360 spin. Land a few in a row for more points.', 12000);
     if (model?.group === 'boat') hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster.');
   };
   garage.addEventListener('change', () => {
@@ -79,6 +81,24 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     else go('walk');
     garage.blur();
   });
+
+  // Skateboard tricks
+
+  const combo = new Combo();
+  const tricks = $('tricks');
+  tricks.replaceChildren(...(Object.keys(TRICKS) as TrickId[]).map((id) => button(TRICKS[id].name, () => walker.pop(id), 'trick')));
+  walker.onTrick = (id) => {
+    combo.add(id);
+    const said = combo.names.slice(-4).join(' + ');
+    hint(`${combo.names.length > 4 ? '… + ' : ''}${said}. ${combo.points} points.`, 3000);
+  };
+  const skate = (dt: number) => {
+    const points = combo.update(dt, walker.airborne);
+    const best = store.get('skate', 0);
+    if (points <= best) return;
+    store.set('skate', points);
+    if (best) hint(`That’s your best run yet, with ${points} points.`, 4000);
+  };
 
   let offered: ParkedCar | null = null;
   const takeParked = () => {
@@ -554,7 +574,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     }));
     levels.showModal();
   }
-  const table = dinner({ walker, hint, nearby: () => mobile.nearby(), chat: (who) => mobile.chat(who) });
+  const table = dinner({ walker, world, hint, nearby: () => mobile.nearby(), chat: (who) => mobile.chat(who) });
   let doorway: ReturnType<PlaceScene['doorway']> = null;
   const ORDERS = ['Coffee and something warm. You feel better already.', 'The special. It’s exactly what the city tastes like.', 'You sit for a minute and watch people go by.'];
   let ordered = 0;
@@ -575,6 +595,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       if (kind === 'food') return { text: 'Order something', act: () => hint(ORDERS[ordered++ % ORDERS.length]) };
       return null;
     }
+    const outside = walker.ride ? null : table.offer();
+    if (outside) return outside;
     if (who) return { text: `Talk to the ${who.role.title}`, act: () => mobile.chat(who) };
     if (offered) return { text: `Drive this ${modelOf(offered.kind).name.toLowerCase()}`, act: takeParked };
     if (doorway) {
@@ -622,6 +644,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     update(dt: number) {
       group.update();
       table.update(dt);
+      skate(dt);
       if (run?.update({ at: here(), way: walker.ride ? 'ride' : walker.travel, speed: walker.speed }, dt)) showStep();
       const step = run?.step;
       if (run && step?.do === 'go' && step.fire) {
@@ -634,6 +657,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       since = 0;
       mini.draw({ here: here(), look: walker.look, target, route }, walker.travel === 'fly' || walker.travel === 'sail' ? 330 : walker.travel === 'walk' ? 130 : 210);
       speed.hidden = !walker.model;
+      tricks.hidden = !(phone && walker.skating);
+      walker.sink = tricks.hidden ? 0 : 1.4;
       $('climb').hidden = !(phone && walker.model?.flight);
       if (walker.model) speed.textContent = `${Math.round(Math.abs(walker.speed) * 2.237)} mph`;
     },

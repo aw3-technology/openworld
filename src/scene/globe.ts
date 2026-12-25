@@ -128,6 +128,9 @@ function atmosphere(descent: { value: number }) {
   return mesh;
 }
 
+/** The same direction, as degrees between -180 and 180. */
+export const shortWay = (degrees: number) => THREE.MathUtils.euclideanModulo(degrees + 180, 360) - 180;
+
 export class Globe {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(32, 1, 0.005, 50);
@@ -138,6 +141,8 @@ export class Globe {
   private halo = atmosphere(this.descent);
   /** Added by dragging, in degrees of longitude. */
   spin = 0;
+  /** Seconds spent idling. The globe sways to and fro, so the place on show never goes out of view. */
+  idle = 0;
 
   constructor(places: Place[]) {
     this.scene.add(sky(this.descent), this.halo);
@@ -199,10 +204,12 @@ export class Globe {
   update(place: Place, approach: number, time: Date, aspect: number, rise = 1) {
     const [lat, lon] = place.center;
     const settle = THREE.MathUtils.smoothstep(approach, 0, 0.55);
+    // However far it's been dragged, the way down is never more than half a turn.
+    if (!settle) this.spin = shortWay(this.spin);
     this.descent.value = this.uniforms.descent.value = settle;
     const view = {
       lat: THREE.MathUtils.lerp(Math.max(-25, Math.min(25, lat * 0.6)), lat, settle),
-      lon: lon + (18 + this.spin) * (1 - settle),
+      lon: lon + (18 + this.spin - 14 * Math.sin(this.idle * 0.05)) * (1 - settle),
     };
     this.earth.rotation.set(view.lat * RAD, -view.lon * RAD, 0, 'XYZ');
     const wide = aspect > 1;
