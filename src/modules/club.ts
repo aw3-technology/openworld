@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { HallPlan, Rect } from '../scene/hall.ts';
+import { type HallPlan, OPEN_SKY, type Rect } from '../scene/hall.ts';
 import { floorTexture, lit, materials } from '../scene/interior.ts';
 import { merge, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
@@ -463,11 +463,11 @@ export const CLUB: HallPlan = {
   lift: { area: slide(LIFT.area), door: [LIFT.door[0] - MID, LIFT.door[1] - MID] },
   ceiling(level, x, z) {
     const f = z + MID;
-    if (level === 1) return f < 24.6 ? 40 : UP + (x < 8.4 ? 6 : 4.7);
+    if (level === 1) return f < 24.6 ? OPEN_SKY : UP + (x < 8.4 ? 6 : 4.7);
     if (x > 9 && x < 18.4 && f > 27.6) return UP + 4.7;
     if (Math.abs(x) < 5.2 && f < 14.4) return 4.1;
     const open = (Math.abs(x) < 5.2 && f > 14.4 && f < 21.6) || (x < -5.3 && f < 25 && (f > 18 || (f > 13 && x > -12)));
-    return open ? 40 : 3.2;
+    return open ? OPEN_SKY : 3.2;
   },
   kindAt(level, x, z) {
     const f = z + MID;

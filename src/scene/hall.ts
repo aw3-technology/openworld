@@ -46,6 +46,9 @@ const hits = ([x0, z0, x1, z1]: Rect, x: number, z: number, room: number) => x >
 const depth = ([x0, z0, x1, z1]: Rect, x: number, z: number) => Math.min(x - x0, x1 - x, z - z0, z1 - z);
 
 /** Finds your way about a hall laid out by hand. Knows nothing about drawing. */
+/** A ceiling this high means there isn't one. */
+export const OPEN_SKY = 40;
+
 export class HallWalk {
   level = 0;
   ramp: Ramp | null = null;
@@ -226,6 +229,10 @@ export class Hall implements Indoors {
   }
   canGo(from: Point, to: Point): boolean {
     return !this.lift && this.walk.canGo(this.walk.local(from), this.walk.local(to));
+  }
+  /** Whether there's a roof overhead, or a courtyard open to the sky. */
+  roofed(e: number, n: number): boolean {
+    return this.inCabin || this.plan.ceiling(this.storey, ...this.walk.local([e, n])) < OPEN_SKY;
   }
   /** Something the camera shouldn't pass through. */
   blocked(e: number, n: number, height: number): boolean {
