@@ -91,8 +91,12 @@ export function squeeze(g: THREE.BufferGeometry): THREE.BufferGeometry {
   let kept = 0;
   for (let i = 0; i < n; i++) {
     let found = -1;
+    const x = at[i * 3];
+    const y = at[i * 3 + 1];
+    const z = at[i * 3 + 2];
     for (let k = kept - 1; k >= 0 && k >= kept - 5 && found < 0; k--) {
-      let same = spots[k * 3] === at[i * 3] && spots[k * 3 + 1] === at[i * 3 + 1] && spots[k * 3 + 2] === at[i * 3 + 2];
+      if (spots[k * 3] !== x || spots[k * 3 + 1] !== y || spots[k * 3 + 2] !== z) continue;
+      let same = true;
       for (let b = 0; b < lists.length && same; b++) {
         const to = lists[b];
         const size = sizes[b];
@@ -102,7 +106,9 @@ export function squeeze(g: THREE.BufferGeometry): THREE.BufferGeometry {
     }
     if (found < 0) {
       // Never ahead of what's still to be read, so it can go in the same list.
-      for (let c = 0; c < 3; c++) spots[kept * 3 + c] = at[i * 3 + c];
+      spots[kept * 3] = x;
+      spots[kept * 3 + 1] = y;
+      spots[kept * 3 + 2] = z;
       for (let b = 0; b < lists.length; b++) {
         const to = lists[b];
         const size = sizes[b];
