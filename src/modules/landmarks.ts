@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Features, Place, Point } from '../geo/types.ts';
-import { facadeMaterial, type FacadeUniforms } from '../scene/facade.ts';
+import type { FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
 import { merge, piece, squeeze } from '../scene/shapes.ts';
 import { FERRY_ALONG, FERRY_ORIGIN, pierced } from './ferry.ts';
@@ -294,117 +294,6 @@ function ferryBuilding({ put, site }: Tools): Made {
   };
 }
 
-function transamerica({ put }: Tools): Made {
-  const along: Point = [0.987, 0.16];
-  const half = (z: number) => 23.2 * (1 - (z - 30) / 230);
-  const white = '#e9e5da';
-  const wing = (s: number) => {
-    const shape = new THREE.Shape([new THREE.Vector2(half(108) - 1, 108), new THREE.Vector2(half(108) + 0.4, 108), new THREE.Vector2(half(108) + 0.4, 203), new THREE.Vector2(half(108) - 1.8, 206), new THREE.Vector2(half(206) - 1, 206)]);
-    const g: Geo[] = [piece(new THREE.ExtrudeGeometry(shape, { depth: 7.4, bevelEnabled: false }).translate(0, 0, -3.7), { color: white })];
-    for (let y = 112; y < 202; y += 4.2) g.push(box(0.12, 1.5, 6, half(108) + 0.44, y, 0, '#59636b', 0.6));
-    return g.map((x) => (s < 0 ? x.rotateY(PI) : x));
-  };
-  const cap: Geo[] = [];
-  // Slatted aluminium covers the top 64 metres.
-  for (let y = 206; y < 257; y += 1.25) {
-    const r = half(y) * Math.SQRT2;
-    cap.push(piece(new THREE.CylinderGeometry(Math.max(0.05, half(y + 1) * Math.SQRT2) + 0.12, r + 0.3, 1.02, 4, 1).rotateY(PI / 4).translate(0, y + 0.5, 0), { color: '#cfd3d6', shine: 0.45 }));
-  }
-  cap.push(piece(new THREE.ConeGeometry(0.9, 6, 4).rotateY(PI / 4).translate(0, 259, 0), { color: '#fbfbf4', shine: 0.8, glow: '#ffffff' }));
-  return { object: put([...wing(1), ...wing(-1), ...cap], [-465.55, 173.85], along, -0.5), of: ['way/451336902'] };
-}
-
-function salesforceTower({ put, facade, site }: Tools): Made {
-  const TOP = 326;
-  const FLOORS = 61;
-  const at: Point = [50, -424];
-  const size = (z: number) => 25.6 * (1 - 0.3 * Math.max(0, (z / TOP - 0.22) / 0.78) ** 2.3);
-  /** A square with generous corners. */
-  const ring = (z: number, k: number, out = 0): [number, number] => {
-    const a = (k / 64) * PI * 2;
-    const [c, s] = [Math.cos(a), Math.sin(a)];
-    const r = (size(z) + out) / (Math.abs(c) ** 4.6 + Math.abs(s) ** 4.6) ** (1 / 4.6);
-    return [c * r, s * r];
-  };
-  const pos: number[] = [];
-  const wall: number[] = [];
-  const steps = 48;
-  const CROWN = 291;
-  for (let j = 0; j < steps; j++) {
-    const [z0, z1] = [(j / steps) * CROWN, ((j + 1) / steps) * CROWN];
-    for (let k = 0; k < 64; k++) {
-      const q = [[z0, k], [z0, k + 1], [z1, k + 1], [z1, k]] as const;
-      for (const i of [0, 2, 1, 0, 3, 2]) {
-        const [z, kk] = q[i];
-        const [x, y] = ring(z, kk);
-        pos.push(x, z, y);
-        // Kept off the ground floor, whose shopfronts belong to the plaza.
-        wall.push(kk * 1.0, 1 + (z / CROWN) * (FLOORS - 7), -7.3, 1 + 4 * FLOORS);
-      }
-    }
-  }
-  const skin = new THREE.BufferGeometry();
-  skin.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  skin.setAttribute('wall', new THREE.Float32BufferAttribute(wall, 4));
-  skin.setAttribute('color', new THREE.Float32BufferAttribute(pos.map((_, i) => [0.62, 0.68, 0.72][i % 3]), 3));
-  skin.computeVertexNormals();
-  const glass = new THREE.Mesh(skin, facadeMaterial(facade));
-  glass.castShadow = glass.receiveShadow = true;
-  const fins: Geo[] = [];
-  const hoop = (z: number, out: number, tall: number) => {
-    const g = new THREE.BufferGeometry();
-    const p: number[] = [];
-    for (let k = 0; k < 64; k++) {
-      const [a, b, c, d] = [ring(z, k), ring(z, k + 1), ring(z, k, out), ring(z, k + 1, out)];
-      const quad = (q: number[][]) => [0, 1, 2, 0, 2, 3].forEach((i) => p.push(...q[i]));
-      quad([[a[0], z + tall, a[1]], [b[0], z + tall, b[1]], [d[0], z + tall, d[1]], [c[0], z + tall, c[1]]]);
-      quad([[c[0], z + tall, c[1]], [d[0], z + tall, d[1]], [d[0], z, d[1]], [c[0], z, c[1]]]);
-      quad([[c[0], z, c[1]], [d[0], z, d[1]], [b[0], z, b[1]], [a[0], z, a[1]]]);
-    }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.computeVertexNormals();
-    return piece(g, { color: '#dfe4e7', shine: 0.35 });
-  };
-  for (let f = 1; f < FLOORS - 6; f++) fins.push(hoop((f / (FLOORS - 7)) * CROWN - 0.3, 0.62, 0.24));
-  for (let z = CROWN; z < TOP - 0.5; z += 2.1) fins.push(hoop(z, 0.5, 0.3));
-  // The crown shows moving pictures after dark.
-  const lattice: number[] = [];
-  const uv: number[] = [];
-  for (let j = 0; j < 8; j++) for (let k = 0; k < 64; k++) {
-    const [z0, z1] = [CROWN + (j / 8) * (TOP - CROWN), CROWN + ((j + 1) / 8) * (TOP - CROWN)];
-    const q = [[z0, k], [z0, k + 1], [z1, k + 1], [z1, k]] as const;
-    for (const i of [0, 2, 1, 0, 3, 2]) {
-      const [x, y] = ring(q[i][0], q[i][1]);
-      lattice.push(x, q[i][0], y);
-      uv.push(q[i][1] / 64, (q[i][0] - CROWN) / (TOP - CROWN));
-    }
-  }
-  const crown = new THREE.BufferGeometry();
-  crown.setAttribute('position', new THREE.Float32BufferAttribute(lattice, 3));
-  crown.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  crown.computeVertexNormals();
-  const clock = { value: 0 };
-  const metal = new THREE.MeshStandardMaterial({ color: '#c3cbd0', roughness: 0.35, metalness: 0.3, side: THREE.DoubleSide });
-  metal.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uClock: clock, uNight: site.night });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPic;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPic = uv;');
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vPic; uniform float uClock, uNight;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat slat = step(0.42, fract(vPic.x * 128.0)); diffuseColor.rgb *= mix(0.55, 1.0, slat);')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        vec2 dots = vec2(floor(vPic.x * 96.0) / 96.0, floor(vPic.y * 18.0) / 18.0);
-        float a = sin(dots.x * 25.13 + uClock * 0.13) + sin(dots.y * 5.0 - uClock * 0.21 + sin(dots.x * 12.566 + uClock * 0.05) * 2.0);
-        vec3 hue = 0.5 + 0.5 * cos(vec3(0.0, 1.1, 2.4) + a * 1.1 + uClock * 0.03);
-        totalEmissiveRadiance += hue * uNight * (0.35 + 0.65 * slat) * 1.35;`);
-  };
-  const lid = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(Array.from({ length: 64 }, (_, k) => new THREE.Vector2(...ring(TOP - 5, k))))).rotateX(PI / 2).scale(1, 1, -1).translate(0, TOP - 5, 0), new THREE.MeshStandardMaterial({ color: '#8d959a', side: THREE.DoubleSide }));
-  const group = new THREE.Group();
-  group.add(glass, new THREE.Mesh(crown, metal), lid);
-  const object = put(group, at, [0.71, 0.704]);
-  object.add(put(fins, [0, 0], [1, 0], NaN));
-  return { object, instead: Array.from({ length: 13 }, (_, i) => `way/105314379${i + 6}`).map((s, i) => (i > 3 ? `way/10531438${String(i - 4).padStart(2, '0')}` : s)).filter((s) => s !== 'way/1053143802'), update: ({ seconds }) => (clock.value = seconds % 3600) };
-}
-
 function coitTower({ put }: Tools): Made {
   const pale = '#dcd8cc';
   const g: Geo[] = [];
@@ -552,7 +441,7 @@ function hillstoneRestaurant({ put, site, stone }: Tools): Made {
 }
 
 const PLACES: Record<string, ((t: Tools) => Made)[]> = {
-  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
+  'downtown-san-francisco': [ferryBuilding, coitTower, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
 };
 
 /** Buildings and monuments made by hand, because the map alone can't describe them. */
