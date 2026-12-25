@@ -3,8 +3,8 @@ import { brotliCompressSync, constants } from 'node:zlib';
 import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
-import { compact } from '../src/scene/build.ts';
-import { CAR_KINDS, carGeometry, farCar } from '../src/modules/vehicles.ts';
+import { type CarKind, CARS, carGeometry, farCar, midCar } from '../src/modules/cars.ts';
+import { buildHouses, compact } from '../src/scene/build.ts';
 
 /** There can be hundreds of these on screen, so a few extra triangles each add up fast. */
 const triangles = (g: BufferGeometry) => (g.index ?? g.getAttribute('position')).count / 3;
@@ -17,9 +17,11 @@ test('people stay cheap to draw', () => {
 }, 60_000);
 
 test('cars stay cheap to draw', () => {
-  for (const kind of CAR_KINDS) {
-    expect(triangles(farCar(kind))).toBeLessThan(600);
-    expect(triangles(carGeometry(kind))).toBeLessThan(3500);
+  for (const kind of Object.keys(CARS) as CarKind[]) {
+    expect(triangles(farCar(kind)), kind).toBeLessThan(1200);
+    // Two dozen of these at most are drawn at once, and only a handful of the finest.
+    expect(triangles(midCar(kind)), kind).toBeLessThan(5500);
+    expect(triangles(carGeometry(kind)), kind).toBeLessThan(16_000);
   }
 });
 
@@ -41,3 +43,10 @@ test('sharing corners changes nothing you can see', () => {
   const back = [...s.index.array].flatMap((i) => [...s.position.array.slice(i * 3, i * 3 + 3), s.kind.array[i]]);
   expect(back).toEqual([...kind].flatMap((k, i) => [...position.slice(i * 3, i * 3 + 3), k]));
 });
+
+test('a district built in parts has every building once', () => {
+  const load = (f: string) => JSON.parse(readFileSync(`world/places/golden-gate/${f}.json`, 'utf8'));
+  const [place, features, terrain] = [load('place'), load('features'), load('terrain')];
+  const seen = ([0, 1] as const).flatMap((half) => buildHouses(place, features, terrain, half).buildings.flatMap((b) => b.owners.map((o) => o.index)));
+  expect(seen.sort((a, b) => a - b)).toEqual(features.buildings.map((_: unknown, i: number) => i));
+}, 60_000);

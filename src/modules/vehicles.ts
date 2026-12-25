@@ -2,13 +2,11 @@ import * as THREE from 'three';
 import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RouteKind } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
-import { keep } from './figures.ts';
 
 /** Everything here faces +x, stands on y = 0, and is measured in metres. */
 
 const GLASS = '#141a1f';
 const RUBBER = '#17181a';
-const METAL = '#a9adb1';
 
 /** A smooth skin stretched over cross-sections: x, half-width, bottom and top, and how square it is. */
 export type Section = [x: number, half: number, low: number, high: number, square: number];
@@ -61,118 +59,6 @@ function wheels(at: number[], radius: number, half: number, wide = 0.24): THREE.
       ];
     }),
   );
-}
-
-export type CarKind = 'sedan' | 'suv' | 'hatch' | 'van' | 'taxi' | 'pickup' | 'sports' | 'classic' | 'robotaxi' | 'police' | 'ambulance';
-/** What you'll meet in traffic. */
-export const CAR_KINDS: CarKind[] = ['sedan', 'suv', 'hatch', 'van', 'taxi', 'pickup', 'sports', 'robotaxi'];
-
-/** Nose, windscreen foot, roof front, roof back, rear-screen foot and tail, then belt and roof heights. */
-const CARS: Record<CarKind, { x: [number, number, number, number, number, number]; belt: number; roof: number; half: number }> = {
-  sedan: { x: [2.35, 1.0, 0.25, -0.85, -1.75, -2.35], belt: 0.92, roof: 1.44, half: 0.92 },
-  taxi: { x: [2.35, 1.0, 0.25, -0.85, -1.75, -2.35], belt: 0.92, roof: 1.46, half: 0.92 },
-  suv: { x: [2.35, 1.05, 0.35, -1.75, -2.2, -2.35], belt: 1.08, roof: 1.72, half: 0.97 },
-  robotaxi: { x: [2.35, 1.1, 0.4, -1.4, -2.1, -2.35], belt: 1.02, roof: 1.6, half: 0.97 },
-  hatch: { x: [2.05, 1.05, 0.35, -1.2, -1.85, -2.02], belt: 0.95, roof: 1.52, half: 0.89 },
-  pickup: { x: [2.8, 1.45, 0.8, -0.45, -0.72, -2.8], belt: 1.12, roof: 1.84, half: 1.0 },
-  sports: { x: [2.25, 0.85, 0.0, -0.6, -1.7, -2.2], belt: 0.8, roof: 1.2, half: 0.96 },
-  classic: { x: [2.6, 0.85, 0.35, -0.95, -1.45, -2.65], belt: 0.95, roof: 1.42, half: 0.95 },
-  police: { x: [2.35, 1.05, 0.35, -1.75, -2.2, -2.35], belt: 1.08, roof: 1.72, half: 0.97 },
-  ambulance: { x: [2.65, 1.95, 1.25, -2.5, -2.65, -2.7], belt: 1.25, roof: 2.35, half: 1.0 },
-  van: { x: [2.65, 1.95, 1.25, -2.5, -2.65, -2.7], belt: 1.25, roof: 2.35, half: 1.0 },
-};
-
-export const carGeometry = (kind: CarKind) => keep(`car ${kind}`, () => mergeVertices(assemble(kind)));
-/** The same car in a few hundred triangles, for further down the street. */
-export const farCar = (kind: CarKind) => keep(`far car ${kind}`, () => mergeVertices(outline(kind)));
-function outline(kind: CarKind): THREE.BufferGeometry {
-  const { x: [nose, foot, front, back, rear, tail], belt, roof, half } = CARS[kind];
-  const tall = kind === 'van' || kind === 'ambulance';
-  const wheel = belt > 1 ? 0.37 : 0.33;
-  const hood = tall ? belt - 0.1 : belt - 0.16;
-  const top = half * 0.8;
-  const paintwork = { color: '#ffffff', coat: true, shine: 0.9 };
-  const parts = [
-    piece(loft([[nose, half * 0.78, 0.34, hood - 0.14, 5], [nose - 0.45, half * 0.97, 0.2, hood - 0.02, 6], [foot - 0.2, half, 0.18, belt, 8], [rear + 0.05, half * 0.99, 0.2, belt + 0.02, 7], [tail, half * 0.84, 0.36, belt - 0.1, 5]], 10), paintwork),
-    piece(loft([[foot, half * 0.86, belt - 0.12, belt, 6], [front, top, belt - 0.1, roof - 0.03, 5], [back, top, belt - 0.1, roof - 0.04, 5], [rear, half * 0.84, belt - 0.12, belt + 0.03, 6]], 10), { color: GLASS, shine: 1 }),
-    piece(loft([[front, top * 0.92, roof - 0.08, roof + 0.01, 5], [back, top * 0.92, roof - 0.09, roof, 5]], 10), paintwork),
-    ...[nose - 0.92, tail + 0.92].flatMap((x) => [-1, 1].map((s) => piece(new THREE.CylinderGeometry(wheel, wheel, 0.24, 8).rotateX(Math.PI / 2).translate(x, wheel, s * (half - 0.1)), { color: RUBBER }))),
-    ...[-1, 1].flatMap((s) => [
-      piece(box(0.1, 0.12, 0.34, nose - 0.08, hood - 0.2, s * half * 0.64), { color: '#e9eef0', glow: '#fff1d2', shine: 1 }),
-      piece(box(0.07, 0.12, 0.38, tail + 0.03, belt - 0.2, s * half * 0.66), { color: '#8a1713', glow: '#ff2413', shine: 1 }),
-    ]),
-  ];
-  if (kind === 'taxi') parts.push(piece(box(0.22, 0.14, 0.6, (front + back) / 2, roof + 0.09), { color: '#f7f3e8', glow: '#ffd98a' }));
-  if (kind === 'robotaxi') parts.push(piece(box(0.7, 0.24, 0.7, -0.3, roof + 0.12), { color: '#17191c', shine: 0.7 }));
-  if (kind === 'pickup') parts.push(piece(box(1.86, 0.04, half * 1.62, -1.78, belt + 0.01), { color: '#17181a' }));
-  if (tall) parts.push(piece(box(3.0, 0.62, half * 2 - 0.12, -0.95, 1.78), { ...paintwork, shine: 0.7 }));
-  return merge(parts);
-}
-function assemble(kind: CarKind): THREE.BufferGeometry {
-  const { x: [nose, foot, front, back, rear, tail], belt, roof, half } = CARS[kind];
-  const tall = kind === 'van' || kind === 'ambulance';
-  const wheel = belt > 1 ? 0.37 : 0.33;
-  const hood = tall ? belt - 0.1 : belt - 0.16;
-  const body = loft([
-    [nose, half * 0.7, 0.36, hood - 0.2, 4],
-    [nose - 0.1, half * 0.88, 0.25, hood - 0.1, 5],
-    [nose - 0.45, half * 0.97, 0.2, hood - 0.02, 6],
-    [foot + 0.1, half, 0.18, belt - 0.06, 7],
-    [foot - 0.35, half, 0.18, belt, 8],
-    [back, half, 0.18, belt + 0.02, 8],
-    [rear + 0.05, half * 0.99, 0.2, belt + 0.02, 7],
-    [tail + 0.1, half * 0.93, 0.26, belt - 0.03, 6],
-    [tail, half * 0.8, 0.38, belt - 0.14, 4],
-  ], 28);
-  const top = half * 0.8;
-  const glass = loft([
-    [foot, half * 0.86, belt - 0.12, belt, 6],
-    [front, top, belt - 0.1, roof - 0.03, 5],
-    [(front + back) / 2, top + 0.02, belt - 0.1, roof - 0.01, 5],
-    [back, top, belt - 0.1, roof - 0.04, 5],
-    [rear, half * 0.84, belt - 0.12, belt + 0.03, 6],
-  ], 28);
-  const shell = loft([
-    [front + 0.03, top * 0.84, roof - 0.07, roof - 0.015, 4],
-    [front - 0.15, top * 0.93, roof - 0.09, roof + 0.015, 5],
-    [(front + back) / 2, top * 0.96, roof - 0.09, roof + 0.03, 5],
-    [back + 0.12, top * 0.93, roof - 0.1, roof + 0.005, 5],
-    [back - 0.04, top * 0.84, roof - 0.08, roof - 0.03, 4],
-  ], 20);
-  const pillar = (x: number) => [-1, 1].map((s) => {
-    const g = box(0.09, roof - belt + 0.02, 0.03, 0, 0);
-    return piece(g.rotateX(s * -0.17).translate(x, (roof + belt) / 2 - 0.02, s * (half * 0.875)), { color: tall ? '#ffffff' : '#0e1114', coat: tall, shine: 0.5 });
-  });
-  const parts = [
-    piece(body, { color: '#ffffff', coat: true, shine: 0.9 }),
-    piece(glass, { color: GLASS, shine: 1 }),
-    piece(shell, { color: '#ffffff', coat: true, shine: 0.9 }),
-    ...pillar((front + back) / 2 + 0.05),
-    ...wheels([nose - 0.92, tail + 0.92], wheel, half),
-    // Sills, grille, plates and mirrors.
-    piece(box(nose - tail - 2.7, 0.1, half * 2 + 0.01, (nose + tail) / 2, 0.24), { color: '#1d1f22' }),
-    piece(box(0.06, 0.16, half * 1.05, nose - 0.02, hood - 0.36), { color: '#101214', shine: 0.5 }),
-    piece(box(0.02, 0.11, 0.3, nose + 0.012, 0.42), { color: '#e9eaec' }),
-    piece(box(0.02, 0.11, 0.3, tail - 0.012, 0.62), { color: '#e9eaec' }),
-    ...[-1, 1].flatMap((s) => [
-      piece(box(0.13, 0.12, 0.2, foot - 0.32, belt + 0.07, s * (half + 0.08)), { color: '#ffffff', coat: true, shine: 0.8 }),
-      piece(loft([[nose - 0.42, 0.04, hood - 0.2, hood - 0.1, 3], [nose - 0.08, 0.2, hood - 0.25, hood - 0.13, 3], [nose - 0.02, 0.13, hood - 0.25, hood - 0.16, 3]], 10).translate(0, 0, s * half * 0.68), { color: '#f1f3f4', glow: '#fff1d2', shine: 1 }),
-      piece(box(0.07, 0.12, 0.38, tail + 0.03, belt - 0.2, s * half * 0.66), { color: '#8a1713', glow: '#ff2413', shine: 1 }),
-      // Door gaps and handles.
-      ...[foot - 0.5, (front + back) / 2 + 0.05, back - 0.1].map((x) => piece(box(0.012, belt - 0.36, 0.01, x, belt / 2 + 0.13, s * (half + 0.001)), { color: '#101214' })),
-      ...[0.35, -0.6].map((d) => piece(box(0.16, 0.03, 0.03, (front + back) / 2 + d, belt - 0.12, s * (half + 0.012)), { color: METAL, shine: 0.8 })),
-    ]),
-  ];
-  if (kind === 'taxi') parts.push(piece(box(0.22, 0.14, 0.6, (front + back) / 2, roof + 0.09), { color: '#f7f3e8', glow: '#ffd98a' }));
-  // Spinning lidar on the roof, and smaller sensors at each corner.
-  if (kind === 'robotaxi') parts.push(piece(new THREE.CylinderGeometry(0.34, 0.42, 0.16, 20).translate(-0.3, roof + 0.09, 0), { color: '#17191c', shine: 0.7 }), piece(new THREE.CylinderGeometry(0.19, 0.21, 0.24, 20).translate(-0.3, roof + 0.29, 0), { color: '#0c0d0f', shine: 1, glow: '#1d6f8f' }), ...[-1, 1].flatMap((s) => [nose - 0.5, tail + 0.4].map((x) => piece(new THREE.CylinderGeometry(0.09, 0.1, 0.2, 12).translate(x, belt - 0.12, s * (half + 0.03)), { color: '#17191c', shine: 0.8 }))));
-  if (tall) parts.push(piece(box(3.0, 0.62, half * 2 - 0.12, -0.95, 1.78), { color: '#ffffff', coat: true, shine: 0.7 }));
-  if (kind === 'ambulance') parts.push(piece(box(3.9, 0.16, half * 2 + 0.02, -0.5, 1.12), { color: '#c4221f', shine: 0.7 }), ...[-1, 1].flatMap((s) => [[0.5, 0.16], [0.16, 0.5]].map(([l, h]) => piece(box(l, h, 0.02, -1.0, 1.78, s * (half - 0.05)), { color: '#c4221f' }))));
-  if (kind === 'police') parts.push(...[-1, 1].map((s) => piece(box(1.9, 0.62, 0.02, -0.55, 0.72, s * (half + 0.002)), { color: '#f1f2f3', shine: 0.8 })), piece(box(0.1, 0.42, 1.3, nose + 0.05, 0.62), { color: '#1a1b1d' }));
-  if (kind === 'pickup') parts.push(piece(box(1.86, 0.04, half * 1.62, -1.78, belt + 0.01), { color: '#17181a' }), ...[-1, 1].map((s) => piece(box(1.95, 0.05, 0.07, -1.76, belt + 0.03, s * half * 0.89), { color: '#2b2e31', shine: 0.4 })));
-  if (kind === 'classic') parts.push(...[-1, 1].flatMap((s) => [piece(box(4.3, 0.035, 0.02, 0, 0.68, s * (half + 0.004)), { color: '#d5d8da', shine: 1 }), piece(box(0.9, 0.2, 0.06, -2.2, 0.98, s * half * 0.88), { color: '#ffffff', coat: true, shine: 0.9 })]), ...[nose + 0.04, tail - 0.04].map((x) => piece(box(0.1, 0.13, half * 1.9, x, 0.45), { color: '#d5d8da', shine: 1 })));
-  if (kind === 'sports') parts.push(piece(box(0.28, 0.025, half * 1.7, tail + 0.14, belt + 0.14), { color: '#ffffff', coat: true, shine: 0.9 }), ...[-1, 1].map((s) => piece(box(0.05, 0.14, 0.03, tail + 0.16, belt + 0.06, s * half * 0.6), { color: '#1a1b1d' })));
-  return merge(parts);
 }
 
 /** The long windowed body that buses, trams and streetcars share. */

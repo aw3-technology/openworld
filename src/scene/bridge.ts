@@ -44,7 +44,8 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
   const towers: THREE.BufferGeometry[] = [];
   const deco = b.style === 'deco';
   const road = b.width - (b.walk ? b.walk * 2 + 1.6 : 1.4);
-  const lit: number[] = [];
+  const cables: Strand[] = [];
+  let gone = 0;
   const glows: number[] = [];
   const at = (p: Point, up: number) => new THREE.Vector3(p[0], up, -p[1]);
   const deckAt = (p: Point): number => {
@@ -106,11 +107,14 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
         // The truss that keeps the road from swaying.
         const bays = Math.max(1, Math.round(len / 7.6));
         const deep = 7.4;
+        // Where the road comes ashore there's no room for one.
+        const buried = (t: number) => ground(...along(t, 0)) > up(t) - deep;
         for (const s of [-1, 1]) {
           const off = (s * b.width) / 2;
-          for (const h of [-0.7, -deep]) parts.push(beam(at(along(0, off), a[2] + h), at(along(1, off), c[2] + h), 0.8, 0.5, STEEL));
+          for (const h of [-0.7, -deep]) if (h > -1 || !buried(0) || !buried(1)) parts.push(beam(at(along(0, off), a[2] + h), at(along(1, off), c[2] + h), 0.8, 0.5, STEEL));
           for (let j = 0; j < bays; j++) {
             const [t, u] = [j / bays, (j + 1) / bays];
+            if (buried(t)) continue;
             parts.push(beam(at(along(t, off), up(t) - deep), at(along(t, off), up(t) - 0.7), 0.35, 0.35, STEEL));
             parts.push(j % 2 ? beam(at(along(t, off), up(t) - deep), at(along(u, off), up(u) - 0.7), 0.3, 0.3, STEEL) : beam(at(along(t, off), up(t) - 0.7), at(along(u, off), up(u) - deep), 0.3, 0.3, STEEL));
           }
@@ -129,12 +133,55 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
         }
       }
       const p = along(t, 0);
-      if (k % 4 === 0 && !hung(p)) {
+      if (k % 4 === 0 && !hung(p) && !(b.arches ?? []).some(([f, g]) => Math.hypot(p[0] - (f[0] + g[0]) / 2, p[1] - (f[1] + g[1]) / 2) < Math.hypot(g[0] - f[0], g[1] - f[1]) / 2 + 6)) {
         const low = ground(...p) - 1;
         const high = up(t) - 1 - (b.decks - 1) * DECK_GAP;
-        if (high - low > 3) for (const s of [-1, 1]) parts.push(beam(at(along(t, s * b.width * 0.32), low), at(along(t, s * b.width * 0.32), high), 1.8, 1.8, '#94918b'));
+        if (deco) {
+          if (high - low > 9) parts.push(...trestle(along(t, 0), side, low, high - 7, b.width * 0.42));
+        } else if (high - low > 3) for (const s of [-1, 1]) parts.push(beam(at(along(t, s * b.width * 0.32), low), at(along(t, s * b.width * 0.32), high), 1.8, 1.8, '#94918b'));
       }
     }
+  }
+
+  /** A steel tower on four legs, holding up the road on dry land. */
+  function trestle(p: Point, side: Point, low: number, high: number, half: number): THREE.BufferGeometry[] {
+    const out: THREE.BufferGeometry[] = [];
+    const leg = (k: number, j: number, y: number) => at([p[0] + side[0] * k * half + side[1] * j * 5, p[1] + side[1] * k * half - side[0] * j * 5], y);
+    const tiers = Math.max(1, Math.round((high - low) / 12));
+    const y = (i: number) => low + ((high - low) * i) / tiers;
+    for (const k of [-1, 1]) for (const j of [-1, 1]) out.push(beam(leg(k, j, low), leg(k, j, high), 1, 1, STEEL), beam(leg(k, j, low - 2), leg(k, j, low + 1.8), 3, 3, '#b9b3a6'));
+    for (let i = 0; i < tiers; i++) {
+      for (const k of [-1, 1]) out.push(beam(leg(k, -1, y(i)), leg(k, 1, y(i + 1)), 0.4, 0.4, STEEL), beam(leg(k, 1, y(i)), leg(k, -1, y(i + 1)), 0.4, 0.4, STEEL), beam(leg(k, -1, y(i + 1)), leg(k, 1, y(i + 1)), 0.6, 0.5, STEEL));
+      for (const j of [-1, 1]) out.push(beam(leg(-1, j, y(i)), leg(1, j, y(i + 1)), 0.4, 0.4, STEEL), beam(leg(1, j, y(i)), leg(-1, j, y(i + 1)), 0.4, 0.4, STEEL), beam(leg(-1, j, y(i + 1)), leg(1, j, y(i + 1)), 0.6, 0.5, STEEL));
+    }
+    return out;
+  }
+
+  for (const [f, g] of b.arches ?? []) {
+    const len = Math.hypot(g[0] - f[0], g[1] - f[1]);
+    const n: Point = [-(g[1] - f[1]) / len, (g[0] - f[0]) / len];
+    const steps = 14;
+    const foot = Math.max(ground(...f), ground(...g)) + 15;
+    // Two ribs, one above the other, on each side of the road.
+    const spot = (i: number, s: number, rib: number) => {
+      const t = i / steps;
+      const p: Point = [f[0] + (g[0] - f[0]) * t + n[0] * s * b.width * 0.42, f[1] + (g[1] - f[1]) * t + n[1] * s * b.width * 0.42];
+      const crown = deckAt(p) - 11.5;
+      return { p, up: foot + (crown - foot) * 4 * t * (1 - t) + rib * (3 + 3 * Math.abs(1 - 2 * t)) };
+    };
+    for (let i = 0; i <= steps; i++) {
+      for (const s of [-1, 1]) {
+        const [low, high] = [spot(i, s, 0), spot(i, s, 1)];
+        const deck = deckAt(low.p) - 7.4;
+        parts.push(beam(at(low.p, low.up), at([low.p[0] + 0.01, low.p[1]], Math.max(deck, high.up)), 0.6, 0.6, STEEL));
+        if (i === steps) continue;
+        const [low2, high2] = [spot(i + 1, s, 0), spot(i + 1, s, 1)];
+        parts.push(beam(at(low.p, low.up), at(low2.p, low2.up), 1.3, 1, STEEL), beam(at(high.p, high.up), at(high2.p, high2.up), 1, 1, STEEL), beam(at(low.p, low.up), at(high2.p, high2.up), 0.45, 0.45, STEEL));
+      }
+      parts.push(beam(at(spot(i, -1, 0).p, spot(i, -1, 0).up), at(spot(i, 1, 0).p, spot(i, 1, 0).up), 0.7, 0.7, STEEL));
+    }
+    // The far foot stands against a pylon. This one needs its own.
+    for (const s of [-1, 1]) parts.push(beam(at(spot(0, s, 0).p, ground(...f) - 3), at([spot(0, s, 0).p[0] + 0.01, spot(0, s, 0).p[1]], deckAt(f) - 7.4), 5, 7, '#c3bcad'));
   }
 
   supports.forEach((s, i) => {
@@ -144,6 +191,23 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
     const n: Point = [-d[1], d[0]];
     const off = (k: number, f = 0): Point => [s.at[0] + n[0] * k + d[0] * f, s.at[1] + n[1] * k + d[1] * f];
     const half = b.width / 2 + 1.6;
+    if (s.anchor && deco) {
+      // Tall concrete pylons on both sides of the road, joined by a wall under it.
+      const deck = deckAt(s.at);
+      const foot = ground(...s.at) - 3;
+      const pale = '#c3bcad';
+      for (const k of [-1, 1]) {
+        const mid = off(k * (b.width / 2 + 3.4));
+        [[9, 6.4, deck - 9], [7.6, 5.4, deck + 1.5], [6.2, 4.4, deck + 6.5], [4.6, 3.2, deck + 8]].forEach(([long, wide, top], j) => {
+          const from = j ? [deck - 9, deck + 1.5, deck + 6.5][j - 1] : foot;
+          parts.push(beam(at([mid[0] - d[0] * long, mid[1] - d[1] * long], (from + top) / 2), at([mid[0] + d[0] * long, mid[1] + d[1] * long], (from + top) / 2), top - from, wide, pale));
+        });
+        // Upright grooves, like the towers have.
+        for (const x of [-5, -1.7, 1.7, 5]) parts.push(beam(at([mid[0] + d[0] * (x - 0.5), mid[1] + d[1] * (x - 0.5)], (foot + deck) / 2 - 4), at([mid[0] + d[0] * (x + 0.5), mid[1] + d[1] * (x + 0.5)], (foot + deck) / 2 - 4), deck - foot - 12, 7, '#aaa294'));
+      }
+      parts.push(beam(at(off(0, -5), (foot + deck - 9) / 2), at(off(0, 5), (foot + deck - 9) / 2), deck - 9 - foot, b.width + 4, pale));
+      return;
+    }
     if (s.anchor) {
       parts.push(beam(at(off(0, -14), s.top / 2 - 2), at(off(0, 14), s.top / 2 - 2), s.top + 4, b.width + 8, '#a5a29b'));
       return;
@@ -191,11 +255,11 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
         const deck = deckAt(a.at);
         if (k && a.up > deck + 1) {
           parts.push(beam(at(a.at, deck), at([a.at[0] + 0.01, a.at[1]], a.up), 0.14, 0.14, STEEL));
-          const v = at(a.at, deck);
-          if (b.strung) lit.push(v.x, deck, v.z, v.x, a.up, v.z);
+          if (b.strung) cables.push({ x: a.at[0], z: -a.at[1], along: gone + (k / steps) * len, low: deck, high: a.up, side: s });
         }
       }
     }
+    gone += len;
   }
 
   const mesh = new THREE.Mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 }));
@@ -213,20 +277,100 @@ export function bridgeMeshes(b: Bridge, ground: (e: number, n: number) => number
     bulbs.onBeforeRender = () => (bulbs.opacity = night.value);
     out.push(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(glows, 3)), bulbs));
   }
-  if (!lit.length) return out;
-  // The lights strung along the cables come on after dark.
-  const lights = new THREE.LineSegments(
-    new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lit, 3)),
-    new THREE.ShaderMaterial({
-      uniforms: { night },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform float night; varying vec3 vP; void main() { float s = 0.55 + 0.45 * sin(vP.y * 0.22 + vP.x * 0.021); gl_FragColor = vec4(vec3(1.0, 0.95, 0.84) * s * night * 1.5, 1.0); }',
-    }),
-  );
-  return [...out, lights];
+  if (cables.length) out.push(lightShow(cables, night));
+  return out;
+}
+
+/** A hanger that carries lights: where it stands, how far along the bridge, and its foot and top. */
+interface Strand { x: number; z: number; along: number; low: number; high: number; side: number }
+
+/**
+ * Thousands of white LEDs down the hangers, each one dimmed by itself, after Leo Villareal's Bay Lights.
+ * Scenes follow one another through the night, the same for everyone watching, with a twinkle under them all.
+ */
+function lightShow(strands: Strand[], night: { value: number }): THREE.Points {
+  const [at, seat]: [number[], number[]] = [[], []];
+  strands.forEach((s, i) => {
+    for (let y = s.low + 1; y < s.high; y += 1.1) {
+      at.push(s.x, y, s.z);
+      seat.push(s.along, y - s.low, (y - s.low) / (s.high - s.low), i + s.side * 0.5);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute('seat', new THREE.Float32BufferAttribute(seat, 4));
+  const seconds = { value: 0 };
+  const m = new THREE.ShaderMaterial({
+    uniforms: { night, uSeconds: seconds, uTall: { value: 800 } },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute vec4 seat;
+      uniform float uSeconds, uTall, night;
+      varying float vLit;
+      float dice(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float grain(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(dice(i), dice(i + vec2(1.0, 0.0)), f.x), mix(dice(i + vec2(0.0, 1.0)), dice(i + 1.0), f.x), f.y); }
+      // Each light flashes to its own clock: up at once, then a slow fade.
+      float twinkle(vec2 id, float rate, float share) {
+        float t = uSeconds * rate * (0.6 + 0.8 * dice(id + 3.1)) + dice(id) * 50.0;
+        float on = step(1.0 - share, dice(id + floor(t)));
+        return on * exp(-fract(t) * 4.0);
+      }
+      float scene(int k, vec4 s, vec2 id) {
+        float t = uSeconds;
+        // Stars all over.
+        if (k == 0) return twinkle(id, 1.1, 0.34);
+        // Waves rolling from the city to the island.
+        if (k == 1) return pow(0.5 + 0.5 * sin(s.x * 0.022 - t * 1.1 + sin(s.y * 0.07) * 0.9), 5.0);
+        // Rain, a drop to each cable.
+        if (k == 2) { float d = fract(s.y / 34.0 + t * (0.25 + 0.3 * dice(vec2(s.w, 1.0))) + dice(vec2(s.w, 2.0))); return pow(1.0 - d, 7.0); }
+        // Glitter that gathers and scatters in drifting clouds.
+        if (k == 3) return twinkle(id, 1.9, 0.7) * smoothstep(0.46, 0.72, grain(vec2(s.x * 0.012 - t * 0.22, s.y * 0.05 + t * 0.09)));
+        // Sparks climbing the cables.
+        if (k == 4) { float d = fract(-s.y / 46.0 + t * (0.18 + 0.2 * dice(vec2(s.w, 5.0))) + dice(vec2(s.w, 6.0))); return pow(1.0 - d, 10.0) + 0.5 * twinkle(id, 1.4, 0.12); }
+        // Rings spreading over the water like dropped stones.
+        if (k == 5) { float c = floor(t / 5.0); vec2 o = vec2(dice(vec2(c, 1.0)) * 2900.0, 25.0); float r = length((s.xy - o) * vec2(1.0, 2.2)); float f = fract(t / 5.0); return exp(-pow((r - f * 900.0) / 34.0, 2.0)) * (1.0 - f) * 1.4 + 0.25 * twinkle(id, 1.2, 0.2); }
+        // Curtains swaying like the northern lights.
+        if (k == 6) return smoothstep(0.3, 0.9, grain(vec2(s.x * 0.02 + t * 0.12, t * 0.2))) * smoothstep(1.0, 0.1, abs(s.z - 0.5 - 0.35 * sin(s.x * 0.008 + t * 0.35)) * 2.4);
+        // Shoals gliding both ways.
+        float a = smoothstep(0.66, 0.8, grain(vec2(s.x * 0.03 - t * 0.9, s.y * 0.09)));
+        float b = smoothstep(0.68, 0.8, grain(vec2(s.x * 0.03 + t * 0.7 + 40.0, s.y * 0.09 + 9.0)));
+        return max(a, b);
+      }
+      void main() {
+        vec2 id = vec2(seat.w, floor(seat.y));
+        // Half a minute each, melting into the next. Stars come round every other time.
+        float turn = uSeconds / 30.0;
+        int n = int(mod(floor(turn), 14.0));
+        int next = int(mod(floor(turn) + 1.0, 14.0));
+        int k = n % 2 == 0 ? 0 : (n + 1) / 2;
+        int l = next % 2 == 0 ? 0 : (next + 1) / 2;
+        float lit = mix(scene(k, seat, id), scene(l, seat, id), smoothstep(0.86, 1.0, fract(turn)));
+        lit = max(lit, 0.55 * twinkle(id + 71.0, 0.8, 0.08)) + 0.035;
+        vec4 eye = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * eye;
+        // From across the bay a light is smaller than a pixel, so it's drawn as one, dimmed to match.
+        float size = 0.42 * uTall * projectionMatrix[1][1] / max(1.0, -eye.z);
+        gl_PointSize = clamp(size, 1.7, 22.0);
+        vLit = lit * night * mix(0.6, 1.0, smoothstep(0.35, 1.8, size));
+      }`,
+    fragmentShader: `
+      varying float vLit;
+      void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        float spot = smoothstep(1.0, 0.25, r) * 0.6 + smoothstep(0.45, 0.0, r);
+        if (vLit < 0.01) discard;
+        gl_FragColor = vec4(vec3(1.0, 0.96, 0.88) * vLit * spot * 1.9, 1.0);
+      }`,
+  });
+  const points = new THREE.Points(g, m);
+  const screen = new THREE.Vector2();
+  points.onBeforeRender = (renderer) => {
+    seconds.value = (Date.now() / 1000) % 25200;
+    m.uniforms.uTall.value = renderer.getDrawingBufferSize(screen).y / 2;
+  };
+  return points;
 }
 
 /** A tower like the Golden Gate's: two fluted legs that step in four times, tied by deep portals. Along the road is x. */

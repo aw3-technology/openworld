@@ -44,6 +44,7 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
   const read = <T>(p: Place, name: string): T => JSON.parse(readFileSync(new URL(`places/${p.id}/${name}.json`, from), 'utf8'));
   const layers: OverlayOptions[] = [];
   const sheets: OverlayOptions[] = [];
+  const lamps: OverlayOptions[] = [];
   const terrains: Terrain[] = [];
   const seen = new Set<string>();
   const tiles = new Map<string, { size: number; data: number[] }[]>();
@@ -89,6 +90,12 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
       ${woods}${areas({ plaza: '#a59e91', green: '#56693c', water: '#41708f' })}
       ${roads(['path'], '#a19b8d', 3)}${roads(['street'], '#55534f', 9)}${roads(['major'], '#4a4946', 12)}
       <path d="${roofs}" fill="#8f8c86"/>`) });
+    // Street lamps after dark: a dot every 26 metres, and a soft glow between them.
+    const lit = (kind: string, wide: number, glow: string) => {
+      const d = f.roads.filter((r) => r.kind === kind).map((r) => path(r.points, false)).join('');
+      return `<path d="${d}" stroke="${glow}" stroke-width="${wide}" fill="none"/><path d="${d}" stroke="#ffffff" stroke-width="${wide * 0.62}" stroke-dasharray="0 ${26 / PIXEL}" stroke-linecap="round" fill="none"/>`;
+    };
+    lamps.push({ ...spot, input: await frame(`<rect width="100%" height="100%" fill="#000000"/>${lit('street', 2, '#4c4c4c')}${lit('major', 2.8, '#6e6e6e')}<path d="${roofs}" fill="#000000"/>`) });
     // The same streets in the colours of a map.
     sheets.push({ ...spot, input: await frame(`<rect width="100%" height="100%" fill="#9cc6ea"/><path d="${land}" fill="#eef0ee"/>${sketch}${areas({ plaza: '#e2dfd6', green: '#b9d8a4', water: '#8fbfe6' })}<path d="${roofs}" fill="#d9dcde"/>${roads(['street'], '#ffffff', 9)}${roads(['major'], '#ffe08a', 14)}`) });
 
@@ -164,6 +171,7 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
   writeFileSync(new URL('beyond.json', out), JSON.stringify(meta));
   writeFileSync(new URL('beyond.bin', out), gzipSync(Buffer.from(body.buffer), { level: 9 }));
   await sharp({ create: { width: w, height: h, channels: 4, background: '#00000000' }, limitInputPixels: false }).composite(layers).webp({ quality: 82, alphaQuality: 90 }).toFile(new URL('ground.webp', out).pathname);
+  await sharp({ create: { width: w, height: h, channels: 3, background: '#000000' }, limitInputPixels: false }).composite(lamps).webp({ quality: 45 }).toFile(new URL('lamps.webp', out).pathname);
   await sharp({ create: { width: w, height: h, channels: 4, background: '#9cc6ea' }, limitInputPixels: false }).composite(sheets).webp({ quality: 88 }).toFile(new URL('map.webp', out).pathname);
   console.log(`${city.name} from afar: ${at} buildings, a ${w} by ${h} picture.`);
 }

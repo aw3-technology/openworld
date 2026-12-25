@@ -236,7 +236,8 @@ for (const e of elements) {
     const pointed = /^(pyramidal|cone|spire)$/.test(t['roof:shape'] ?? '');
     polygons(e).forEach((rings, i) => {
       if (!within(rings[0])) return;
-      const height = Math.max(known ?? (t.building === 'roof' ? 5 : 9), base + 0.5);
+      // Sheds, kiosks and huts are rarely more than one floor.
+      const height = Math.max(known ?? (t.building === 'roof' ? 5 : Math.abs(signedArea(rings[0])) < 60 ? 3.5 : 9), base + 0.5);
       const spire = pointed ? metres(t['roof:height']) ?? Math.min(6, (height - base) / 2) : 0;
       buildings.push({
         id: `${e.type}/${e.id}${i ? `#${i}` : ''}`,

@@ -16,7 +16,7 @@ import { Solids } from './solids.ts';
 export type Shape = Record<string, { array: Float32Array | Int8Array | Uint8Array | Uint32Array; size: number; normalized: boolean }>;
 export interface City {
   ground: Shape[];
-  edges: Shape;
+  edges: Shape[];
   /** `end` is the last face belonging to the building at `index`. */
   buildings: { shape: Shape; owners: { end: number; index: number }[] }[];
   lamps: { p: Point; turn: number }[];
@@ -53,11 +53,14 @@ function pack(g: THREE.BufferGeometry): Shape {
 export function compact(shape: Shape): Shape {
   const lists = Object.values(shape);
   const n = lists[0].array.length / lists[0].size;
+  // Few corners share even their first number, so that's asked before anything slower.
+  const { array: first, size: wide } = shape.position;
   const index = new Uint32Array(n);
   let kept = 0;
   for (let i = 0; i < n; i++) {
     let found = -1;
     for (let k = kept - 1; k >= 0 && k >= kept - 5 && found < 0; k--) {
+      if (first[k * wide] !== first[i * wide] || first[k * wide + 1] !== first[i * wide + 1]) continue;
       let same = true;
       for (const { array, size } of lists) for (let c = 0; c < size && same; c++) same = array[k * size + c] === array[i * size + c];
       if (same) found = k;
@@ -463,7 +466,7 @@ function bayWindows(solids: Solids, b: Building, bottom: number, eaves: number, 
   return out;
 }
 
-function buildings(solids: Solids): City['buildings'] {
+function buildings(solids: Solids, mine: (east: number, north: number) => boolean): City['buildings'] {
   const chunks = new Map<string, { parts: THREE.BufferGeometry[]; faces: number; owners: City['buildings'][number]['owners'] }>();
   const plain = (g: THREE.BufferGeometry, bay: number) => {
     const flatG = g.index ? g.toNonIndexed() : g;
@@ -475,6 +478,8 @@ function buildings(solids: Solids): City['buildings'] {
     return flatG;
   };
   solids.list.forEach(({ building: b, bottom, top, box }, i) => {
+    const square = b.rings[0][0].map((v) => Math.floor(v / CHUNK));
+    if (!mine(square[0], square[1])) return;
     const { key, era, facade, shops, bays } = look(b, i);
     const ring = b.rings[0];
     const { style } = FACADES[facade];
@@ -510,7 +515,7 @@ function buildings(solids: Solids): City['buildings'] {
     }
     if (bays) pieces.push(...bayWindows(solids, b, bottom, eaves, key + 1, era).map((g) => paint(g, color, 1.04)));
 
-    const id = `${Math.floor(ring[0][0] / CHUNK)},${Math.floor(ring[0][1] / CHUNK)}`;
+    const id = square.join();
     let chunk = chunks.get(id);
     if (!chunk) chunks.set(id, (chunk = { parts: [], faces: 0, owners: [] }));
     for (const p of pieces) chunk.faces += p.getAttribute('position').count / 3;
@@ -778,7 +783,8 @@ function covers(f: Features, onStreet: OnStreet): THREE.BufferGeometry | null {
   return sheet.shape();
 }
 
-function ground(f: Features, terrain: Terrain, solids: Solids, paved: Paved, onStreet: OnStreet, controls: Point[]): { shapes: Shape[]; edges: Shape } {
+type Laid = Pick<City, 'ground' | 'edges'>;
+function ground(f: Features, terrain: Terrain, solids: Solids, onStreet: OnStreet, controls: Point[]): Laid {
   const drape = new Drape(terrain);
   const add = drape.add.bind(drape);
   const edges: THREE.BufferGeometry[] = [];
@@ -814,25 +820,31 @@ function ground(f: Features, terrain: Terrain, solids: Solids, paved: Paved, onS
   }
   for (const [a, b] of limitLines(f.roads, controls)) add(ribbon([a, b], 0.3, 0.29), '#efeee8', PLAIN);
   add(covers(f, onStreet), '#5c5854', COVER);
-  edges.push(lay(paved, solids, add));
-  return { shapes: drape.shapes(), edges: compact(pack(merge(edges))) };
+  return { ground: drape.shapes(), edges: edges.length ? [compact(pack(merge(edges)))] : [] };
 }
 
-/** The two halves take about as long as each other, so they can be built side by side. */
-export function buildHouses(place: Place, f: Features, terrain: Terrain): Pick<City, 'buildings'> {
-  return { buildings: buildings(new Solids(place, f, terrain)) };
+// These parts don't need each other, so they can be built side by side.
+/** Half the buildings, taking every other square of the map like a chessboard. */
+export function buildHouses(place: Place, f: Features, terrain: Terrain, half: 0 | 1): Pick<City, 'buildings'> {
+  return { buildings: buildings(new Solids(place, f, terrain), (x, y) => Math.abs(x + y) % 2 === half) };
 }
-export function buildStreets(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Omit<City, 'buildings'> {
+const spots = (list: [number, number, number][] = []) => list.map(([e, n]): Point => [e, n]);
+/** The land itself, with its roads and markings. */
+export function buildRoads(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Laid {
+  return ground(f, terrain, new Solids(place, f, terrain), streetFinder(f), [...spots(props.signal), ...spots(props.stop)]);
+}
+/** Pavements, and all that follows from where they are. */
+export function buildKerbs(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Omit<City, 'buildings'> {
   const solids = new Solids(place, f, terrain);
   const onStreet = streetFinder(f);
   const { kerbs, corners } = roundCorners(joinKerbs(pavements(f, onStreet, solids.land)), onStreet);
   const ramps = rampsAt(f.roads, kerbs, corners);
-  const spots = (list: [number, number, number][] = []) => list.map(([e, n]): Point => [e, n]);
   const red = redKerbs(kerbs, spots(props.hydrant), spots(props.shelter));
-  const { shapes, edges } = ground(f, terrain, solids, { kerbs, corners, ramps, red }, onStreet, [...spots(props.signal), ...spots(props.stop)]);
+  const drape = new Drape(terrain);
+  const edges = lay({ kerbs, corners, ramps, red }, solids, drape.add.bind(drape));
   return {
-    ground: shapes,
-    edges,
+    ground: drape.shapes(),
+    edges: [compact(pack(edges))],
     lamps: lampSpots(f, solids, onStreet),
     parking: Float32Array.from(kerbs.flatMap(({ a, b, n, width }) => (width >= 6.5 ? [...a, ...b, ...n] : []))),
     pavements: Float32Array.from(kerbs.flatMap(({ a, b, n }) => [...a, ...b, ...n])),

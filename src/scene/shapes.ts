@@ -24,6 +24,49 @@ export function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   );
 }
 
+/**
+ * Packs painted pieces that never move into about a third of the room. Colours and directions go into
+ * single bytes, and a corner that comes up again within the next few is stored once.
+ */
+export function squeeze(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const at = g.getAttribute('position').array as Float32Array;
+  const n = at.length / 3;
+  const bytes: [name: string, size: number, to: Int8Array | Uint8Array][] = [];
+  for (const [name, a] of Object.entries(g.attributes)) {
+    if (name === 'position') continue;
+    const from = a.array;
+    const signed = name === 'normal';
+    const to = signed ? new Int8Array(from.length) : new Uint8Array(from.length);
+    const top = signed ? 127 : 255;
+    for (let i = 0; i < from.length; i++) to[i] = Math.max(signed ? -127 : 0, Math.min(top, Math.round(from[i] * top)));
+    bytes.push([name, a.itemSize, to]);
+  }
+  const spots = new Float32Array(at.length);
+  const index = new Uint32Array(n);
+  let kept = 0;
+  for (let i = 0; i < n; i++) {
+    let found = -1;
+    for (let k = kept - 1; k >= 0 && k >= kept - 5 && found < 0; k--) {
+      let same = spots[k * 3] === at[i * 3] && spots[k * 3 + 1] === at[i * 3 + 1] && spots[k * 3 + 2] === at[i * 3 + 2];
+      for (let b = 0; b < bytes.length && same; b++) {
+        const [, size, to] = bytes[b];
+        for (let c = 0; c < size && same; c++) same = to[k * size + c] === to[i * size + c];
+      }
+      if (same) found = k;
+    }
+    if (found < 0) {
+      // Never ahead of what's still to be read, so it can go in the same list.
+      for (let c = 0; c < 3; c++) spots[kept * 3 + c] = at[i * 3 + c];
+      for (const [, size, to] of bytes) for (let c = 0; c < size; c++) to[kept * size + c] = to[i * size + c];
+      found = kept++;
+    }
+    index[i] = found;
+  }
+  const out = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(spots.slice(0, kept * 3), 3));
+  for (const [name, size, to] of bytes) out.setAttribute(name, new THREE.BufferAttribute(to.slice(0, kept * size), size, true));
+  return out.setIndex(new THREE.BufferAttribute(kept < 65536 ? new Uint16Array(index) : index, 1));
+}
+
 /** Sends only the first `count` copies to the graphics card, not the whole list. */
 export function send(a: THREE.BufferAttribute | null | undefined, count: number) {
   if (!a) return;
@@ -77,6 +120,8 @@ export function piece(g: THREE.BufferGeometry, o: Piece): THREE.BufferGeometry {
 /** One material for everything that moves: coats, walking limbs and lights. */
 export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }, cloth = { value: 0.5 }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 1.2 });
+  // Shells are open underneath, so both faces have to cast the shadow.
+  m.shadowSide = THREE.DoubleSide;
   const solo = coat !== undefined;
   m.customProgramCacheKey = () => `mover-${solo}`;
   m.onBeforeCompile = (s) => {

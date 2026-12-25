@@ -6,6 +6,7 @@ import type { Point, RouteKind } from '../geo/types.ts';
 import type { Seat } from '../modules/meal.ts';
 import type { Indoors } from './hall.ts';
 import type { PlaceScene } from './place.ts';
+import { Rider } from '../modules/rider.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { moverMaterial } from './shapes.ts';
 
@@ -52,7 +53,14 @@ export class Walker {
   private climbing = 0;
   /** How hard the engines are burning, from 0 to 1. */
   burn = 0;
+  private rider = new Rider();
+  /** How far the knees are bent at a table. */
   private sit = { value: 0 };
+  /** How far you've rolled, how far the pedals have turned, how far the bars are over, and how far through a push you are. */
+  private rolled = 0;
+  private pedal = 0;
+  private bars = 0;
+  private kick: number | null = null;
   private coat = { value: new THREE.Vector4(1, 0.45, 0, 0.62) };
   private cloth = { value: 0.5 };
   private person: THREE.Mesh;
@@ -83,6 +91,9 @@ export class Walker {
     this.look = this.facing = (world.place.heading * Math.PI) / 180;
     this.person = new THREE.Mesh(figureGeometry(FIGURES[0], 0.03), moverMaterial({ value: 0 }, this.coat, this.stride, this.sit, this.cloth));
     this.person.castShadow = true;
+    // Helmets, which keep their own colours.
+    this.person.userData.trim = moverMaterial({ value: 0 }, '#ffffff', { value: 0 });
+    this.rider.dress(this.person);
     this.body.add(this.person);
     this.body.rotation.order = 'YXZ';
     world.scene.add(this.body);
@@ -149,6 +160,7 @@ export class Walker {
     this.ownEyes = this.seated.eyes;
     this.pitch = 0.16;
     this.sit.value = 0;
+    this.person.position.set(0, 0, 0);
     this.seated = null;
   }
   jump() {
@@ -276,7 +288,9 @@ export class Walker {
     for (const v of this.vehicles.values()) v.mesh.visible = false;
     this.model = model;
     this.speed = 0;
-    this.sit.value = model?.rider ? model.rider.sit + (model.rider.sit ? model.rider.lean / 1.12 : 0) : 0;
+    this.rider.rest();
+    this.bars = this.pedal = 0;
+    this.kick = null;
     this.body.children[0].visible = !model || model.rider !== null;
     if (!model) return;
     let v = this.vehicles.get(model.id);
@@ -365,11 +379,19 @@ export class Walker {
     const wanted = (this.speed / model.wheelbase) * Math.tan(x * 0.6);
     const most = Math.min(2.4, 13 / Math.max(1, Math.abs(this.speed)));
     const turn = THREE.MathUtils.clamp(wanted, -most, most);
-    const tilt = model.rider ? THREE.MathUtils.clamp(Math.atan((this.speed * turn) / 9.8), -0.6, 0.6) : -turn * this.speed * 0.004;
+    const tilt = model.rider && model.group !== 'car' ? THREE.MathUtils.clamp(Math.atan((this.speed * turn) / 9.8), -(model.rider.kicks ? 0.34 : 0.6), model.rider.kicks ? 0.34 : 0.6) : -turn * this.speed * 0.004;
     this.roll += (tilt - this.roll) * Math.min(1, dt * 7);
     const facing = this.facing + turn * dt;
     const step = this.speed * dt;
-    if (model.group === 'bike') this.stride.value += Math.max(0, Math.min(step, 5 * dt)) * 0.6;
+    this.rolled += step;
+    // Nobody pedals faster than about 100 turns a minute, and they rest when coasting.
+    if (model.group === 'bike' && y > 0.05) this.pedal += Math.min(step / 0.85, 10.5 * dt);
+    // The bars barely move at speed; the lean does the work.
+    this.bars += ((x * 0.62) / (1 + Math.abs(this.speed) * 0.35) - this.bars) * Math.min(1, dt * 8);
+    if (model.rider?.kicks) {
+      if (this.kick === null && y > 0.05 && this.speed >= 0 && this.speed < 3.4) this.kick = 0;
+      if (this.kick !== null && (this.kick += dt / 0.85) >= 1) this.kick = null;
+    }
     const [e, n] = [this.east + Math.sin(facing) * step, this.north + Math.cos(facing) * step];
     const [long, wide] = [model.size[0] - 0.3, model.size[1] - 0.1];
     const clear = (a: number) =>
@@ -551,9 +573,8 @@ export class Walker {
     }
     this.inside?.update(this.east, this.north, dt);
     if (this.inside) this.step = 0.01;
-    else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.1) - this.step) * Math.min(1, dt * 14);
+    else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.155) - this.step) * Math.min(1, dt * 14);
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
-    const rider = this.body.children[0];
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
     const rise = (k: number) => (this.travel === 'fly' ? this.world.ground(this.east + de * k, this.north + dn * k) : this.world.under(this.east + de * k, this.north + dn * k, this.stood));
     const slope = Math.atan((rise(1) - rise(-1)) / 1.2);
@@ -572,15 +593,10 @@ export class Walker {
     if (this.model?.burners || this.model?.wheels) this.vehicles.get(this.model.id)!.fly(this.burn * 6, this.up < 30);
     if (this.model?.spin) this.vehicles.get(this.model.id)!.turn(performance.now() / 1000);
     const sat = this.model?.rider;
+    if (this.model?.machine) this.vehicles.get(this.model.id)!.pose!(this.rolled, this.bars, this.pedal);
     if (sat) {
-      // Lean from the hips, which stay on the saddle.
-      const hip = 0.9;
-      rider.position.set(-sat.back - Math.sin(sat.lean) * hip, sat.up + hip - Math.cos(sat.lean) * hip, 0);
-      rider.rotation.set(0, sat.sideways ? 1.2 : 0, -sat.lean);
-    } else {
-      rider.position.set(0, this.seated ? this.seated.seat.up - 0.38 : 0, 0);
-      rider.rotation.set(0, 0, 0);
-    }
+      this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000 });
+    } else if (this.seated) this.person.position.set(0, this.seated.seat.up - 0.38, 0);
     if (this.model?.light) {
       const on = Math.floor(performance.now() / 260) % 2;
       const lights = this.vehicles.get(this.model.id)!.mesh.children.at(-1)!;
@@ -623,7 +639,9 @@ export class Walker {
   /** The point the camera looks at. */
   cameraTarget(): THREE.Vector3 {
     if (this.ownEyes && this.onFoot) return this.head.add(new THREE.Vector3(Math.sin(this.look) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.look) * Math.cos(this.pitch)));
-    return this.head.addScaledVector(new THREE.Vector3(Math.sin(this.look), 0, -Math.cos(this.look)), 1.5);
+    // On something small, look at the whole of it, wheels and all.
+    const drop = this.model?.rider && !['boat', 'car'].includes(this.model.group) ? 0.75 : 0;
+    return this.head.addScaledVector(new THREE.Vector3(Math.sin(this.look), -drop / 1.5, -Math.cos(this.look)), 1.5);
   }
 }
 

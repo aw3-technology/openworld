@@ -2,6 +2,25 @@ import * as THREE from 'three';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 
+/**
+ * Which rooms are lit, from any distance. Close up it's one room at a time. Further off, where a room
+ * is smaller than a pixel, neighbours join into groups that are always a few pixels wide, so towns
+ * twinkle without crawling and the same building looks the same however it's drawn.
+ */
+export const LIT_ROOMS = `
+  float wHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+  float litGroup(vec2 room, vec2 level, float seed, float chance) {
+    float id = wHash(vec3(floor(room / exp2(level)), seed + dot(level, vec2(7.0, 3.0))));
+    return level.x + level.y < 0.5 ? step(1.0 - chance, id) : chance * mix(0.45, pow(id, 4.0) * 5.0, 0.8);
+  }
+  float litRooms(vec2 room, vec2 size, float seed, float chance) {
+    // Across and up are grouped apart, since a wall seen side-on squeezes only one of them.
+    vec2 level = clamp(log2(size * 2.4), 0.0, 9.0); vec2 at = floor(level); vec2 t = smoothstep(0.55, 1.0, fract(level));
+    return mix(
+      mix(litGroup(room, at, seed, chance), litGroup(room, at + vec2(1.0, 0.0), seed, chance), t.x),
+      mix(litGroup(room, at + vec2(0.0, 1.0), seed, chance), litGroup(room, at + 1.0, seed, chance), t.x), t.y);
+  }`;
+
 export interface FacadeUniforms {
   night: { value: number };
   /** Share of rooms still lit, 0 to 1. */
@@ -29,7 +48,7 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
         varying vec4 vWall; varying vec3 vSpot; varying vec3 vOut;
         uniform float uNight, uAwake; uniform vec3 uTop, uHorizon; uniform sampler2D uNoise;
         ${SURFACE_GLSL}
-        float wHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+        ${LIT_ROOMS}
         float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
         float line(float x, float at, float half_, float w) { return 1.0 - smoothstep(half_, half_ + w * 1.5, abs(x - at)); }
 
@@ -241,7 +260,7 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           vec3 blindColor = vec3(0.70, 0.67, 0.61) * (0.86 + 0.14 * step(0.5, fract(f.y * 26.0)));
           inside = seen * day * 0.16 + (seen * 1.5 + glow * 3.0) * lit * lampColor * uNight;
           inside = mix(inside, blindColor * (day * 0.42 + lit * lampColor * uNight * 0.95), blind);
-          vec3 far = vec3(0.06) * day + lampColor * chance * 0.95 * uNight;
+          vec3 far = vec3(0.06) * day + lampColor * litRooms(roomPos + 0.0001, fwidth(roomPos), seed, chance) * 1.25 * uNight;
           inside = mix(far, inside, shown);
           if (style > 0.5 && style < 1.5 && shopFloor < 0.5) inside *= mix(1.0, 0.12, band(f.y, 0.0, 0.17, w.y));
 

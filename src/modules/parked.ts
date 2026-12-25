@@ -3,14 +3,11 @@ import { square } from '../geo/geometry.ts';
 import type { Point } from '../geo/types.ts';
 import { moverMaterial } from '../scene/shapes.ts';
 import { hash, type Lane } from '../sim/movers.ts';
-import { modelOf } from './garage.ts';
-import { type CarKind, farCar } from './vehicles.ts';
+import { anyParked, carGeometry, type CarKind, carSize, farCar, livery, midCar, PARKED_KINDS } from './cars.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
 
-const KINDS = ['sedan', 'suv', 'hatch', 'pickup', 'classic', 'sports', 'van'];
-const SHARE = [0.27, 0.27, 0.2, 0.1, 0.03, 0.05, 0.08];
-const PAINT = ['#f1f2f3', '#24282e', '#8b939c', '#c8ccd0', '#33527f', '#8f2c27', '#4b5a4f', '#d9d2c3', '#1d3a4a'].map((c) => new THREE.Color(c));
+const PAINT = ['#f1f2f3', '#24282e', '#8b939c', '#c8ccd0', '#33527f', '#8f2c27', '#4b5a4f', '#d9d2c3', '#1d3a4a', '#b9a88a', '#6f7f8c', '#274a3b', '#a8431f', '#5c6670'].map((c) => new THREE.Color(c));
 
 export interface ParkedCar {
   kind: string;
@@ -27,7 +24,7 @@ export class Parked implements Layer {
   /** Kerbs come as six numbers each: from, to, and the way out of the street. */
   constructor(kerbs: Float32Array, keepClear: Point[], site: Site, lanes: Lane[] = []) {
     this.site = site;
-    const spots = new Map<string, Spot[]>(KINDS.map((k) => [k, []]));
+    const spots = new Map<CarKind, Spot[]>(PARKED_KINDS.map((k) => [k, []]));
     const clear = new Map<string, Point[]>();
     for (const p of keepClear) {
       const key = `${Math.floor(p[0] / 20)},${Math.floor(p[1] / 20)}`;
@@ -64,21 +61,22 @@ export class Parked implements Layer {
         if (blocked(e, n) || inLane(e, n, [(bx - ax) / len, (by - ay) / len])) continue;
         // Park facing the way traffic runs on that side.
         const turn = Math.atan2(nx, -ny) + (hash(seed + 3) - 0.5) * 0.05;
-        let r = hash(seed + 1);
-        const kind = KINDS[Math.max(0, SHARE.findIndex((s) => (r -= s) < 0))];
-        const spot: Spot = { east: e, north: n, up: site.ground(e, n) + 0.2, turn, tint: PAINT[Math.floor(hash(seed + 2) * PAINT.length)] };
+        const kind = PARKED_KINDS[anyParked(hash(seed + 1))];
+        const own = livery(kind);
+        const spot: Spot = { east: e, north: n, up: site.ground(e, n) + 0.2, turn, tint: own ? new THREE.Color(own) : PAINT[Math.floor(hash(seed + 2) * PAINT.length)] };
         spots.get(kind)!.push(spot);
         this.index({ kind, spot });
       }
     }
-    for (const [kind, list] of spots) {
-      const max = 90;
+    for (const kind of PARKED_KINDS) {
+      const list = spots.get(kind)!;
       // Nobody's in them, so their lights are off.
       const material = moverMaterial({ value: 0 });
-      const pools = [{ geometry: modelOf(kind).shape(), from: 0, range: 55 }, { geometry: farCar(kind as CarKind), from: 55, range: 300 }].map(({ geometry, from, range }) => {
+      const pools = ([[carGeometry, 0, 14, 6], [midCar, 14, 55, 30], [farCar, 55, 300, 70]] as const).map(([shape, from, range, max]) => {
+        const geometry = shape(kind);
         geometry.setAttribute('coat', new THREE.InstancedBufferAttribute(new Float32Array(max * 4).fill(1), 4));
         geometry.setAttribute('stride', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
-        return new Scatter(list, [{ geometry, material }], { from, range, max, step: 8 });
+        return new Scatter(list, [{ geometry, material }], { from, range, max, step: range < 20 ? 2 : 8 });
       });
       this.pools.set(kind, pools);
       this.object.add(...pools.map((p) => p.object));
@@ -116,11 +114,12 @@ export class Parked implements Layer {
   }
   /** Whether a spot is inside a parked car. */
   hits(east: number, north: number): boolean {
-    const car = this.nearest(east, north, 2.6);
+    const car = this.nearest(east, north, 3.2);
     if (!car) return false;
+    const [long, wide] = carSize(car.kind as CarKind);
     const [de, dn] = [east - car.spot.east, north - car.spot.north];
     const t = car.spot.turn ?? 0;
-    return Math.abs(de * Math.cos(t) + dn * Math.sin(t)) < 2.35 && Math.abs(dn * Math.cos(t) - de * Math.sin(t)) < 0.95;
+    return Math.abs(de * Math.cos(t) + dn * Math.sin(t)) < long && Math.abs(dn * Math.cos(t) - de * Math.sin(t)) < wide;
   }
   update(now: Moment) {
     for (const p of this.pools.values()) for (const q of p) q.update(now);
