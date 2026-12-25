@@ -147,7 +147,7 @@ function tollPlaza({ put, site }: Tools): Made {
   const group = new THREE.Group();
   group.add(put(g, [0, 0], [1, 0], NaN));
   for (const s of [-1, 1]) {
-    const sign = letters('GOLDEN GATE BRIDGE', 15.5, 1.05, site.night, '#f2ead8', '#ffe3ac');
+    const sign = letters('GOLDEN GATE BRIDGE', 15.5, 1.05, site.night, '#a83a26', '#ffe3ac');
     // They stand along the roof, clear of the lane signals.
     sign.position.set(s * 11.6, 6.55, s * 2.6);
     if (s < 0) sign.rotation.y = PI;
