@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLUB, layOutClub } from '../src/modules/club.ts';
-import { HallWalk, type Spot } from '../src/scene/hall.ts';
+import { HallWalk, OPEN_SKY, type Spot } from '../src/scene/hall.ts';
 
 layOutClub({ put() {}, glass: [], boards: { add() {} } });
 
@@ -51,6 +51,11 @@ describe('the Officers’ Club', () => {
   });
   it('puts everyone where you can talk to them', () => {
     expect(CLUB.people.filter((p) => !floors[p.level].near(p.at, 2.3)).map((p) => `${p.role} on ${p.level} at ${p.at}`)).toEqual([]);
+  });
+  it('is open to the sky in the courtyard, on the patio and on the terrace, and nowhere else', () => {
+    const open = (level: number, x: number, z: number) => CLUB.ceiling(level, ...from(x, z)) >= OPEN_SKY;
+    expect([open(0, 0, 18), open(0, -16, 22), open(1, 0, 23)]).toEqual([true, true, true]);
+    expect([open(0, 0, 5), open(0, 9, 4), open(0, 7, 18), open(0, 20, 18), open(0, -16, 7), open(0, 0, 26), open(1, 0, 30)]).toEqual(Array(7).fill(false));
   });
   it('keeps you inside its walls', () => {
     expect(floors[0].spots.filter(([x, z]) => Math.abs(x) > 28.3 || z < -20 || z > 18.6).slice(0, 3)).toEqual([]);

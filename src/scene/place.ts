@@ -489,8 +489,11 @@ export class PlaceScene {
     this.trim?.open(gone);
     this.landmarks.open(parts.map((p) => p.building.id.split('#')[0]));
     this.scene.add(inside.object);
+    this.within = inside;
     return inside;
   }
+  /** The building you're in, which keeps the rain off. */
+  private within: Indoors | null = null;
   /** The highest ground a building stands on, so the street never shows through its floor. */
   private hallFloor(plan: HallPlan): number {
     const walk = new HallWalk(plan);
@@ -513,6 +516,7 @@ export class PlaceScene {
     return Math.max(this.floor(...from), Math.min(top, Math.max(solid.top, ...parts.map((p) => p.top)) - 3));
   }
   leave(inside: Indoors) {
+    this.within = null;
     inside.dispose();
     for (const { mesh, from, was } of this.hidden) {
       const faces = mesh.geometry.getIndex()!;
@@ -1055,7 +1059,9 @@ export class PlaceScene {
     fog.far = Math.min(this.far ? 9000 : 3200, seen);
     fog.near = fog.far * 0.12;
 
-    this.rain.visible = (weather?.rain ?? 0) > 0;
+    const { x, z } = this.camera.position;
+    const roofed = this.within instanceof Hall ? this.within.roofed(x, -z) : !!this.within;
+    this.rain.visible = (weather?.rain ?? 0) > 0 && !roofed;
     this.rain.position.copy(this.camera.position);
     this.rainFall.value = (performance.now() / 1000) % 1000;
     this.waves.value = (performance.now() / 1000) % 3600;
