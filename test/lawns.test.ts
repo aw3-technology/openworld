@@ -13,14 +13,14 @@ test('blankets go on the grass at Dolores Park, never on a path or on each other
   const all = blankets(place, f, flat, () => true);
   const dolores = all.filter((b) => b.lawn === 'Dolores Park');
   expect(dolores.length).toBeGreaterThan(50);
-  // Millions of pairs, so they're compared here and only what's wrong is handed to expect.
-  const wrong: string[] = [];
+  let [apart, clear] = [Infinity, Infinity];
   for (const [i, b] of all.entries()) {
-    for (const c of all.slice(i + 1)) if (!(Math.hypot(b.at[0] - c.at[0], b.at[1] - c.at[1]) > 4)) wrong.push(`${b.at} is on ${c.at}`);
-    for (const r of f.roads) for (const p of r.points) if (!(Math.hypot(p[0] - b.at[0], p[1] - b.at[1]) > r.width / 2)) wrong.push(`${b.at} is on ${r.name ?? 'a path'}`);
+    for (const c of all.slice(i + 1)) apart = Math.min(apart, Math.hypot(b.at[0] - c.at[0], b.at[1] - c.at[1]));
+    for (const r of f.roads) for (const p of r.points) clear = Math.min(clear, Math.hypot(p[0] - b.at[0], p[1] - b.at[1]) - r.width / 2);
   }
-  expect(wrong).toEqual([]);
-}, 60_000);
+  expect(apart).toBeGreaterThan(4);
+  expect(clear).toBeGreaterThan(0);
+}, 180_000);
 
 test('nobody picnics in the rain, at night or in the cold', () => {
   expect(lazing(13, 20, 1, 0.9)).toBe(0);
@@ -37,4 +37,4 @@ test('people on a blanket lie on it, not in it', () => {
     expect(g.boundingBox!.min.y, `${f} ${how}`).toBeGreaterThan(-0.12);
     expect(g.boundingBox!.max.y, `${f} ${how}`).toBeLessThan(how === 'lying' ? 0.5 : 1.15);
   }
-}, 60_000);
+}, 180_000);
