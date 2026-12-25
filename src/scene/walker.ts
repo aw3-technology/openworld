@@ -236,7 +236,7 @@ export class Walker {
       const [e, n] = [this.east + f[0] * long * a + r[0] * wide * b, this.north + f[1] * long * a + r[1] * wide * b];
       const low = this.world.under(e, n, this.stood);
       if (low > this.world.ground(e, n) + 0.5) return low + 0.02;
-      return this.world.floor(e, n) + (this.world.pavement(e, n) ? 0 : 0.155);
+      return this.world.floor(e, n);
     }) as Corners;
   }
   get skating() {
@@ -743,7 +743,7 @@ export class Walker {
     this.landed += dt;
     this.inside?.update(this.east, this.north, dt);
     if (this.inside || this.seated) this.step = 0.01;
-    else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.155) - this.step) * Math.min(1, dt * 14);
+    else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor - this.step) * Math.min(1, dt * 14);
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
     const rise = (k: number) => (this.travel === 'fly' ? this.world.ground(this.east + de * k, this.north + dn * k) : this.world.under(this.east + de * k, this.north + dn * k, this.stood));

@@ -44,7 +44,7 @@ import { depth, type Outline, Posts, type Round, row } from '../sim/posts.ts';
 import { aside, Queue } from '../sim/queue.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
-import { lanesOf } from '../modules/fronts.ts';
+import { lanesOf, roadTop } from '../modules/fronts.ts';
 import { Meadow, Trees, wild } from '../modules/flora.ts';
 import { cross, crossings, drive, flows, inLanes } from '../sim/flow.ts';
 import { bustle, hash, keepOff, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
@@ -230,6 +230,7 @@ export class PlaceScene {
   private *fill(f: Features, city: City, details: Details | null, trees: StreetTrees | null, far: Far | null): Generator<void> {
     const { place } = this;
     let signs: Signs | null = null;
+    this.road = roadTop(f);
     this.indexPavements();
     if (place.id === 'downtown-san-francisco') {
       const { seats, people, blocks } = hillstonePatio;
@@ -427,8 +428,10 @@ export class PlaceScene {
   }
   /** Height underfoot, on top of any pavement. */
   floor(east: number, north: number): number {
-    return this.ground(east, north) + (this.pavement(east, north) ? this.slopes.height([east, north]) : 0.1);
+    return this.ground(east, north) + (this.pavement(east, north) ? this.slopes.height([east, north]) : Math.max(0.1, this.road(east, north)));
   }
+  /** How high the road is drawn, set once there are roads. */
+  private road: (east: number, north: number) => number = () => 0;
   private indexPavements() {
     const [c, r] = [this.city.corners, this.city.ramps];
     this.slopes = new Slopes(Array.from({ length: r.length / 4 }, (_, i) => ({ at: [r[i * 4], r[i * 4 + 1]], n: [r[i * 4 + 2], r[i * 4 + 3]] })));

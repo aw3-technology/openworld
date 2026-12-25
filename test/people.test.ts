@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { figureGeometry, FIGURES, seated } from '../src/modules/figures.ts';
 import { BODY, HEAD, LID, RIDING, SEATED } from '../src/modules/joints.ts';
 import { ROLES } from '../src/modules/roles.ts';
+import { roadTop } from '../src/modules/fronts.ts';
 import { keepOff } from '../src/sim/movers.ts';
 
 const everyone = [...FIGURES, ...Object.values(ROLES).map((r) => r.figure)];
@@ -33,4 +34,13 @@ test('a path that strays into the road is moved over the kerb, and one that cros
   const [beside, across] = keepOff([path([[0, 0.5], [20, 0.5]]), path([[0, -5], [0, 5]])], astray, kerb);
   expect(beside.points.every(([, n]) => n === -1)).toBe(true);
   expect(across.points).toEqual([[0, -5], [0, 5]]);
+});
+
+test('people stand on the road as it is drawn, not under it', () => {
+  const road = (kind: string, points: [number, number][]) => ({ kind, width: 10, points });
+  const top = roadTop({ roads: [road('street', [[0, 0], [100, 0]]), road('major', [[50, -50], [50, 50]]), road('path', [[0, 20], [100, 20]])] } as unknown as Parameters<typeof roadTop>[0]);
+  expect(top(10, 0)).toBe(0.2);
+  expect(top(50, 2)).toBe(0.25);
+  expect(top(10, 6)).toBe(0);
+  expect(top(10, 20)).toBe(0);
 });
