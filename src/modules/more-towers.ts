@@ -1,6 +1,6 @@
 import type { Point } from '../geo/types.ts';
 import { grown, type Look, outward, rect, type Shell } from './shell.ts';
-import { circle, floors, LOBBY, type Parts, PLANT, plant, ROOF } from './tower-parts.ts';
+import { circle, finials, floors, LOBBY, type Parts, PLANT, plant, ROOF } from './tower-parts.ts';
 
 /** More of the towers in towers.ts, each in its own frame with its outline from the map. */
 
@@ -222,4 +222,175 @@ export function hilton({ always, near }: Parts) {
   for (const y of [WIDE - 0.3, 143.7, TOP - 0.6]) near.ledge(crown, y, 0.3, 0.7, METAL);
   near.ribs([[crown, WIDE], [crown, TOP]], 0.3, 0.22, METAL, { bay: 3.7 });
   near.box(-9, 3, -14, 8, TOP - 1, TOP + 3.2, PLANT);
+}
+
+/** Off-white stone round black windows, as both towers of One Market Plaza are. */
+const market1 = (ring: Point[], top: number, seed: number) => ({ always, near }: Parts) => {
+  const STONE: Look = { wall: '#d6d2c8' };
+  const WALL: Look = { wall: '#cbc7bd', glass: '#59646b', pane: [0.17, 0.83, 0.2, 0.84], lit: 0.38, mirror: 0.2 };
+  always.skin([[ring, 9], [ring, top - 7]], WALL, { bay: 1.75, floor: 3.9, seed });
+  always.tier(ring, top - 7, top, { ...STONE, glass: '#3f4548', pane: [0.24, 0.76, 0.1, 0.84], lit: 0, mirror: 0.03 }, ROOF, { bay: 1.75, floor: 7 });
+  const hall = grown(ring, -2.4);
+  always.skin([[hall, -4], [hall, 9]], LOBBY, { bay: 3.5, floor: 9, from: 0 });
+  always.cap(ring, 9, STONE, true);
+  always.ribs([[ring, -4], [ring, 9.1]], 1.1, 0.02, STONE, { bay: 7 });
+  near.ribs([[ring, 9], [ring, top + 0.3]], 0.6, 0.42, STONE, { bay: 1.75 });
+  near.ledge(ring, top - 7.4, 0.5, 0.5, STONE);
+  plant(near, [-12, 12, -8, 8], top - 1, 3);
+};
+export const spear = market1(rect(-25.9, 25.9, -17.1, 17.5), 172, 171);
+export const steuart = market1(rect(-21.7, 21.7, -16.9, 16.9), 111, 172);
+
+/** One Front Street: aluminium and black glass whose rounded corners roll back from Market Street, then climb away in decks. */
+export function front1({ always, near }: Parts) {
+  const METAL: Look = { wall: '#b5b7b7', shine: 0.4 };
+  const WALL: Look = { wall: '#a8abab', shine: 0.35, glass: '#5b666d', pane: [0.03, 0.97, 0.4, 0.98], lit: 0.4, mirror: 0.24 };
+  const front: Point[] = [[-20.3, -11.1], [-7.1, -28.5], [-2.3, -28.7], [-1.5, -28.3], [-1, -27.6], [-0.7, -27.1], [-0.7, -23.2], [3.2, -23.3], [3.7, -23], [4.4, -22.6], [4.7, -22], [4.9, -18.3], [9.2, -18.4], [9.7, -18.2], [10.4, -17.8], [10.7, -17.1], [10.8, -13.8], [15.5, -13.8], [16.1, -13.6], [16.7, -13.2], [17, -12.6], [17, -8.9], [21.7, -8.9], [22.2, -8.7], [22.9, -8.3], [23.2, -7.6]];
+  const ring = (back: number): Point[] => [...front.map(([x, y]): Point => [x, y + back]), [23, 26.1], [-20.4, 26.1]];
+  const o = { bay: 1.4, floor: 4.1, from: 0 };
+  let from = 8.2;
+  [147.6, 151.7, 155.8, 159.9, 164, 171].forEach((top, k) => {
+    const r = ring(k * 4);
+    always.skin([[r, from], [r, top]], k < 5 ? WALL : METAL, { ...o, seed: 181 });
+    always.cap(r, top - 0.9, ROOF);
+    near.ledge(r, top - 0.7, 0.2, 0.8, METAL);
+    from = top - 1;
+  });
+  const hall = ring(2.5);
+  always.skin([[hall, -4], [hall, 8.2]], LOBBY, { bay: 2.8, floor: 8.2, from: 0 });
+  always.cap(ring(0), 8.2, METAL, true);
+  floors(near, () => ring(0), 8.3, 147, 4.1, 0.14, 0.24, METAL);
+}
+
+/** First Market Tower: piers that run unbroken from the plaza to the roof. */
+export function firstMarket({ always, near }: Parts) {
+  const PIER: Look = { wall: '#aaa59b' };
+  const WALL: Look = { wall: '#77756f', glass: '#66727a', pane: [0.18, 0.82, 0.26, 0.96], lit: 0.4, mirror: 0.22 };
+  const ring = rect(-24.4, 24.4, -28.7, 28.7);
+  always.skin([[ring, 9], [ring, 160]], WALL, { bay: 2.1, floor: 4, seed: 191 });
+  always.tier(ring, 160, 169, { wall: '#7d7a74', glass: '#40464a', pane: [0.2, 0.8, 0.06, 0.9], lit: 0, mirror: 0.03 }, ROOF, { bay: 2.1, floor: 9 });
+  const hall = grown(ring, -3);
+  always.skin([[hall, -4], [hall, 9]], LOBBY, { bay: 4.2, floor: 9, from: 0 });
+  always.cap(ring, 9, PIER, true);
+  always.ribs([[ring, -4], [ring, 169.4]], 1, 0.9, PIER, { bay: 8.2 });
+  near.ribs([[ring, 9], [ring, 169.4]], 0.62, 0.7, PIER, { bay: 2.1 });
+  near.ledge(ring, 168.6, 0.75, 0.9, PIER);
+  plant(near, [-10, 10, -14, 12], 168, 3);
+}
+
+/** McKesson Plaza: strokes of dark granite with cut corners, and dark windows set back between them. */
+export function mckesson({ always, near }: Parts) {
+  const GRANITE: Look = { wall: '#6e6661', shine: 0.12 };
+  const WALL: Look = { wall: '#57504c', glass: '#6b6a68', pane: [0.24, 0.76, 0.2, 0.92], lit: 0.38, mirror: 0.2 };
+  const ring = outward([[-17.6, 12.4], [-13.4, 16.7], [13.6, 16.7], [17.6, 12.5], [17.6, -12.2], [14.2, -16.4], [-13.8, -16.4], [-17.6, -12]]);
+  always.skin([[ring, 8], [ring, 153]], WALL, { bay: 1.75, floor: 4, seed: 201 });
+  always.tier(ring, 152.9, 161, GRANITE, ROOF, { bay: 90 });
+  const hall = grown(ring, -2.2);
+  always.skin([[hall, -5], [hall, 8]], LOBBY, { bay: 3.5, floor: 8, from: 0 });
+  always.cap(ring, 8, GRANITE, true);
+  always.ribs([[ring, -5], [ring, 161.3]], 0.85, 0.7, GRANITE, { bay: 5.25 });
+  near.ribs([[ring, 8], [ring, 161.3]], 0.7, 0.55, GRANITE, { bay: 1.75 });
+  plant(near, [-8, 8, -7, 7], 160, 2.6);
+}
+
+/** One Montgomery Tower: two tones of red granite round square black windows, in blocks of four. */
+export function montgomery1({ always, near }: Parts) {
+  const PALE: Look = { wall: '#bd9486' };
+  const DEEP: Look = { wall: '#a16f60' };
+  const BLACK: Look = { wall: '#35322f', shine: 0.2 };
+  const WALL: Look = { wall: '#b58b7d', glass: '#4f575c', pane: [0.11, 0.89, 0.14, 0.86], bars: 2, lit: 0.38, mirror: 0.22 };
+  const ring = outward([[-24.7, 19], [24.8, 19], [27.2, 16.7], [27, -16.4], [24.4, -19], [-25.3, -19], [-27.6, -16.7], [-26.9, 16.7]]);
+  const corners = [1, 3, 5, 7];
+  const o = { bay: 4.13, floor: 4, seed: 211 };
+  always.skin([[ring, 8], [ring, 148]], WALL, { ...o, gaps: corners });
+  always.skin([[ring, 8], [ring, 148]], DEEP, { bay: 90, gaps: [0, 2, 4, 6] });
+  always.tier(ring, 148, 152, DEEP, ROOF, { bay: 90 });
+  always.skin([[ring, -5], [ring, 8]], { ...BLACK, glass: '#dcc3a0', pane: [0.1, 0.9, 0.08, 0.8], lit: 0.34, mirror: 0.24, kind: 'steady' }, { bay: 4.13, floor: 8, from: 0 });
+  near.ledge(ring, 7.6, 0.3, 0.7, BLACK);
+  near.ledge(ring, 147.6, 0.25, 0.7, PALE);
+  near.ledge(ring, 151.4, 0.4, 0.8, DEEP);
+  near.ribs([[ring, 8], [ring, 148]], 0.5, 0.18, PALE, { bay: 4.13, only: (i) => !corners.includes(i) });
+  floors(near, () => ring, 8.2, 148, 4, 0.1, 0.5, PALE, corners);
+  plant(near, [-12, 14, -8, 8], 151, 3);
+}
+
+/** The Mark Hopkins on Nob Hill: a tower turned to face the corner between two wings, with a bar walled in glass on top. */
+export function hopkins({ always, near }: Parts) {
+  const TRIM: Look = { wall: '#dccfb6' };
+  const WALL: Look = { wall: '#c9b799', glass: '#77827f', pane: [0.27, 0.73, 0.2, 0.76], bars: 2, lit: 0.36, mirror: 0.14 };
+  const TILE: Look = { wall: '#96583f' };
+  const o = { bay: 2.9, floor: 3.5, from: 0 };
+  const tower = outward([[-1.1, 16.7], [1.2, 16.7], [13.1, 5.2], [13.1, 3], [-3.5, -14.1], [-6, -14.2], [-17.9, -2.7], [-17.9, -0.5]]);
+  const wings = [
+    outward([[-22.7, -0.5], [-22.7, -29.1], [-3.5, -29.1], [-3.5, -14.1], [-6, -14.2], [-17.9, -2.7], [-17.9, -0.5]]),
+    outward([[-1.1, 21.9], [29.4, 21.9], [29.4, 3], [13.1, 3], [13.1, 5.2], [1.2, 16.7], [-1.1, 16.7]]),
+  ];
+  wings.forEach((ring, i) => {
+    always.tier(ring, -6, 66, WALL, ROOF, { ...o, seed: 221 + i });
+    near.ledge(ring, 15, 0.4, 0.6, TRIM);
+    near.ledge(ring, 58.6, 0.4, 0.6, TRIM);
+    near.ledge(ring, 65.2, 0.9, 1, TRIM);
+    finials(near, ring, 66.2, 2.2, 6.4, TRIM);
+  });
+  always.skin([[tower, -6], [tower, 77]], WALL, { ...o, seed: 223 });
+  const lounge = grown(tower, -0.6);
+  always.skin([[lounge, 77], [lounge, 82]], { ...TRIM, glass: '#e2c492', pane: [0.05, 0.95, 0.08, 0.92], lit: 0.4, mirror: 0.24, kind: 'steady' }, { bay: 2.9, floor: 5 });
+  always.cap(tower, 77, TRIM);
+  always.cap(lounge, 82.4, ROOF);
+  // Drawn in towards the middle, since its cut corners are too short to be moved inwards.
+  const drawn = (k: number) => tower.map(([x, y]): Point => [-2.4 + (x + 2.4) * k, 1.3 + (y - 1.3) * k]);
+  const top = drawn(0.68);
+  always.skin([[top, 82], [top, 88]], WALL, { bay: 2.9, floor: 6, seed: 224 });
+  always.skin([[drawn(0.73), 88], [drawn(0.2), 93]], TILE, { bay: 90 });
+  always.cap(drawn(0.2), 93, TILE);
+  always.cap(drawn(0.73), 88, TRIM, true);
+  always.cap(top, 87.9, ROOF);
+  for (const [r, y] of [[tower, 66.4], [tower, 76.3], [lounge, 82], [top, 87.5]] as const) near.ledge(r, y, 0.6, 0.7, TRIM);
+  finials(near, tower, 77, 2.4, 5.4, TRIM);
+}
+
+/** The McAllister Tower: brick that steps back as it climbs, round what was the Sky Room. */
+export function mcallister({ always, near }: Parts) {
+  const TRIM: Look = { wall: '#d8c8aa' };
+  const WALL: Look = { wall: '#bfa988', glass: '#78807f', pane: [0.27, 0.73, 0.2, 0.76], lit: 0.38, mirror: 0.14 };
+  const at = (by: number) => rect(-11.3 + by, 11.3 - by, -11.5 + by, 11.4 - by);
+  const stages = [[0, -5, 74], [1.5, 73, 84], [3, 89, 97], [4.7, 96, 104], [6.6, 103, 109]];
+  stages.forEach(([by, y0, y1], i) => {
+    const ring = at(by);
+    always.tier(ring, y0, y1, WALL, ROOF, { bay: 2.25, floor: 3.6, from: 0, seed: 231 + i });
+    near.ribs([[ring, Math.max(0, y0)], [ring, y1 + 0.8]], 0.55, 0.42, TRIM, { bay: 2.25 });
+    near.ledge(ring, y1 - 0.8, 0.45, 0.7, TRIM);
+    finials(near, ring, y1, 2.6, 4.5, TRIM);
+  });
+  // The Sky Room, with plate glass on every side.
+  always.skin([[at(1.9), 84], [at(1.9), 89.4]], { ...TRIM, glass: '#e2c492', pane: [0.06, 0.94, 0.08, 0.92], lit: 0.38, mirror: 0.22, kind: 'steady' }, { bay: 3.1, floor: 5.4 });
+  always.cap(at(1.9), 89.4, ROOF);
+  always.skin([[at(7.4), 108.5], [at(10.4), 114]], { wall: '#8c7a62' }, { bay: 90 });
+  always.cap(at(10.4), 114, ROOF);
+  // Three pointed arches where the church had its door.
+  for (const x of [-5.6, 0, 5.6]) {
+    near.box(x - 1.7, x + 1.7, -11.8, -11.4, 0, 6.4, { ...TRIM, glass: '#e0c498', pane: [0.12, 0.88, 0.02, 0.98], lit: 0.34, mirror: 0.2, kind: 'steady' });
+    near.beam([x - 1.9, 6.2, 11.9], [x, 9.4, 11.9], 0.5, TRIM);
+    near.beam([x + 1.9, 6.2, 11.9], [x, 9.4, 11.9], 0.5, TRIM);
+  }
+}
+
+/** The Hunter-Dulin Building: pale wings round a court, under a steep French roof. */
+export function hunter({ always, near }: Parts) {
+  const TRIM: Look = { wall: '#ddd3bf' };
+  const WALL: Look = { wall: '#cdc1aa', glass: '#788283', pane: [0.26, 0.74, 0.2, 0.76], lit: 0.36, mirror: 0.14 };
+  const SLATE: Look = { wall: '#6d6a62' };
+  const ring = outward([[-24.8, 16.7], [24.8, 16.7], [24.8, -16.7], [11.5, -16.7], [11.5, -2.2], [-5.4, -2.2], [-5.4, -16.7], [-24.8, -16.7]]);
+  always.skin([[ring, -5], [ring, 78]], WALL, { bay: 2.2, floor: 3.7, from: 0, seed: 241 });
+  always.cap(ring, 78, TRIM);
+  always.skin([[grown(ring, -0.5), 78], [grown(ring, -3.4), 87], [grown(ring, -5.6), 92]], SLATE, { bay: 90 });
+  // Dormers along the foot of the roof.
+  const dormer = grown(ring, -0.9);
+  near.ribs([[dormer, 78], [dormer, 81.8], [grown(ring, -2.4), 83]], 1.5, 0.75, TRIM, { bay: 4.4, only: (_i, k) => k > 0 });
+  near.ribs([[dormer, 78.7], [dormer, 81.2]], 0.95, 0.8, { wall: '#454b4d', shine: 0.3 }, { bay: 4.4, only: (_i, k) => k > 0 });
+  always.cap(grown(ring, -5.6), 92, ROOF);
+  near.ribs([[ring, 11], [ring, 68]], 0.6, 0.3, TRIM, { bay: 2.2 });
+  for (const [y, out] of [[10.4, 0.5], [67.4, 0.5], [76.8, 1.2]]) near.ledge(ring, y, out, 0.9, TRIM);
+  finials(near, ring, 77.8, 3, 6.6, TRIM);
+  near.ledge(grown(ring, -5.6), 91.7, 0.2, 0.9, { wall: '#7f9a8a' });
 }
