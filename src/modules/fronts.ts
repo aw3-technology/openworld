@@ -154,13 +154,13 @@ export function inBlocks(pieces: { at: Point; geos: Geo[] }[], material: THREE.M
   return group;
 }
 
-/** Tells whether a spot is in a street or lane, so nothing built onto a wall ends up in the traffic. */
+/** Tells whether a spot is in a street, a lane or on tram tracks, so nothing built onto a wall ends up in the traffic. */
 export function lanesOf(features: Features): (e: number, n: number) => boolean {
   // Kept by the 40 m squares they cross.
   const lanes = new Map<string, { a: Point; b: Point; half: number }[]>();
   const square = (e: number, n: number) => `${Math.floor(e / 40)},${Math.floor(n / 40)}`;
   for (const r of features.roads) {
-    if (!['street', 'major', 'service'].includes(r.kind)) continue;
+    if (!['street', 'major', 'service', 'rail'].includes(r.kind)) continue;
     for (const [i, b] of r.points.entries()) {
       if (!i) continue;
       const a = r.points[i - 1];

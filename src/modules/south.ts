@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
-import { type Board, Boards, inBlocks } from './fronts.ts';
+import { type Board, Boards, inBlocks, lanesOf } from './fronts.ts';
 import { box, cornice, drum, type Geo, gable, lancet, letters, type Made, rose, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
 import { row } from './villages.ts';
@@ -229,8 +229,10 @@ function dolores(t: Tools): Made {
       spots.push(at);
     }
   }
-  // And a double row along the park's own walks.
-  for (let k = 0; k < 9; k++) spots.push([-690 + k * 21, 1290 - k * 1.5], [-520 - k * 0.8, 1010 + k * 30]);
+  // And a double row along the park's own walks, on the grass and never in the streets around it.
+  const inLane = lanesOf(features);
+  const onGrass = ([e, n]: Point, r: number) => ![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([x, y]) => inLane(e + x, n + y) || site.pavement(e + x, n + y));
+  for (let k = 0; k < 9; k++) spots.push(...([[-690 + k * 21, 1290 - k * 1.5], [-520 - k * 0.8, 1010 + k * 30]] as Point[]).filter((q) => onGrass(q, 1)));
   const palms = new THREE.InstancedMesh(one.geometry, stone, spots.length);
   const m = new THREE.Matrix4();
   spots.forEach((p, k) => palms.setMatrixAt(k, m.makeRotationY(k * 1.7).scale(new THREE.Vector3().setScalar(0.85 + chance(k) * 0.4)).setPosition(p[0], site.ground(...p) - 0.3, -p[1])));
@@ -242,7 +244,7 @@ function dolores(t: Tools): Made {
   const skin = ['#8d5a3c', '#c68e66', '#e6b893', '#5f3b28', '#f0cdb0'];
   for (let k = 0; k < 84; k++) {
     const at: Point = [-705 + chance(k * 3) * 160, 990 + chance(k * 7) * 270];
-    if (features.buildings.some((b) => Math.hypot(b.rings[0][0][0] - at[0], b.rings[0][0][1] - at[1]) < 16)) continue;
+    if (!onGrass(at, 2.5) || features.buildings.some((b) => Math.hypot(b.rings[0][0][0] - at[0], b.rings[0][0][1] - at[1]) < 16)) continue;
     const e = 1.2;
     const [dx, dy] = [(site.ground(at[0] + e, at[1]) - site.ground(at[0] - e, at[1])) / (2 * e), (site.ground(at[0], at[1] + e) - site.ground(at[0], at[1] - e)) / (2 * e)];
     // Laid along the slope, and spun first so it stays flat to the grass.
