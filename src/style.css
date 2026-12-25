@@ -404,6 +404,11 @@ dialog p { margin-top: 0.4rem; color: var(--soft); }
 #results button:hover, #results button:focus-visible { background: var(--fill); }
 .picked { position: absolute; left: 1.3rem; bottom: 1.3rem; border-radius: 1.6rem; padding: 1rem 1.25rem 1.15rem; max-width: calc(100% - 2.6rem); }
 .picked h2 { font-size: 1.3rem; padding: 0; }
+.picked p:empty { display: none; }
+.picked .tick { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.picked .tick[hidden] { display: none; }
+.picked .tick input { width: auto; margin: 0; accent-color: var(--sea); }
+#results small { display: block; color: var(--soft); }
 .famous { position: absolute; left: 1.3rem; right: 1.3rem; top: 5.2rem; display: flex; gap: 0.45rem; overflow-x: auto; scrollbar-width: none; padding-block: 0.3rem 0.8rem; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 3rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 3rem), transparent); }
 .famous[hidden], #atlas:has(#results li) .famous { display: none; }
 .famous button { flex: none; font: inherit; text-decoration: none; font-size: 0.92rem; font-weight: 600; color: var(--ink); padding: 0.45rem 0.95rem; border-radius: 999px; background: var(--frost); border: 1px solid var(--edge); box-shadow: var(--lift-small), var(--shine); cursor: pointer; }
