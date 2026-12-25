@@ -56,7 +56,7 @@ interface World {
 
 /** Missions, the map, the garage and finding things: everything there is to do. */
 /** The picture beside each job. */
-const BADGES: Record<string, string> = { taxi: 'taxi', courier: 'bike', fire: 'flame', medic: 'heart', council: 'chat', tour: 'camera', race: 'bike', repair: 'fix', rescue: 'sail', reporter: 'fly', 'tour-chinatown': 'map', 'tour-hill': 'map' };
+const BADGES: Record<string, string> = { taxi: 'taxi', courier: 'bike', fire: 'flame', medic: 'heart', council: 'chat', tour: 'camera', race: 'bike', skate: 'flag', repair: 'fix', rescue: 'sail', reporter: 'fly', 'tour-chinatown': 'map', 'tour-hill': 'map' };
 
 /** Where you've asked to go, which outlives any one district. */
 let bound: { city?: string; at: [number, number]; name: string } | null = null;
@@ -142,6 +142,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   tricks.append(lift);
   walker.skater.onTrick = (name, points) => {
     combo.add(name, points);
+    if (run?.skated(name)) showStep();
     const said = combo.names.slice(-4).join(' + ');
     hint(`${combo.names.length > 4 ? '… + ' : ''}${said}. ${combo.points} points.`, 3000);
   };
@@ -152,6 +153,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   };
   const skate = (dt: number) => {
     const points = combo.update(dt, walker.skater.busy);
+    if (!points) return;
+    if (run?.skated(points)) showStep();
     const best = store.get('skate', 0);
     if (points <= best) return;
     store.set('skate', points);
@@ -380,6 +383,9 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       aim(step.at, step.who);
       report(top, ...said, el('h2', { textContent: step.text }), clock, el('div', { className: 'row' }, button('Give up', stop, 'link')));
       tick();
+    } else if (step.do === 'skate') {
+      aim(null);
+      report(top, ...said, el('h2', { textContent: step.text }), el('div', { className: 'row' }, button('Give up', stop, 'link')));
     } else {
       aim(null);
       report(top, ...said, el('h2', { textContent: step.text }), el('div', { className: 'choices' }, ...step.options.map((o, k) => button(o.label, () => showStep(run?.choose(k) ?? undefined), 'button quiet'))), el('div', { className: 'row' }, button('Give up', stop, 'link')));
@@ -418,7 +424,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   const dialog = $<HTMLDialogElement>('missions');
   function openMissions() {
     const list = $('jobs');
-    list.replaceChildren(...JOBS.filter((job) => !job.only || job.only === place.id).map((job) => el('li', {}, icon(BADGES[job.id] ?? 'flag'), el('h3', { textContent: job.name }), el('p', { textContent: job.about }), button('Start', () => (dialog.close(), startJob(job)), 'button'))));
+    list.replaceChildren(...JOBS.filter((job) => !job.only || [job.only].flat().includes(place.id)).map((job) => el('li', {}, icon(BADGES[job.id] ?? 'flag'), el('h3', { textContent: job.name }), el('p', { textContent: job.about }), button('Start', () => (dialog.close(), startJob(job)), 'button'))));
     $('mine').replaceChildren(
       ...(mine.length ? mine : []).map((m, i) =>
         el('li', {}, el('h3', { textContent: m.title }), el('p', { textContent: `${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}` }),
@@ -492,7 +498,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     $('maker-steps').replaceChildren(
       ...draft.map((s, i) => {
         const text: HTMLInputElement = el('input', { value: s.text, maxLength: 240, oninput: () => (s.text = text.value) });
-        const parts: Node[] = [field(s.do === 'go' ? 'What to do' : 'What to ask', text)];
+        const parts: Node[] = [field(s.do === 'choose' ? 'What to ask' : 'What to do', text)];
         if (s.do === 'go') {
           const by: HTMLSelectElement = el('select', { onchange: () => (by.value ? (s.by = by.value as Way) : delete s.by) }, new Option('Any way', ''), ...Object.entries(WAY).map(([v, t]) => new Option(t[0].toUpperCase() + t.slice(1), v)));
           by.value = s.by ?? '';
@@ -500,7 +506,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
           const stay: HTMLInputElement = el('input', { type: 'number', min: '1', max: '600', placeholder: 'None', value: s.stay ? String(s.stay) : '', oninput: () => (Number(stay.value) >= 1 ? (s.stay = Number(stay.value)) : delete s.stay) });
           const who: HTMLInputElement = el('input', { type: 'checkbox', checked: !!s.who, onchange: () => (who.checked ? (s.who = true) : delete s.who) });
           parts.push(el('div', { className: 'pair' }, field('How to get there', by), field('Seconds allowed', within), field('Seconds to stay', stay)), el('label', { className: 'check' }, who, 'Someone is waiting there'));
-        } else {
+        } else if (s.do === 'choose') {
           s.options.forEach((o, k) => {
             const label: HTMLInputElement = el('input', { value: o.label, maxLength: 80, oninput: () => (o.label = label.value) });
             const reply: HTMLInputElement = el('input', { value: o.reply, maxLength: 240, oninput: () => (o.reply = reply.value) });

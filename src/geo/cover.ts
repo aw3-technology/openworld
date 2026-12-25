@@ -1,5 +1,5 @@
 import { contains, signedArea } from './geometry.ts';
-import type { Building, Cover } from './types.ts';
+import type { Building, Cover, Point } from './types.ts';
 
 /** Metres between points of the grid. */
 export const COVER_STEP = 10;
@@ -48,6 +48,16 @@ export class LandCover {
           if (near.some((x) => near.some((y) => contains(ring, e + x, n + y)))) this.cells[j * this.size + i] = BUILT;
         }
       }
+    }
+    return this;
+  }
+  /** Paves over bare patches that are known to be paved: round each point, out to a distance. */
+  pave(spots: Point[], reach: number): this {
+    const half = (this.size - 1) / 2;
+    for (let k = 0; k < this.cells.length; k++) {
+      if (this.cells[k] !== BARE) continue;
+      const [e, n] = [((k % this.size) - half) * COVER_STEP, (Math.floor(k / this.size) - half) * COVER_STEP];
+      if (spots.some((p) => Math.hypot(p[0] - e, p[1] - n) < reach)) this.cells[k] = BUILT;
     }
     return this;
   }

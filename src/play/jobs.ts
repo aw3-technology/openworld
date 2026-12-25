@@ -1,5 +1,6 @@
 import type { Details, Features, Place, Point } from '../geo/types.ts';
 import type { Mission, Step } from './mission.ts';
+import { PLAZAS } from './spots.ts';
 import { lengthOf, type Streets } from './streets.ts';
 
 /** What jobs are made from. Everything comes from the place's own data, so they work in any city. */
@@ -16,8 +17,8 @@ export interface Job {
   id: string;
   name: string;
   about: string;
-  /** The only place it makes sense in. */
-  only?: string;
+  /** The only places it makes sense in. */
+  only?: string | string[];
   make(town: Town): Mission | null;
 }
 
@@ -242,6 +243,20 @@ export const JOBS: Job[] = [
       return { ...base(t), title: 'Hill race', done: 'What a ride down.', steps: [
         { do: 'go', text: 'Get to the start, at the top of the hill', at: line[0], by: 'bike' },
         ...gates.map((at, i): Step => ({ do: 'go', text: i === gates.length - 1 ? 'Sprint for the finish' : `Gate ${i + 1} of ${gates.length}`, at, by: 'bike', within: Math.round(apart(at, i ? gates[i - 1] : line[0]) / 7 + 18) })),
+      ] };
+    },
+  },
+  {
+    id: 'skate', name: 'Skate session', about: 'Ride to the skate spot and show what you can do', only: Object.keys(PLAZAS),
+    make(t) {
+      const spot = PLAZAS[t.place.id];
+      if (!spot) return null;
+      return { ...base(t), title: 'Skate session', car: 'skateboard', done: `That’s how it’s done. ${spot.name} will remember you.`, steps: [
+        { do: 'go', text: `Skate to ${spot.name}`, at: spot.middle, by: 'bike' },
+        { do: 'skate', text: 'Warm up with a kickflip', land: ['Kickflip'] },
+        { do: 'skate', text: 'Ollie onto a ledge and grind it', land: ['50-50 grind', '5-0 grind', 'Boardslide'] },
+        { do: 'skate', text: 'Lift the nose and roll a manual', land: ['Manual'] },
+        { do: 'skate', text: 'Score 1,500 in one run. Link tricks without stopping, and don’t fall', points: 1500 },
       ] };
     },
   },
