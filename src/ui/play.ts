@@ -5,6 +5,7 @@ import type { LandCover } from '../geo/cover.ts';
 import { cityId, type Far } from '../modules/beyond.ts';
 import { GARAGE, modelOf, wayOf, type Model } from '../modules/garage.ts';
 import { Guide } from '../modules/guide.ts';
+import { gondola } from '../modules/transitcenter.ts';
 import type { ParkedCar } from '../modules/parked.ts';
 import { JOBS as GENERAL, type Job } from '../play/jobs.ts';
 import { TOUR_JOBS } from '../play/tours.ts';
@@ -728,6 +729,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     }
     const outside = walker.ride ? null : table.offer();
     if (outside) return outside;
+    const lift = walker.travel === 'walk' && !walker.ride ? gondola(place, ...here(), walker.aloft) : null;
+    if (lift) return { text: lift.text, act: () => (walker.goTo(...lift.to, lift.look, lift.up), hint(lift.says)) };
     if (who) return { text: `Talk to the ${who.role.title}`, act: () => mobile.chat(who) };
     if (offered) return { text: `Drive this ${modelOf(offered.kind).name.toLowerCase()}`, act: takeParked };
     if (doorway) {

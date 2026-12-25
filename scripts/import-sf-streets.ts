@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import { clipLine, toLocal } from '../src/geo/geometry.ts';
 import { BIKE, parkedDepth } from '../src/geo/street.ts';
 import type { Features, Place, Point, Road, RoadKind } from '../src/geo/types.ts';
-import { closeFans, fitStreets } from './fit-streets.ts';
+import { closeFans, fitStreets, offRoofs } from './fit-streets.ts';
 import { dataset, onMap } from './sf-data.ts';
 
 const { values: a } = parseArgs({ options: { id: { type: 'string' }, keep: { type: 'string', default: './downloads' } } });
@@ -365,6 +365,7 @@ const rest = features.roads.filter((r) => r.kind !== 'major' && r.kind !== 'stre
 features.roads = [...joined, ...rest];
 const fitted = fitStreets(features);
 closeFans(features);
+offRoofs(features);
 const body = Object.entries(features).map(([k, list]) => `"${k}":[\n${(list as unknown[]).map((f) => JSON.stringify(f)).join(',\n')}\n]`).join(',\n');
 writeFileSync(file, `{\n${body}\n}\n`);
 place.sources = [...place.sources.filter((s) => !/kerb/i.test(s)), 'Kerbs, kerb rules and sidewalk widths from the City and County of San Francisco (PDDL)'];

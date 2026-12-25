@@ -19,10 +19,10 @@ export interface Look {
   shine?: number;
   /** How much of a mirror the glass is, seen straight on. */
   mirror?: number;
-  /** Rooms with people in them, a light that stays on in the colour of the glass, or a moving picture. */
-  kind?: 'rooms' | 'steady' | 'picture';
+  /** Rooms with people in them, a light that stays on in the colour of the glass, a moving picture, or metal pierced with a star pattern. */
+  kind?: 'rooms' | 'steady' | 'picture' | 'lattice';
 }
-const KINDS = { rooms: 0, steady: 1, picture: 2 };
+const KINDS = { rooms: 0, steady: 1, picture: 2, lattice: 3 };
 const byte = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
 /** Colours are kept as square roots, which leaves more room for the dark ones. */
 const packed = (color: string) => new THREE.Color(color).toArray().map((v) => byte(Math.sqrt(v)));
@@ -209,7 +209,8 @@ export class Shell {
   }
   box(x0: number, x1: number, y0: number, y1: number, low: number, high: number, look: Look) {
     const r = rect(x0, x1, y0, y1);
-    this.skin([[r, low], [r, high]], look, { bay: 1e6 });
+    // A lamp shines from its sides as well.
+    this.skin([[r, low], [r, high]], look, look.pane ? { bay: Math.min(x1 - x0, y1 - y0), floor: high - low } : { bay: 1e6 });
     this.cap(r, high, look);
     this.cap(r, low, look, true);
   }
@@ -341,6 +342,30 @@ export function shellMaterial(u: ShellUniforms, away = false): THREE.MeshStandar
             lean = (vec2(wHash(vec3(cell, vWall.z + 1.0)), wHash(vec3(cell, vWall.z + 2.0))) - 0.5) * 0.014;
           } else if (kind < 1.5) {
             inside = mix(vec3(0.075), tint * vMake.y * (0.6 + 0.4 * f.y), uNight);
+            // Close by, a hall you can see into: lights in the ceiling, doors along the back and a polished floor.
+            if (near > 0.001 && vTint.a > 0.1 && abs(outward.y) < 0.4) {
+              vec3 d = vec3(dot(look, along3) / 4.5, look.y / 4.5, max(0.03, -dot(look, outward)) / 9.0);
+              float ty = (d.y > 0.0 ? 1.0 - f.y : f.y) / max(abs(d.y), 0.0001);
+              float t = min(ty, 1.0 / d.z); vec3 h = vec3(onWall.x / 4.5, f.y, 0.0) + d * t;
+              float spot = smoothstep(0.17, 0.11, length((fract(vec2(h.x * 1.6, h.z * 4.0)) - 0.5) * vec2(1.0, 1.3)));
+              float door = step(0.62, wHash(vec3(floor(h.x * 0.8), vWall.z, 3.0))) * step(h.y, 0.55) * step(abs(fract(h.x * 0.8) - 0.5), 0.3);
+              float part = t < ty ? (0.5 + 0.55 * h.y * h.y) * (1.0 - 0.7 * door) * (0.86 + 0.14 * step(0.03, fract(h.x * 1.6)))
+                : d.y > 0.0 ? 0.42 + 1.5 * spot : 0.26 + 0.3 * h.z;
+              inside = mix(inside, tint * part * mix(0.13, vMake.y * 1.1, uNight), near);
+            }
+          } else if (kind > 2.5) {
+            // Five sets of parallel strips, a fifth of a turn apart, leave stars and diamonds between them.
+            float metal = 0.0;
+            for (int i = 0; i < 5; i++) {
+              float a = float(i) * 1.256637; float x = dot(g, vec2(cos(a), sin(a))) / 1.9 + 0.2;
+              metal = 1.0 - (1.0 - metal) * (1.0 - share(x, 0.0, 0.11, max(fwidth(x), 0.0002)));
+            }
+            // Fine round holes fill the gaps. Too far off to see, they only darken it a little.
+            vec2 hole = fract(g / 0.16) - 0.5; float each = 1.0 - smoothstep(0.02, 0.07, max(w.x, w.y));
+            float holes = mix(0.4, 1.0 - smoothstep(0.32, 0.4, length(hole)), each) * (1.0 - metal);
+            diffuseColor.rgb *= 1.0 - 0.62 * holes;
+            steady = tint * vMake.y * uNight * holes * (0.45 + 0.55 * smoothstep(13.0, 2.0, g.y));
+            pane = 0.0;
           } else {
             // Points of light behind perforated metal.
             float seen = 1.0 - smoothstep(0.25, 0.8, max(w.x, w.y));

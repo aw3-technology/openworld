@@ -17,6 +17,7 @@ import { Props } from '../modules/props.ts';
 import { Harbor, harborDecks } from '../modules/harbor.ts';
 import { Shore } from '../modules/shore.ts';
 import { openGround } from '../modules/sights.ts';
+import { parkDeck, parkSitters, parkWalks } from '../modules/transitcenter.ts';
 import { OffStreet } from '../geo/street.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
@@ -204,7 +205,7 @@ export class PlaceScene {
   }
 
   private constructor(place: Place, f: Features, terrain: Terrain, city: City, far: Far | null, cover: LandCover) {
-    this.cover = cover;
+    this.cover = cover.clearUnder(f.buildings);
     this.place = place;
     this.far = far;
     this.terrain = terrain;
@@ -243,7 +244,7 @@ export class PlaceScene {
       supports: b.supports?.map((s) => ({ ...s, at: [s.at[0] - e0, s.at[1] - n0] as [number, number] })),
       arches: b.arches?.map((a) => a.map(([e, n]): Point => [e - e0, n - n0]) as [Point, Point]),
     }))];
-    this.decks = new Decks([...bridges, ...harborDecks(place, this.ground.bind(this))]);
+    this.decks = new Decks([...bridges, ...harborDecks(place, this.ground.bind(this)), ...parkDeck(place)]);
     for (const b of bridges) {
       this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
       yield;
@@ -254,7 +255,7 @@ export class PlaceScene {
     yield;
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
     yield;
-    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...parkWalks(place).map(steady), ...walkLanes(f.roads.filter((r) => r.kind === 'path')).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     yield;
     this.cars = [];
     for (const [detail, { shape, max }] of CAR_DETAIL.entries()) for (const kind of CAR_KINDS) {
@@ -288,7 +289,7 @@ export class PlaceScene {
       this.parked = yield* new Parked(site).fill(city.parking, clear, this.carLanes.map(([l]) => l));
       yield;
       this.shops = details.shops;
-      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few, this.patio?.people);
+      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few, [...(this.patio?.people ?? []), ...parkSitters(place)]);
       yield;
       this.trim = new Trim();
       yield* this.trim.fill(f, site, details.shops.map((s) => s.at), few);
