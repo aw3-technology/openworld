@@ -381,7 +381,7 @@ async function start() {
     renderer.clear();
 
     if (!inPlace || !world || !walker) {
-      if (!calm && grab === null && eased < 0.05) globe.spin -= dt * 0.8;
+      if (!calm && grab === null && eased < 0.05) globe.idle += dt;
       globe.update(place, approach, time, aspect, rise);
       renderer.render(globe.scene, globe.camera);
       const spot = eased < 0.36 ? globe.locate(place, innerWidth, innerHeight) : null;
