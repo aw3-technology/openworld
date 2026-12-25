@@ -3,6 +3,7 @@ import { brotliCompressSync, constants } from 'node:zlib';
 import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
+import { fineTransit } from '../src/modules/coaches.ts';
 import { type CarKind, CARS, carGeometry, farCar, midCar } from '../src/modules/cars.ts';
 import { buildHouses, compact } from '../src/scene/build.ts';
 
@@ -23,6 +24,11 @@ test('cars stay cheap to draw', () => {
     expect(triangles(midCar(kind)), kind).toBeLessThan(5500);
     expect(triangles(carGeometry(kind)), kind).toBeLessThan(16_000);
   }
+});
+
+test('buses and cable cars stay cheap to draw', () => {
+  // Only a few of these fine ones are drawn at once, close by.
+  for (const kind of ['bus', 'tram', 'streetcar', 'cable'] as const) expect(triangles(fineTransit(kind)!), kind).toBeLessThan(18_000);
 });
 
 test('no district is too much to download', () => {

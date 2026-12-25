@@ -76,7 +76,7 @@ const buildAway = async (place: Place, features: Features, terrain: Terrain, det
 /** Soft shade in corners, and lights that glow after dark. Phones skip both to stay smooth. */
 function afterglow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
   if (matchMedia('(pointer: coarse)').matches) return null;
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
   const shade = new N8AOPass(scene, camera, 1, 1);
   Object.assign(shade.configuration, { aoRadius: 4, distanceFalloff: 1, intensity: 1.8, halfRes: true, gammaCorrection: false });
   // Stands in for the shading when that's switched off.
@@ -86,7 +86,15 @@ function afterglow(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: TH
   composer.addPass(plain);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  return { composer, bloom, shade, plain };
+  /** Edges are smoothed only where the scene itself is drawn. Anywhere after that it costs time and changes nothing. */
+  const smooth = (shaded: boolean) => {
+    for (const [target, samples] of [[shade.beautyRenderTarget, shaded ? 4 : 0], [composer.renderTarget1, shaded ? 0 : 4], [composer.renderTarget2, shaded ? 0 : 4]] as const) {
+      if (target.samples === samples) continue;
+      target.samples = samples;
+      target.dispose();
+    }
+  };
+  return { composer, bloom, shade, plain, smooth };
 }
 
 /** Square kilometres built. Districts overlap, so it counts squares rather than adding up circles. */
@@ -305,12 +313,13 @@ async function start() {
   function resize() {
     // Frosted glass costs a blur every frame, so slower machines get plain panels.
     document.body.toggleAttribute('data-plain', !fancy);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, quality.value === 'high' ? 2 : 1.5) * sharpness);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, quality.value === 'high' ? 2 : 1.33) * sharpness);
     renderer.setSize(innerWidth, innerHeight, false);
     if (city?.glow) {
       const { shade, plain } = city.glow;
       shade.enabled = shaded;
       plain.enabled = !shaded;
+      city.glow.smooth(shaded);
       shade.setQualityMode(quality.value === 'high' ? 'Medium' : 'Performance');
     }
     city?.glow?.composer.setPixelRatio(renderer.getPixelRatio());
@@ -379,7 +388,7 @@ async function start() {
     renderer.clear();
 
     if (!inPlace || !world || !walker) {
-      if (!calm && grab === null && eased < 0.05) globe.spin -= dt * 0.8;
+      if (!calm && grab === null && eased < 0.05) globe.idle += dt;
       globe.update(place, approach, time, aspect, rise);
       renderer.render(globe.scene, globe.camera);
       const spot = eased < 0.36 ? globe.locate(place, innerWidth, innerHeight) : null;
@@ -574,6 +583,7 @@ async function start() {
   const loud = $<HTMLInputElement>('sound');
   loud.checked = store.get('sound', true);
   const sound = new Sound(world, walker, features, loud.checked);
+  walker.onPop = (down) => sound.board(down);
   loud.addEventListener('change', () => {
     sound.on = loud.checked;
     store.set('sound', loud.checked);
@@ -785,6 +795,7 @@ async function start() {
     walker.turnView(lx * dt * 2.6, ly * dt * 1.8);
     if (walker.model?.flight) walker.lift = (on[5] ? 1 : 0) - (on[4] ? 1 : 0);
     walker.hurry = !!on[10] || (!walker.model && !!on[5]);
+    if (walker.skating) for (const [i, id] of [[5, 'ollie'], [4, 'kickflip'], [15, 'heelflip'], [14, 'shove'], [12, 'tre'], [13, 'spin']] as const) if (hit(i)) walker.pop(id);
     if (hit(0)) act();
     if (hit(3)) $('open-phone').click();
     if (hit(2)) $('open-map').click();

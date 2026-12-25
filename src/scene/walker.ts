@@ -7,6 +7,7 @@ import type { Seat } from '../modules/meal.ts';
 import type { Indoors } from './hall.ts';
 import type { PlaceScene } from './place.ts';
 import { Rider } from '../modules/rider.ts';
+import { motion, POP, PULL, TRICKS, type TrickId } from '../play/tricks.ts';
 import { FIGURES, figureGeometry } from '../modules/figures.ts';
 import { moverMaterial } from './shapes.ts';
 
@@ -79,11 +80,19 @@ export class Walker {
   seated: { seat: Seat; from: Point; eyes: boolean; still: boolean } | null = null;
   private seat = new THREE.Vector3();
   private since = 10;
+  /** Looks this much lower, in metres, so buttons at the bottom of a phone don't hide what you're on. */
+  sink = 0;
   /** See through your own eyes when you're on foot. */
   ownEyes = false;
   /** How high you've jumped, and how fast you're rising. */
   private hop = 0;
   private rising = 0;
+  /** The skateboard trick under way, and how long ago the last one landed. */
+  private trick: TrickId | null = null;
+  private landed = 10;
+  /** Told when the board leaves the ground or comes down, and which trick you land. */
+  onPop: (down: boolean) => void = () => {};
+  onTrick: (id: TrickId) => void = () => {};
 
   constructor(world: PlaceScene, surface: HTMLElement) {
     this.world = world;
@@ -101,6 +110,12 @@ export class Walker {
     addEventListener('keydown', (e) => {
       if (!this.active || e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.target as Element).closest?.('input, textarea, select, dialog')) return;
+      const trick = this.skating && (Object.keys(TRICKS) as TrickId[]).find((id) => TRICKS[id].key === e.code);
+      if (trick) {
+        e.preventDefault();
+        if (!e.repeat) this.pop(trick);
+        return;
+      }
       if (e.code in KEYS || e.code.startsWith('Shift') || e.code === 'Space' || e.code === 'KeyC') {
         this.held.add(e.code);
         if (e.code === 'Space' && !e.repeat) this.jump();
@@ -166,6 +181,27 @@ export class Walker {
   jump() {
     if (this.seated) return this.standUp();
     if (this.onFoot && !this.hop) this.rising = 3.6;
+  }
+  get skating() {
+    return this.model?.id === 'skateboard' && !this.trip;
+  }
+  /** How far through a jump on the board you are, from 0 to 1. */
+  private get through() {
+    return THREE.MathUtils.clamp((POP - this.rising) / (POP * 2), 0, 1);
+  }
+  /** Jumps with the board and does a trick. An ollie can still turn into something else on the way up. */
+  pop(id: TrickId) {
+    if (!this.skating) return;
+    if (this.trick === null) {
+      this.rising = POP;
+      this.kick = null;
+      this.onPop(false);
+    } else if (this.trick !== 'ollie' || this.through > 0.3) return;
+    this.trick = id;
+  }
+  /** In the middle of a trick. */
+  get airborne() {
+    return this.trick !== null;
   }
   private get fast() {
     return this.hurry || this.held.has('ShiftLeft') || this.held.has('ShiftRight');
@@ -290,7 +326,8 @@ export class Walker {
     this.speed = 0;
     this.rider.rest();
     this.bars = this.pedal = 0;
-    this.kick = null;
+    this.kick = this.trick = null;
+    this.hop = this.rising = 0;
     this.body.children[0].visible = !model || model.rider !== null;
     if (!model) return;
     let v = this.vehicles.get(model.id);
@@ -370,6 +407,8 @@ export class Walker {
   /** One set of rules for everything on wheels: it grips, it rolls to a stop, and it won't go through walls. */
   private driving(model: Model, x: number, y: number, dt: number) {
     const top = model.top[this.fast ? 1 : 0];
+    // There's nothing to push against in the air.
+    if (this.trick) [x, y] = [x * 0.3, 0];
     const brake = model.group === 'car' || model.group === 'service' ? 16 : 11;
     if (y > 0.05) this.speed += (this.speed < 0 ? brake : model.pull * (1 - Math.max(0, this.speed) / (top * y))) * dt;
     else if (y < -0.05) this.speed -= (this.speed > 0 ? brake : 4 * (1 + Math.min(0, this.speed) / (model.rider ? 2.5 : 6))) * dt;
@@ -504,6 +543,7 @@ export class Walker {
   private step = 0.1;
   private get floor() {
     if (this.inside) return this.inside.height;
+    if (this.seated?.seat.base !== undefined) return this.seated.seat.base;
     if (this.travel === 'sail' || (this.model?.flight && this.world.afloat(this.east, this.north))) return this.world.waterAt(this.east, this.north);
     return this.travel === 'fly' ? this.world.ground(this.east, this.north) : this.world.under(this.east, this.north, this.stood);
   }
@@ -568,11 +608,19 @@ export class Walker {
     if (this.travel === 'sail' || this.inside) this.stood = -Infinity;
     else this.stood = this.floor + this.up;
     if (this.rising || this.hop) {
-      this.hop = this.onFoot ? Math.max(0, this.hop + this.rising * dt) : 0;
-      this.rising = this.hop ? this.rising - 9.8 * dt : 0;
+      this.hop = this.onFoot || this.trick ? Math.max(0, this.hop + this.rising * dt) : 0;
+      this.rising = this.hop ? this.rising - PULL * dt : 0;
+      if (this.trick && !this.hop) {
+        const done = this.trick;
+        this.trick = null;
+        this.landed = 0;
+        this.onPop(true);
+        this.onTrick(done);
+      }
     }
+    this.landed += dt;
     this.inside?.update(this.east, this.north, dt);
-    if (this.inside) this.step = 0.01;
+    if (this.inside || this.seated) this.step = 0.01;
     else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.155) - this.step) * Math.min(1, dt * 14);
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
@@ -589,13 +637,20 @@ export class Walker {
       nose = Math.atan2(wave(long, 0) - wave(-long, 0), long * 2) + Math.min(0.1, Math.max(0, this.speed) * 0.005);
       rock = this.roll * 0.45 - Math.atan2(wave(0, wide) - wave(0, -wide), wide * 2) * 0.7;
     } else if (this.model?.flight) nose = this.model.flight.slowest ? Math.atan2(this.climbing, Math.max(20, this.speed)) : -this.speed * 0.006;
-    this.body.rotation.set(rock, Math.PI / 2 - this.facing, nose);
+    const move = this.trick ? motion(this.trick, this.through) : null;
+    this.body.rotation.set(rock, Math.PI / 2 - this.facing + (move?.spin ?? 0), nose);
+    if (this.model?.id === 'skateboard') {
+      // The board turns about the middle of its deck.
+      const { mesh } = this.vehicles.get('skateboard')!;
+      mesh.rotation.set(move?.flip ?? 0, move?.shove ?? 0, move?.nose ?? 0, 'YZX');
+      mesh.position.set(0, 0.105, 0).sub(new THREE.Vector3(0, 0.105, 0).applyEuler(mesh.rotation));
+    }
     if (this.model?.burners || this.model?.wheels) this.vehicles.get(this.model.id)!.fly(this.burn * 6, this.up < 30);
     if (this.model?.spin) this.vehicles.get(this.model.id)!.turn(performance.now() / 1000);
     const sat = this.model?.rider;
     if (this.model?.machine) this.vehicles.get(this.model.id)!.pose!(this.rolled, this.bars, this.pedal);
     if (sat) {
-      this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000 });
+      this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000, move, soak: this.landed < 0.32 ? Math.sin((this.landed / 0.32) * Math.PI) : 0 });
     } else if (this.seated) this.person.position.set(0, this.seated.seat.up - 0.38, 0);
     if (this.model?.light) {
       const on = Math.floor(performance.now() / 260) % 2;
@@ -640,7 +695,7 @@ export class Walker {
   cameraTarget(): THREE.Vector3 {
     if (this.ownEyes && this.onFoot) return this.head.add(new THREE.Vector3(Math.sin(this.look) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.look) * Math.cos(this.pitch)));
     // On something small, look at the whole of it, wheels and all.
-    const drop = this.model?.rider && !['boat', 'car'].includes(this.model.group) ? 0.75 : 0;
+    const drop = this.model?.rider && !['boat', 'car'].includes(this.model.group) ? 0.75 + this.sink : 0;
     return this.head.addScaledVector(new THREE.Vector3(Math.sin(this.look), -drop / 1.5, -Math.cos(this.look)), 1.5);
   }
 }

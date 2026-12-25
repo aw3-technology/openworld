@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { hillstoneRoom } from '../src/modules/hillstone.ts';
+import { readFileSync } from 'node:fs';
+import { away, contains } from '../src/geo/geometry.ts';
+import { HILLSTONE, hillstonePatio, hillstoneRoom } from '../src/modules/hillstone.ts';
+import { walkLanes } from '../src/sim/movers.ts';
 import { BITES, COURSES, Meal, MENU, served, type Seat } from '../src/modules/meal.ts';
 import { person, ROLES } from '../src/modules/roles.ts';
 import * as THREE from 'three';
 
 const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const seats = hillstoneRoom.seats!;
+/** The front door, in the corner of the front patio. */
+const DOOR = [-673.9, 1365.35];
 
 describe('eating at Hillstone', () => {
   it('has free seats that nobody is in', () => {
@@ -59,5 +64,54 @@ describe('eating at Hillstone', () => {
     expect(person(1, ROLES.steven).name).toBe('Steven Taylor');
     expect(ROLES.steven.lines).toEqual(['They call me Mr. Burlingame, but Hillstone restaurant is my favorite. I love the French Dip Sandwiches.']);
     expect(Math.min(...seats.map((s) => far(s.at, him.at)))).toBeLessThan(1.9);
+  });
+});
+
+describe('the patios at Hillstone', () => {
+  const { seats: out, people, blocks } = hillstonePatio;
+  const features = JSON.parse(readFileSync(new URL('../world/places/downtown-san-francisco/features.json', import.meta.url), 'utf8'));
+  const walls = features.buildings.find((b: { id: string }) => b.id === HILLSTONE).rings[0];
+  it('has free chairs, with plates in reach and a clear way for the server', () => {
+    expect(out.length).toBeGreaterThan(15);
+    expect(people.length).toBeGreaterThan(8);
+    for (const s of out) {
+      for (const p of people) expect(far(s.at, p.at)).toBeGreaterThan(0.55);
+      for (const [i, p] of s.spots.entries()) {
+        expect(far(p, s.at)).toBeLessThan(1.15);
+        for (const q of s.spots.slice(0, i)) expect(far(p, q)).toBeGreaterThan(0.27);
+      }
+      const [a, b] = s.server;
+      for (let t = 0; t <= 1; t += 0.1) {
+        const at: [number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        expect(contains(walls, ...at)).toBe(false);
+        for (const w of blocks) expect(away(w, ...at), `${s.at} from ${at}`).toBeGreaterThan(0.1);
+        for (const p of people) expect(far(p.at, at)).toBeGreaterThan(0.5);
+      }
+    }
+  });
+  it('can be walked into from the path, right up to every chair and the front door', () => {
+    const [w, s, size, n] = [-705, 1335, 0.25, 280];
+    const at = (i: number): [number, number] => [w + (i % n) * size, s + Math.floor(i / n) * size];
+    const open = (i: number) => !contains(walls, ...at(i)) && !blocks.some((b) => away(b, ...at(i)) < 0.15);
+    const seen = new Set([0]);
+    const queue = [0];
+    for (let i = queue.pop(); i !== undefined; i = queue.pop()) {
+      for (const j of [i % n ? i - 1 : i, i % n < n - 1 ? i + 1 : i, i - n, i + n]) if (j >= 0 && j < n * n && !seen.has(j) && open(j)) seen.add(j), queue.push(j);
+    }
+    const near = (p: number[], by: number) => [...seen].some((i) => far(at(i), p) < by);
+    for (const c of out) expect(near(c.at, 0.9), `${c.at}`).toBe(true);
+    expect(near(DOOR, 1), 'the door').toBe(true);
+  });
+  it('keeps passers-by out of the walls and hedges', () => {
+    const hits = new Set<string>();
+    for (const l of walkLanes(features.roads)) {
+      if (far(l.middle, [-670, 1370]) > l.reach + 40) continue;
+      for (let i = 1; i < l.points.length; i++) for (let t = 0; t <= 1; t += 0.01) {
+        const [[ax, ay], [bx, by]] = [l.points[i - 1], l.points[i]];
+        const p: [number, number] = [ax + (bx - ax) * t, ay + (by - ay) * t];
+        if (blocks.some((w) => away(w, ...p) < 0.2)) hits.add(p.map((v) => v.toFixed(0)).join());
+      }
+    }
+    expect([...hits]).toEqual([]);
   });
 });

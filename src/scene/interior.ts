@@ -121,14 +121,15 @@ export function floorTexture(kind: string): THREE.CanvasTexture {
   return t;
 }
 const floors = new Map<string, THREE.Material>();
-/** Rooms have lamps, so they never go as dark as the street. */
-export function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42): T {
+/** Rooms have lamps, so they never go as dark as the street. By candlelight, it's only as bright as the night is dark. */
+export function lit<T extends THREE.MeshStandardMaterial>(m: T, own = 0.42, night?: { value: number }): T {
   const before = m.onBeforeCompile;
   const key = m.customProgramCacheKey?.() ?? '';
-  m.customProgramCacheKey = () => `${key}-lit${own}`;
+  m.customProgramCacheKey = () => `${key}-lit${own}${night ? '-candle' : ''}`;
   m.onBeforeCompile = (s, r) => {
     before.call(m, s, r);
-    s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.87) * ${own.toFixed(2)};\n#include <opaque_fragment>`);
+    if (night) s.uniforms.uCandle = night;
+    s.fragmentShader = `${night ? 'uniform float uCandle;\n' : ''}${s.fragmentShader}`.replace('#include <opaque_fragment>', `outgoingLight += diffuseColor.rgb * ${night ? 'vec3(1.0, 0.72, 0.42) * uCandle' : 'vec3(1.0, 0.95, 0.87)'} * ${own.toFixed(2)};\n#include <opaque_fragment>`);
   };
   return m;
 }
@@ -141,6 +142,15 @@ export const materials = () => (kit ??= {
   ceiling: lit(new THREE.MeshStandardMaterial({ color: '#f5f4f0', roughness: 1, side: THREE.DoubleSide }), 0.5),
   lamp: new THREE.MeshBasicMaterial({ color: '#fff4de' }),
 });
+/** Someone to bring the food to a seat, and the meal they bring. */
+export function waitOn(seat: Seat, things: THREE.Material): Meal {
+  const server = new THREE.InstancedMesh(withCoat(figureGeometry(ROLES.waiter.figure, 0.024, 0.009), 1), things, 1);
+  server.setMatrixAt(0, new THREE.Matrix4());
+  server.frustumCulled = false;
+  const c = new THREE.Color(ROLES.waiter.coat);
+  server.geometry.getAttribute('coat').setXYZW(0, c.r, c.g, c.b, 0.55);
+  return new Meal(seat, things, server);
+}
 /** Halls for shows are kept dark: deep red walls under a brown ceiling. */
 let dark: { wall: THREE.Material; ceiling: THREE.Material } | null = null;
 const darkHall = () => (dark ??= {
@@ -427,13 +437,7 @@ export class Interior {
   }
   /** Sets a table for you, with someone to bring the food. */
   dine(seat: Seat): Meal {
-    const { things } = materials();
-    const server = new THREE.InstancedMesh(withCoat(figureGeometry(ROLES.waiter.figure, 0.024, 0.009), 1), things, 1);
-    server.setMatrixAt(0, new THREE.Matrix4());
-    server.frustumCulled = false;
-    const c = new THREE.Color(ROLES.waiter.coat);
-    server.geometry.getAttribute('coat').setXYZW(0, c.r, c.g, c.b, 0.55);
-    const meal = new Meal(seat, things, server);
+    const meal = waitOn(seat, materials().things);
     this.rooms.get(0)!.group.add(meal.object);
     return meal;
   }
