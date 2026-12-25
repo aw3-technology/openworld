@@ -41,6 +41,8 @@ export const stall = (color: string, coat = false) => {
 };
 const guitar = () => merge([piece(new THREE.CylinderGeometry(0.2, 0.2, 0.09, 14).rotateX(Math.PI / 2).translate(0.02, 0, 0), { color: '#b8773a', shine: 0.6 }), piece(new THREE.CylinderGeometry(0.15, 0.15, 0.09, 14).rotateX(Math.PI / 2).translate(0.24, 0.02, 0), { color: '#b8773a', shine: 0.6 }), box(0.6, 0.05, 0.03, 0.62, 0.04, 0.02, '#3a2416'), piece(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 12).rotateX(Math.PI / 2).translate(0.1, 0, 0.05), { color: '#17100b' })]);
 
+/** Places San Franciscans really do line up for. */
+export const FAMOUS = /^(tartine bakery|bi-rite creamery|swan oyster depot|arsicault bakery|golden boy pizza|mama's on washington square|good mong kok bakery|la taqueria|saigon sandwich|salt & straw|devil's teeth baking company|house of prime rib)/i;
 const EATS = /^(restaurant|cafe|bar|pub|fast_food|ice_cream)$/;
 export const isFood = (s: Shop) => EATS.test(s.kind) || /^(bakery|coffee|deli|pastry|tea)$/.test(s.sells ?? '');
 
@@ -49,6 +51,8 @@ export class Folk implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
   private crowd: Stand[] = [];
+  /** Where the tables on the pavement are. */
+  tables: Point[] = [];
   private market: THREE.Group | null = null;
   private grid = new Map<string, Stand[]>();
 
@@ -65,12 +69,14 @@ export class Folk implements Layer {
     details.shops.forEach((s, i) => {
       const a = Math.PI / 2 - (s.turn * Math.PI) / 180;
       const at = (out: number, along: number): Point => [s.at[0] + Math.cos(a) * out - Math.sin(a) * along, s.at[1] + Math.sin(a) * out + Math.cos(a) * along];
-      if (isFood(s) && hash(i * 1.7) < 0.42) {
+      // Where there's always a line, it needs the room.
+      if (isFood(s) && !FAMOUS.test(s.name) && hash(i * 1.7) < 0.42) {
         const tables = s.width > 6 ? [-1.9, 1.9] : [1.5];
         for (const along of tables) {
           const p = at(1.15, along);
           if (!clear(...p) || !site.pavement(...p)) continue;
           put('table', p[0], p[1], a + Math.PI / 2);
+          this.tables.push(p);
           if (hash(i * 3 + along) < 0.5) put(hash(i) < 0.5 ? 'red' : 'green', p[0], p[1], 0);
           for (const side of [-1, 1]) {
             if (hash(i * 5 + along + side * 2) > 0.7) continue;

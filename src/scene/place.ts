@@ -34,6 +34,7 @@ import { facadeMaterial } from './facade.ts';
 import { SURFACE_GLSL, surfaces } from './materials.ts';
 import { billows } from './noise.ts';
 import { clock, discard, gaitShadow, merge, moverMaterial, paint, send, shared, still } from './shapes.ts';
+import { lineUp, Queues } from '../modules/queues.ts';
 import { Manners, type Passer } from '../sim/manners.ts';
 import { Lawns } from '../modules/lawns.ts';
 import { Folk } from '../modules/folk.ts';
@@ -202,6 +203,7 @@ export class PlaceScene {
   /** Where you're looking from, so that people further off needn't be worked out. */
   private watched: Point = [0, 0];
   private manners = new Manners();
+  private queues: Queues | null = null;
   private walkable: (east: number, north: number) => boolean = () => true;
   /** Every pavement people walk along, and the crossings they wait at. */
   private strolls: { along: Lane[]; lit: Stream[] } = { along: [], lit: [] };
@@ -345,6 +347,10 @@ export class PlaceScene {
       const props = new Props(details.props, site);
       for (const p of props.solid) this.posts.add(p);
       this.add(new Lawns(place, f, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, few, meadow.under.bind(meadow)));
+      const { folk } = this;
+      this.queues = new Queues(lineUp(details, site, (e, n, room) => this.canStand(e, n) && this.posts.depth({ east: e, north: n, facing: 0, long: room, wide: room }) < 0, (e, n) => folk.nearest(e, n, 0.7) !== null || folk.tables.some((t) => Math.hypot(t[0] - e, t[1] - n) < 1.35)), site, few);
+      this.add(this.queues);
+      yield;
       this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
       signs = new Signs(details.shops, site, f.buildings);
@@ -1347,6 +1353,7 @@ export class PlaceScene {
     }
     if (!driving) {
       const you = this.yieldTo && !this.yieldTo.car && Math.abs(this.yieldTo.up - this.ground(this.yieldTo.east, this.yieldTo.north)) < 3 ? this.yieldTo : null;
+      this.queues?.near(focus.x, -focus.z, 26).forEach(({ at: [east, north], turn }, i) => close.push({ pose: { east, north, angle: turn, scale: 1, along: 0 }, key: -1 - i, draw: () => {} }));
       this.manners.step(close, you, dt, this.walkable);
       for (const { pose, draw } of close) {
         draw(pose);
