@@ -198,6 +198,12 @@ export class Walker {
   private get sprung(): boolean {
     return !!this.model && !this.model.flight && this.travel !== 'sail';
   }
+  /** The space you take up on the ground, for traffic to mind. */
+  get outline() {
+    if (this.travel === 'fly' || this.travel === 'sail' || this.model?.flight || this.inside || this.ride || this.seated) return null;
+    const [long, wide] = this.model ? this.model.size : [0.25, 0.25];
+    return { east: this.east, north: this.north, facing: this.facing, long, wide, speed: this.speed, up: this.floor, car: !!this.model };
+  }
   /** Sea-level height of what you're on. */
   get floorHeight(): number {
     return this.floor;
@@ -228,7 +234,7 @@ export class Walker {
       const [e, n] = [this.east + f[0] * long * a + r[0] * wide * b, this.north + f[1] * long * a + r[1] * wide * b];
       const low = this.world.under(e, n, this.stood);
       if (low > this.world.ground(e, n) + 0.5) return low + 0.02;
-      return this.world.floor(e, n) + (this.world.pavement(e, n) ? 0 : 0.155);
+      return this.world.floor(e, n);
     }) as Corners;
   }
   get skating() {
@@ -517,7 +523,10 @@ export class Walker {
     // Something already touching a ledge can always get away from it.
     const ends = this.skating ? [0, long * (step < 0 ? -1 : 1)] : [-long, 0, long];
     const ledge = (a: number, x: number, y: number) => ends.some((f) => (this.skating ? [0] : [-wide, wide]).some((r) => this.ledge(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r)));
-    const clear = (a: number, x = e, y = n) =>
+    // Trees, lamp posts and traffic. If one's already touching you, you can still move away.
+    const touch = (east: number, north: number, a: number) => this.world.touching({ east, north, facing: a, long, wide }, this.floor);
+    let touched = this.trip ? Infinity : Math.max(0, touch(this.east, this.north, this.facing));
+    const clear = (a: number, x = e, y = n) => (touched === Infinity || touch(x, y, a) <= touched) &&
       (!ledge(a, x, y) || ledge(this.facing, this.east, this.north)) &&
       [[long, wide], [long, -wide], [-long, wide], [-long, -wide]].every(([f, r]) => this.room(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r));
     // Flat out, a frame covers metres, so it's taken a bit at a time. Nothing slips through a wall.
@@ -540,6 +549,7 @@ export class Walker {
         break;
       }
       if (this.stood > -Infinity) this.stood = this.world.under(this.east, this.north, this.stood);
+      if (touched && touched !== Infinity) touched = Math.max(0, touch(this.east, this.north, this.facing));
     }
     if (Math.hypot(e, n) > this.world.place.radius - 4) this.onEdge();
     this.follow(dt);
@@ -604,7 +614,8 @@ export class Walker {
     const wide = this.travel === 'sail' ? (this.model?.size[0] ?? 4) + 3 : 0;
     // A car needs room for all of it, or it would never get going.
     const car = this.sprung && this.model ? this.model.size : null;
-    const fits = (e: number, n: number) => this.room(e, n) && (!car || !this.wedged(car[0] - 0.3, car[1] - 0.1, e, n)) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
+    const [long, wideOf] = car ? [car[0], car[1]] : [0.2, 0.2];
+    const fits = (e: number, n: number) => this.room(e, n) && (this.travel === 'sail' || this.world.touching({ east: e, north: n, facing: this.facing, long, wide: wideOf }, this.world.ground(e, n)) <= 0) && (!car || !this.wedged(car[0] - 0.3, car[1] - 0.1, e, n)) && (!wide || [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => this.room(e + x * wide, n + y * wide)));
     for (let r = 0; r < this.world.place.radius * 2; r += Math.max(1.5, r * 0.05)) {
       const around = Math.max(1, Math.min(72, Math.round(r * 2)));
       for (let k = 0; k < around; k++) {
@@ -685,6 +696,11 @@ export class Walker {
 
   private free(e: number, n: number, up: number): boolean {
     if (this.inside) return this.inside.canGo([this.east, this.north], [e, n]);
+    if (this.travel === 'walk') {
+      const touch = (east: number, north: number) => this.world.touching({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor);
+      const deep = touch(e, n);
+      if (deep > 0 && deep > touch(this.east, this.north)) return false;
+    }
     if (this.travel !== 'fly') return this.room(e, n) && (!this.ledge(e, n) || this.ledge(this.east, this.north));
     return Math.hypot(e, n) < this.world.place.radius - 1 && !this.world.solidAt(e, n, this.floor + up + 0.3) && !this.world.solidAt(e, n, this.floor + up + 1.6);
   }
@@ -748,7 +764,7 @@ export class Walker {
     }
     this.inside?.update(this.east, this.north, dt);
     if (this.inside || this.seated) this.step = 0.01;
-    else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor + (this.world.pavement(this.east, this.north) ? 0 : 0.155) - this.step) * Math.min(1, dt * 14);
+    else this.step += (this.aloft ? 0.02 - this.step : this.world.floor(this.east, this.north) - this.floor - this.step) * Math.min(1, dt * 14);
     const lean = this.travel === 'fly' ? -1.1 * amount : 0;
     const [de, dn] = [Math.sin(this.facing) * 0.6, Math.cos(this.facing) * 0.6];
     const rise = (k: number) => (this.travel === 'fly' ? this.world.ground(this.east + de * k, this.north + dn * k) : this.world.under(this.east + de * k, this.north + dn * k, this.stood));
@@ -798,6 +814,8 @@ export class Walker {
       v.pose!(this.rolled, this.bars, this.pedal, this.sprung && this.model.size[1] > 0.5 ? this.springs.travel : undefined);
       v.grounded = !this.airborne;
     }
+    const lamp = this.model?.machine && this.model.group !== 'board' ? this.model : null;
+    this.world.shineAhead(lamp ? this.body : null, lamp?.size[0], lamp?.group === 'bike' ? 0.4 : 1);
     if (sat) {
       this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000, move, soak: this.skating ? this.skater.soak : 0 });
     } else if (this.seated) this.person.position.set(0, this.seated.seat.up - 0.38, 0);

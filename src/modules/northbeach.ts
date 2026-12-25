@@ -152,6 +152,11 @@ const shopfront = (length: number, low: number, high: number, frame: string, bas
   box(length, high, 0.14, 0, low + high / 2 - 0.05, 0.02, frame), box(length, 0.7, 0.2, 0, low + 0.25, 0.06, base),
   ...every(length, 2.1, 0.25).map((x) => piece(new THREE.PlaneGeometry(1.75, high - 1.25).translate(x, low + 0.6 + (high - 1.15) / 2, 0.12), { color: '#3b474c', shine: 0.75, glow: '#c98f4a' })),
 ];
+/** The same on a wall of any width, down to the side of a bay. */
+const glazed = (length: number, low: number, high: number, frame: string, base: string): Geo[] => length > 2.6 ? shopfront(length, low, high, frame, base) : [
+  box(length, high, 0.14, 0, low + high / 2 - 0.05, 0.02, frame), box(length, 0.7, 0.2, 0, low + 0.25, 0.06, base),
+  ...(length > 0.7 ? [piece(new THREE.PlaneGeometry(length - 0.35, high - 1.25).translate(0, low + 0.6 + (high - 1.15) / 2, 0.12), { color: '#3b474c', shine: 0.75, glow: '#c98f4a' })] : []),
+];
 const windows = ({ length }: Wall, from: number, floors: number, tall: number, frame: string, seed: number, [w, h] = [1.1, 1.8], gap = 2.5): Geo[] =>
   every(length, gap, 0.5).flatMap((x) => Array.from({ length: floors }, (_, f) => pane(w, h, x, from + f * tall, 0.02, frame, seed + f * 5 + x)).flat());
 
@@ -684,6 +689,300 @@ function juliusCastle(t: Tools): Made {
   return h.hang(board('JULIUS’ CASTLE', 3.4, 0.5, night, '#1f2022', '#e6cf95'), door, 0, door.low + 3, 0.4).done();
 }
 
+/** Dentils, frieze and all, along the top of a wall. */
+const dentils = (length: number, y: number, color: string): Geo[] => [...cornice(length, y, 0.1, color, 0.7), ...every(length, 0.55, 0.1).map((x) => box(0.24, 0.26, 0.45, x, y - 0.28, 0.25, color))];
+/** A stack of round bay windows. */
+const roundBay = (x: number, from: number, to: number, floors: number, wall: string, trim: string, seed: number): Geo[] => {
+  const tall = (to - from) / floors;
+  const r = 1.35;
+  const g: Geo[] = [piece(new THREE.CylinderGeometry(r, r, to - from, 20).scale(1, 1, 0.75).translate(x, (from + to) / 2, 0), { color: wall }), piece(new THREE.CylinderGeometry(r, 0.3, 0.7, 20).scale(1, 1, 0.75).translate(x, from - 0.35, 0), { color: trim })];
+  for (let f = 0; f <= floors; f++) g.push(piece(new THREE.CylinderGeometry(r + 0.12, r + 0.12, 0.2, 20).scale(1, 1, 0.75).translate(x, from + f * tall, 0), { color: trim }));
+  for (let f = 0; f < floors; f++) for (const a of [-0.95, 0, 0.95]) g.push(...pane(0.75, tall * 0.6, 0, 0, 0, trim, seed + f * 3 + a).map((q) => q.rotateY(a).translate(x + Math.sin(a) * r * 1.01, from + f * tall + tall * 0.2, Math.cos(a) * r * 0.79)));
+  return g;
+};
+/** Script letters on nothing at all, lit from inside. */
+const script = (text: string, wide: number, high: number, night: { value: number }, color: string, lit = 1.2) =>
+  picture(wide, high, night, (g, w, h) => {
+    g.fillStyle = color;
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `italic 700 ${h * 0.72}px "Snell Roundhand", "Brush Script MT", Georgia, cursive`;
+    g.fillText(text, w / 2, h * 0.52, w * 0.94);
+  }, { lit, clear: true, detail: 150 });
+
+/** Tosca Cafe, across Columbus from City Lights: green brick, cream trim, and a rust-red sign over the roof. */
+function tosca(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/148666773');
+  const [green, cream, stone] = ['#6c705e', '#efe7cf', '#e6ded2'];
+  h.solid(-6, h.top, green).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  const front = h.facing(-0.67, -0.74);
+  const L = front.length;
+  h.walls((w) => {
+    if (w.at !== front.at && !looks(w, -0.67, -0.74, 0.97)) return w.length > 5 && looks(w, 0.1, -1, 0.5) ? windows(w, w.low + 4.8, 1, 3, cream, 5) : [];
+    const y = w.low;
+    const g: Geo[] = [box(L, 1.1, 0.35, 0, h.top + 0.4, 0, green), ...dentils(L, h.top - 0.9, cream), box(L, 0.18, 0.45, 0, h.top + 1, 0, cream), box(L, 0.4, 0.35, 0, y + 4.5, 0.12, cream)];
+    // The rounded pediment in the middle.
+    const s = new THREE.Shape();
+    s.moveTo(-2.6, 0).lineTo(2.6, 0).lineTo(2.6, 0.7).quadraticCurveTo(0, 2.1, -2.6, 0.7).lineTo(-2.6, 0);
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-2.8, h.top + 1.7, 0.1), new THREE.Vector3(0, h.top + 3.15, 0.1), new THREE.Vector3(2.8, h.top + 1.7, 0.1));
+    g.push(piece(new THREE.ExtrudeGeometry(s, { depth: 0.35, bevelEnabled: false }).translate(0, h.top + 1, -0.18), { color: green }), piece(new THREE.TubeGeometry(curve, 16, 0.16, 6), { color: cream }), piece(new THREE.CircleGeometry(0.3, 16).translate(0, h.top + 1.65, 0.2), { color: '#d9a441' }));
+    for (let k = 0; k < 5; k++) {
+      const x = ((k + 0.5) / 5 - 0.5) * L;
+      const up = y + 5.4;
+      g.push(box(1.75, 3, 0.16, x, up + 1.35, 0.05, cream), ...pane(1, 2, x, up + 0.3, 0.12, cream, k * 3));
+      if (k < 4) g.push(...[-0.22, 0.22].map((d) => box(0.07, 2.4, 0.08, x + L / 10 + d, up + 1.35, 0.03, cream)), box(0.3, 0.3, 0.1, 0, 0, 0, cream).rotateZ(PI / 4).translate(x + L / 10, up + 1.35, 0.04));
+    }
+    // The café's own front, pale stone with a pointed window.
+    const a = -L / 2 + 3.7;
+    g.push(box(6.8, 4.9, 0.3, a, y + 1.8, 0.02, stone), ...pane(2.6, 0.7, a, y + 2.95, 0.18, '#3a2f28', 2), ...[-2.4, 2.4].map((d) => box(0.55, 0.7, 0.1, a + d, y + 3.3, 0.16, '#2a2420')), box(1.6, 2.4, 0.12, a - 2.1, y + 1.1, 0.14, '#3a2a20', 0.2), box(2, 0.2, 0.3, a - 2.1, y + 2.45, 0.2, '#6b4030'), ...lancet(2.6, 2.3, a + 1.1, y + 0.45, 0.19, '#c07a3a', '#2a2226'));
+    g.push(box(3, 2.5, 0.1, a + 5.7, y + 1.2, 0.12, '#1d1f1c'), box(2.6, 2.7, 0.1, L / 2 - 1.8, y + 1.3, 0.12, '#17161a'), ...awning(3, L / 2 - 1.8, y + 3.1, 1.6, ['#6b1f2b'], 0.1));
+    return g;
+  });
+  h.hang(board('TOSCA CAFE', 4.6, 0.62, night, '#f1ece0', '#5b5a55', { font: 'Gabarito Variable, Gabarito, sans-serif', lit: 0.8 }), front, -L / 2 + 3.7, front.low + 4.05, 0.24);
+  return h.hang(blade('TOSCA', 1.05, 5.4, night, '#a2492c', '#f3e6cf'), front, -L / 10 - 0.2, front.low + 8, 1, PI / 2).done();
+}
+
+/** Molinari, the delicatessen: a blue sign, a striped awning and hams in the window. */
+function molinari(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/206629810');
+  const [wall, trim] = ['#e9dfbe', '#f5eed6'];
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  const front = h.facing(0.64, 0.77);
+  h.walls((w) => {
+    if (w.length < 5) return [];
+    const y = w.low;
+    const g: Geo[] = [...dentils(w.length, h.top - 0.6, trim)];
+    if (!looks(w, 0.64, 0.77, 0.97)) return looks(w, 1, 0.1, 0.8) ? [...g, ...windows(w, y + 5.2, 2, 3.3, trim, 4)] : [];
+    g.push(box(w.length, 0.4, 0.45, 0, y + 5.25, 0.15, trim), ...[-w.length / 2 + 0.4, w.length / 2 - 0.4].map((x) => box(0.8, 5.2, 0.2, x, y + 2.3, 0.05, trim)));
+    for (const x of [-w.length * 0.2, w.length * 0.24]) g.push(...roundBay(x, y + 6.1, h.top - 0.5, 2, wall, trim, x));
+    g.push(...arch(1.2, 2.6, -w.length / 2 + 1.7, y + 0.1, 0.06, '#5a4a3a', trim));
+    const wide = 7.6;
+    g.push(...shopfront(wide, y, 3, '#2a2522', '#2b2a2c').map((q) => q.translate(1, 0, 0)), box(1.7, 2.5, 0.08, 1, y + 1.2, 0.14, '#1f1a18'), ...awning(wide + 0.5, 1, y + 2.95, 1.3, ['#2f6db0', '#f4f3ee'], 0.1));
+    // Cheeses and salami on strings.
+    for (let k = 0; k < 13; k++) g.push(drum(0.07, 0.07, 0.45 + chance(k) * 0.2, 1 - wide / 2 + 0.6 + k * 0.53, y + 2.3, 0.2, ['#a3563f', '#d9b765', '#8f4334'][k % 3], 8));
+    return g;
+  });
+  h.hang(picture(7.4, 1.65, night, (g, w, y) => {
+    g.fillStyle = '#22439a';
+    g.fillRect(0, 0, w, y);
+    g.fillStyle = '#f7f5ee';
+    g.fillRect(0, y * 0.7, w, y * 0.3);
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.fillStyle = '#f3e3b6';
+    g.font = `italic 700 ${y * 0.56}px "Snell Roundhand", "Brush Script MT", Georgia, cursive`;
+    g.fillText('Molinari', w / 2, y * 0.36);
+    g.font = `800 ${y * 0.23}px "Helvetica Neue", Arial, sans-serif`;
+    g.fillStyle = '#22439a';
+    g.fillText('DELICATESSEN', w / 2, y * 0.86);
+    g.fillStyle = '#c8302b';
+    g.fillText('373', w * 0.08, y * 0.86);
+    g.fillText('373', w * 0.92, y * 0.86);
+  }, { lit: 0.7, detail: 130 }), front, 1, front.low + 4.2, 0.24);
+  return h.done();
+}
+
+/** Round a corner: a canopy on a post, with a name bent about it. */
+const canopy = (r: number, y: number, tall: number, bands: string[]): Geo[] => [drum(r, r, tall, 0, y, 0, bands[0], 32), ...bands.slice(1).map((c, k) => drum(r + 0.05, r + 0.05, 0.09, 0, y - tall * 0.32 + k * 0.17, 0, c, 32)), drum(r * 0.96, r * 0.96, 0.05, 0, y - tall / 2 - 0.02, 0, '#e8d9b0', 32)];
+
+/** Original Joe's, on the corner of the square: gold awnings, and its name in neon round a grey drum. */
+function originalJoes(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/288487235');
+  h.top = Math.max(h.top, 11.8);
+  const [wall, trim] = ['#d5d2ca', '#e9e7e0'];
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  h.walls((w, i) => {
+    if (!looks(w, 0.16, 1, 0.5) && !looks(w, 1, -0.16, 0.5)) return [];
+    const g: Geo[] = [...cornice(w.length, h.top - 0.6, 0.05, trim, 0.6), box(w.length, 0.35, 0.3, 0, w.low + 4.3, 0.1, '#6b675f')];
+    if (w.length > 0.9) for (const f of [0, 1]) for (const x of w.length > 2 ? every(w.length, 2, 0.4) : [0]) g.push(...pane(Math.min(1.05, w.length - 0.2), 1.8, x, w.low + 5.4 + f * 3, 0.02, trim, i * 5 + f + x));
+    g.push(...glazed(w.length, w.low, 3, '#4c4a47', '#39363a'));
+    if (w.length > 2.4) g.push(...every(w.length, 3.2, 0).flatMap((x) => awning(Math.min(2.7, w.length - 0.2), x, w.low + 3.3, 1.1, ['#d79a2e'], 0.12)));
+    return g;
+  });
+  const at: Point = [-1036.8, 748.4];
+  const low = t.site.ground(...at) - h.base;
+  const [x, z] = [at[0] - h.mid[0], h.mid[1] - at[1]];
+  const drumOf = [...canopy(2.5, low + 4.3, 1.5, ['#55534f', '#c98a2c', '#c98a2c']), drum(0.17, 0.17, 3.6, 0.9, low + 1.8, -0.9, '#33312f', 14)];
+  // Clipped box in tubs, either side of the door.
+  for (const a of [-0.35, 1.9]) drumOf.push(drum(0.42, 0.34, 0.6, Math.cos(a) * 2.5, low + 0.4, -Math.sin(a) * 2.5, '#3a2d26', 14), piece(new THREE.IcosahedronGeometry(0.42, 1).translate(Math.cos(a) * 2.5, low + 0.95, -Math.sin(a) * 2.5), { color: '#4b6a38' }));
+  h.add(...drumOf.map((q) => q.translate(x, 0, z)));
+  const name = script('Original Joe’s', 5, 1.3, night, '#fff6dc', 1.8);
+  // The flat sign is bent to the drum.
+  const p = name.geometry = new THREE.PlaneGeometry(5, 1.3, 24, 1);
+  const pos = p.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const a = pos.getX(i) / 2.62;
+    pos.setXYZ(i, Math.sin(a) * 2.62, pos.getY(i), Math.cos(a) * 2.62);
+  }
+  p.computeVertexNormals();
+  name.position.set(at[0], h.base + low + 4.45, -at[1]);
+  // Towards the crossing, north-east.
+  name.rotation.y = PI * 0.75;
+  h.group.add(name);
+  return h.done();
+}
+
+/** Tony's Pizza Napoletana, across the street: a striped canopy on the corner and a red neon sign. */
+function tonys(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/32611696');
+  const [wall, trim] = ['#8b977d', '#e8dfc4'];
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  h.walls((w, i) => {
+    if (!looks(w, -1, 0.16, 0.5) && !looks(w, 0.16, 1, 0.5)) return [];
+    const g: Geo[] = [...cornice(w.length, h.top - 0.6, 0.05, trim, 0.7), box(w.length, 0.35, 0.3, 0, w.low + 4.2, 0.1, trim)];
+    if (w.length > 0.9) for (const f of [0, 1]) for (const x of w.length > 2 ? every(w.length, 2.3, 0.4) : [0]) g.push(...pane(Math.min(1.05, w.length - 0.2), 1.8, x, w.low + 5.1 + f * 3, 0.02, '#a4473a', i * 5 + f + x));
+    g.push(...glazed(w.length, w.low, 3.1, '#2b1a1a', '#5a1d20'));
+    if (w.length > 3) g.push(...awning(w.length * 0.8, 0, w.low + 3.5, 1.1, ['#8d2226'], 0.1));
+    return g;
+  });
+  const at: Point = [-1020.4, 752.6];
+  const low = t.site.ground(...at) - h.base;
+  h.add(...[...canopy(2, low + 3.9, 0.9, ['#d9c79a', '#c8302b', '#f4f2ea', '#2f8a4c']), box(0.55, 3.5, 0.55, 0, low + 1.7, 0, '#2a1c1c')].map((q) => q.translate(at[0] - h.mid[0], 0, h.mid[1] - at[1])));
+  const sign = new THREE.Group();
+  for (const s of [0, PI]) {
+    const face = picture(2.5, 1.7, night, (g, w, y) => {
+      g.beginPath();
+      [[0.02, 0.03], [0.98, 0.03], [0.98, 0.72], [0.5, 0.97], [0.02, 0.72]].forEach(([a, b]) => g.lineTo(a * w, b * y));
+      g.closePath();
+      g.fillStyle = '#17120f';
+      g.fill();
+      g.lineWidth = w * 0.03;
+      g.strokeStyle = '#e02a2a';
+      g.stroke();
+      g.fillStyle = '#f7f4ec';
+      g.fillRect(w * 0.08, y * 0.35, w * 0.84, y * 0.27);
+      [g.textAlign, g.textBaseline] = ['center', 'middle'];
+      g.font = `700 ${y * 0.23}px Georgia, serif`;
+      g.fillText('TONY’S', w / 2, y * 0.21, w * 0.8);
+      g.font = `700 ${y * 0.14}px Georgia, serif`;
+      g.fillText('NAPOLETANA', w / 2, y * 0.71, w * 0.62);
+      g.fillStyle = '#c4181f';
+      g.font = `900 ${y * 0.28}px "Helvetica Neue", Arial, sans-serif`;
+      g.fillText('PIZZA', w / 2, y * 0.495, w * 0.78);
+    }, { lit: 1.4, clear: true, detail: 150 });
+    face.rotation.y = s;
+    face.position.z = s ? -0.05 : 0.05;
+    sign.add(face);
+  }
+  return h.hang(sign, h.facing(-1, 0.16), 1.2, low + 6.1, 1.7, PI / 2).done();
+}
+
+/** The Savoy Tivoli on Grant: brown boards and bays, a red and green striped awning, and a yellow sign. */
+function savoyTivoli(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/260958974');
+  h.top = Math.max(h.top, 11);
+  const [wall, bay, trim, plum, dark] = ['#6f6250', '#85765f', '#57544a', '#74323a', '#25262a'];
+  h.solid(-6, h.top, wall).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  const front = h.facing(-1, -0.16);
+  const L = front.length;
+  h.walls((w) => {
+    if (w.at !== front.at && !looks(w, -1, -0.16, 0.97)) return [];
+    const y = w.low;
+    const g: Geo[] = [...dentils(L, h.top - 0.6, trim), box(L, 0.4, 0.4, 0, y + 4.4, 0.12, trim), box(L, 0.12, 0.5, 0, y + 4.65, 0.16, plum)];
+    for (const x of [-L * 0.36, -L * 0.02, L * 0.33]) {
+      const s = new THREE.Shape([[-1.6, 0], [-1, -0.95], [1, -0.95], [1.6, 0]].map(([a, b]) => new THREE.Vector2(a, b)));
+      g.push(piece(new THREE.ExtrudeGeometry(s, { depth: h.top - y - 5.6, bevelEnabled: false }).rotateX(-PI / 2).translate(x, y + 4.8, 0), { color: bay }));
+      const tall = (h.top - y - 5.6) / 2;
+      for (const f of [0, 1]) {
+        const up = y + 5.1 + f * tall;
+        for (const [at, z, turn, wide] of [[0, 0.97, 0, 1.5], [-1.32, 0.5, -1, 0.7], [1.32, 0.5, 1, 0.7]]) g.push(...pane(wide, tall * 0.62, 0, 0, 0, trim, x + f + at).map((q) => q.rotateY(turn).translate(x + at, up + 0.35, z)));
+        g.push(box(2.2, 0.16, 0.2, x, up + 0.15, 0.97, plum), box(2.3, 0.16, 0.25, x, up + tall * 0.62 + 0.55, 0.97, plum));
+      }
+    }
+    // Between the bays, a window on each floor and an iron fire escape.
+    const flat = (h.top - y - 5.6) / 2;
+    for (const x of [-L * 0.19, L * 0.155]) for (const f of [0, 1]) {
+      const up = y + 5.1 + f * flat;
+      g.push(...pane(1, flat * 0.62, x, up + 0.35, 0.02, trim, x + f * 3), box(2.7, 0.06, 0.95, x, up, 0.5, '#2c3131'), ...[0.45, 0.9].map((k) => box(2.7, 0.04, 0.04, x, up + k, 0.96, '#2c3131')));
+      for (let k = 0; k <= 10; k++) g.push(box(0.025, 0.9, 0.025, x - 1.35 + k * 0.27, up + 0.45, 0.96, '#2c3131'));
+      if (!f) for (const d of [0, 0.45]) g.push(piece(new THREE.BoxGeometry(0.05, flat * 1.12, 0.05).rotateZ(0.42).translate(x + d - 0.2, up + flat / 2, 0.7), { color: '#2c3131' }));
+    }
+    // Left: the bar behind its grille and awning. Middle: the way in. Right: the old pointed arches.
+    const third = L * 0.55;
+    g.push(...shopfront(third, y, 3, '#2b2b2c', '#4a4b4c').map((q) => q.translate(-L / 2 + third / 2, 0, 0)), ...awning(third, -L / 2 + third / 2, y + 3.75, 1.7, ['#b5574f', '#7d8258'], 0.1));
+    g.push(box(2.2, 4, 0.2, -L / 2 + third + 1.3, y + 1.7, 0.06, dark), box(1.5, 2.7, 0.1, -L / 2 + third + 1.3, y + 1.25, 0.18, '#2a1a1a'));
+    const wide = L - third - 2.8;
+    const mid = L / 2 - wide / 2;
+    g.push(box(wide, 4.5, 0.4, mid, y + 1.6, 0.05, dark));
+    for (const s of [-1, 1]) {
+      const x = mid + (s * wide) / 4;
+      g.push(...lancet(wide * 0.42, 2.7, x, y + 0.85, 0.27, '#c98a3a', '#3f4044'), ...lancet(wide * 0.35, 2.4, x, y + 0.95, 0.3, '#d99a4a', '#2c2f30'));
+    }
+    // A little roof of clay tiles.
+    for (let k = 0; k < Math.floor(wide / 0.28); k++) g.push(piece(new THREE.CylinderGeometry(0.12, 0.12, 1.1, 7).rotateX(PI / 2 + 0.5).translate(mid - wide / 2 + 0.14 + k * 0.28, y + 3.95, 0.55), { color: ['#7a3d2b', '#85472f', '#6e3525'][k % 3] }));
+    return g;
+  });
+  h.hang(board('THE SAVOY TIVOLI  est. 1907', 6, 0.3, night, '#6a7050', '#f0e6c8', { lit: 0.5 }), front, -L / 2 + L * 0.275, front.low + 3.2, 1.86);
+  return h.hang(blade('SAVOY TIVOLI', 0.9, 3.2, night, '#efc818', '#a8281f'), front, -L / 2 + 0.6, front.low + 6.2, 0.9, PI / 2).done();
+}
+
+/** The Saloon, which has poured drinks on this corner since 1861. */
+function saloon(t: Tools): Made {
+  const { night } = t.site;
+  const h = new House(t, 'way/32858591');
+  const [red, grey, yellow] = ['#a8594a', '#a9b0b6', '#e8b422'];
+  h.solid(-6, h.top, red).solid(h.top, h.top + 0.1, '#5a5650', -0.4);
+  const [grant, fresno] = [h.facing(-1, -0.13), h.facing(0.14, -1)];
+  h.walls((w) => {
+    const front = looks(w, -1, -0.13);
+    if (!front && !looks(w, 0.14, -1)) return [];
+    const y = w.low;
+    const g: Geo[] = [...cornice(w.length, h.top - 0.6, 0.1, grey, 0.8)];
+    for (let k = 0; y + 4.5 + k * 0.28 < h.top - 0.7; k++) g.push(box(w.length, 0.035, 0.04, 0, y + 4.5 + k * 0.28, 0.01, '#a04232'));
+    for (const x of every(w.length, 2.3, 0.3)) for (const f of [0, 1]) if (y + 4.7 + f * 2.9 < h.top - 1.8) g.push(...pane(0.95, 1.7, x, y + 4.7 + f * 2.9, 0.03, '#e8e2d2', x + f * 7));
+    g.push(box(w.length, 3.6, 0.16, 0, y + 1.6, 0.02, grey), box(w.length + 0.1, 0.85, 0.3, 0, y + 3.75, 0.08, red), ...[3.32, 4.2].map((u) => box(w.length + 0.15, 0.1, 0.4, 0, y + u, 0.1, yellow)));
+    if (front) g.push(box(2.1, 2.3, 0.1, -0.9, y + 1.75, 0.1, yellow), piece(new THREE.PlaneGeometry(1.85, 2.05).translate(-0.9, y + 1.75, 0.17), { color: '#2a2422', shine: 0.7, glow: '#b06a2c' }), box(1.3, 2.9, 0.1, w.length / 2 - 0.75, y + 1.35, 0.1, '#17110f'));
+    else g.push(box(1.3, 2.9, 0.1, -w.length / 2 + 0.75, y + 1.35, 0.1, '#17110f'), ...arch(1.7, 1.5, -w.length / 2 + 3.1, y + 1.9, 0.1, '#33302e', '#8e959b', '#b06a2c'), ...every(w.length - 5, 3.4, 0.3).flatMap((x) => arch(1.5, 1.5, x + 2.5, y + 1.9, 0.1, '#33302e', '#8e959b', '#b06a2c')));
+    return g;
+  });
+  const words = (text: string, wide: number, high: number, color: string, back?: string) => picture(wide, high, night, (g, w, y) => {
+    if (back) {
+      g.fillStyle = back;
+      g.fillRect(0, 0, w, y);
+    }
+    g.fillStyle = color;
+    [g.textAlign, g.textBaseline] = ['center', 'middle'];
+    g.font = `800 ${y * 0.8}px Georgia, serif`;
+    g.fillText(text, w / 2, y * 0.54, w * 0.94);
+  }, { clear: !back, lit: 0.7, detail: 170 });
+  h.hang(words('SALOON', 1.6, 0.5, '#e8b422'), grant, -0.9, grant.low + 2, 0.2).hang(words('1232', 1.7, 0.6, '#4a3626'), grant, 0, grant.low + 3.76, 0.25);
+  return h.hang(words('SALOON', 1.9, 0.75, '#e8b422', '#bf4f3c'), fresno, -fresno.length / 2 + 3.1, fresno.low + 1.2, 0.14).hang(words('1232', 1.7, 0.6, '#4a3626'), fresno, -fresno.length / 2 + 2.4, fresno.low + 3.76, 0.25).done();
+}
+
+/** Caffe Trieste, 1956: green frames and a red pier, on the ground floor of a bigger building. */
+function trieste(t: Tools): Made {
+  const h = new House(t, 'way/288488723');
+  const { night } = t.site;
+  const [green, red] = ['#2c6a4a', '#b03a2e'];
+  const [east, north] = [h.facing(0.988, 0.157), h.facing(-0.16, 0.98)];
+  const wide = 7;
+  // Each stretch starts at the shared corner: the right end of the east wall, and the left end of the north one.
+  [[east, 1], [north, -1]].forEach(([wall, end]) => {
+    const w = wall as Wall;
+    const mid = (end as number) * (w.length / 2 - wide / 2);
+    const turn = Math.atan2(w.out[0], -w.out[1]);
+    const low = t.site.ground(w.at[0] - w.out[1] * mid + w.out[0], w.at[1] + w.out[0] * mid + w.out[1]) - h.base;
+    const g: Geo[] = [...shopfront(wide, low, 3, green, '#27523d'), box(wide, 0.5, 0.3, 0, low + 3.15, 0.08, green), ...every(wide, 2.1, 0.25).map((x) => box(0.12, 2.9, 0.2, x + 1, low + 1.4, 0.08, green)), box(0.6, 3.4, 0.36, (end as number) * (wide / 2 - 0.3), low + 1.6, 0.06, red)];
+    const [x, z] = [w.at[0] - w.out[1] * mid - h.mid[0], h.mid[1] - (w.at[1] + w.out[0] * mid)];
+    h.add(...g.map((q) => q.rotateY(turn).translate(x, 0, z)));
+    h.hang(blade('ESPRESSO', 0.45, 2, night, green, '#f4efdc'), w, mid - (end as number) * 3.2, low + 4.6, 0.75, PI / 2);
+  });
+  return h.done({ instead: [], of: [h.id] });
+}
+
+/** Gino and Carlo's green sign, which stands two floors tall over Green Street. */
+function ginoAndCarlo(t: Tools): Made {
+  const sign = blade('GINO & CARLO', 1.1, 5.2, t.site.night, '#1f5a41', '#eef0e4');
+  sign.position.set(-937, t.site.floor(-937, 676.4) + 7, -677);
+  sign.rotation.y = PI / 2;
+  const object = new THREE.Group();
+  object.add(sign);
+  return { object };
+}
+
 const BRONZE = '#3d4a45';
 /** A standing figure in bronze, about life size and a bit. */
 function person(color: string, { arm = 0, other = 0, lean = 0, coat = true, hat = false } = {}): Geo[] {
@@ -913,6 +1212,14 @@ export const NORTH_BEACH: Sight[] = [
   { city: SF, from: HOME, at: [-1125, 671], size: 28, make: fugazi },
   { city: SF, from: HOME, at: [-603, 911], size: 24, make: malloch },
   { city: SF, from: HOME, at: [-666, 1050], size: 22, clear: [[-651, 1048, 11], [-641, 1052, 11], [-655, 1064, 9], [-630, 1056, 9]], make: juliusCastle },
+  { city: SF, from: HOME, at: [-736, 446], size: 40, make: tosca },
+  { city: SF, from: HOME, at: [-910, 530], size: 28, make: molinari },
+  { city: SF, from: HOME, at: [-1045, 736], size: 26, make: originalJoes },
+  { city: SF, from: HOME, at: [-1010, 747], size: 22, make: tonys },
+  { city: SF, from: HOME, at: [-867, 743], size: 24, make: savoyTivoli },
+  { city: SF, from: HOME, at: [-837, 552], size: 18, make: saloon },
+  { city: SF, from: HOME, at: [-870, 550], size: 30, make: trieste },
+  { city: SF, from: HOME, at: [-937, 678], size: 6, make: ginoAndCarlo },
   { city: SF, from: HOME, at: [-1115, 800], size: 75, clear: [[-1102.1, 801.4, 3.5], [-1161.1, 803.4, 5], [-1165, 820, 7], [-1157.2, 757.2, 3], [-1151.7, 754.7, 2]], make: washingtonSquare },
   { city: SF, from: HOME, at: [-900, 850], size: 560, clear: along(GARDENS, 2.2), make: stairs },
   { city: SF, from: HOME, at: [-1300, 990], size: 80, clear: MAP.courts.map(({ ring }): [number, number, number] => [ring.reduce((s, p) => s + p[0], 0) / 4, ring.reduce((s, p) => s + p[1], 0) / 4, 9]), make: courts },

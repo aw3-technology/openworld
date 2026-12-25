@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { contains } from '../geo/geometry.ts';
 import type { Building, Point, Ring, Shop } from '../geo/types.ts';
 import { figureGeometry, seated } from '../modules/figures.ts';
+import { HEAD } from '../modules/joints.ts';
 import { cafeTable, isFood, withCoat, type Someone } from '../modules/folk.ts';
 import { HILLSTONE, hillstoneRoom } from '../modules/hillstone.ts';
 import { Meal, type Seat } from '../modules/meal.ts';
@@ -137,7 +138,7 @@ const floorOf = (kind: string) => floors.get(kind) ?? floors.set(kind, lit(new T
 let kit: { wall: THREE.Material; things: THREE.Material; glass: THREE.Material; ceiling: THREE.Material; lamp: THREE.Material } | null = null;
 export const materials = () => (kit ??= {
   wall: lit(new THREE.MeshStandardMaterial({ color: '#efece5', roughness: 0.9, side: THREE.DoubleSide })),
-  things: lit(moverMaterial({ value: 0.35 }), 0.36),
+  things: lit(moverMaterial({ value: 0.35 }, undefined, undefined, undefined, undefined, 1, true), 0.36),
   glass: new THREE.MeshStandardMaterial({ color: '#cfe0e6', roughness: 0.05, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide }),
   ceiling: lit(new THREE.MeshStandardMaterial({ color: '#f5f4f0', roughness: 1, side: THREE.DoubleSide }), 0.5),
   lamp: new THREE.MeshBasicMaterial({ color: '#fff4de' }),
@@ -759,36 +760,13 @@ export class Interior {
   }
 }
 const bodies = new Map<string, THREE.BufferGeometry>();
-export const body = (role: string) => bodies.get(role) ?? bodies.set(role, ROLES[role].hearingAid ? merge([figureGeometry(ROLES[role].figure, 0.018, 0.007), ...olderFace(), ...hearingAid(1), ...hearingAid(-1)]) : figureGeometry(ROLES[role].figure, 0.026)).get(role)!;
-/** Fine features for someone you'll sit across from: lids, white eyebrows, a thin smile and the lines of a long life. */
-function olderFace() {
-  const line = (points: [number, number, number][], r: number, color: string) => piece(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), 12, r, 6), { color });
-  // Takes the colour of the skin.
-  const skin = (g: THREE.BufferGeometry) => {
-    const part = g.getAttribute('part');
-    for (let i = 0; i < part.count; i++) part.setX(i, 2);
-    return g;
-  };
-  return [
-    ...[-1, 1].flatMap((s) => [
-      piece(new THREE.SphereGeometry(0.0105, 14, 10).translate(0.0925, 1.652, s * 0.034), { color: '#f3efe8', shine: 0.5 }),
-      piece(new THREE.SphereGeometry(0.0052, 12, 8).translate(0.0992, 1.652, s * 0.0335), { color: '#4d6f86', shine: 0.6 }),
-      piece(new THREE.SphereGeometry(0.0027, 8, 6).translate(0.1024, 1.652, s * 0.0333), { color: '#0c0d10', shine: 0.9 }),
-      skin(piece(new THREE.SphereGeometry(0.0122, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42).rotateZ(-0.35).translate(0.0925, 1.6525, s * 0.034), { color: '#ffffff' })),
-      skin(piece(new THREE.SphereGeometry(0.0118, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.3).rotateZ(Math.PI + 0.35).translate(0.0925, 1.6505, s * 0.034), { color: '#ffffff' })),
-      line([[0.0985, 1.671, s * 0.018], [0.0985, 1.6755, s * 0.034], [0.089, 1.672, s * 0.052]], 0.0034, '#e9e6df'),
-      line([[0.101, 1.612, s * 0.021], [0.0985, 1.597, s * 0.029], [0.0935, 1.583, s * 0.032]], 0.0011, '#a9745f'),
-      ...[-1, 0, 1].map((k) => line([[0.0815, 1.652 + k * 0.004, s * 0.0535], [0.074, 1.652 + k * 0.009, s * 0.062]], 0.0009, '#b07c66')),
-    ]),
-    line([[0.0945, 1.5865, -0.02], [0.1, 1.583, -0.009], [0.101, 1.5822, 0], [0.1, 1.583, 0.009], [0.0945, 1.5865, 0.02]], 0.0021, '#a4604f'),
-  ];
-}
+export const body = (role: string) => bodies.get(role) ?? bodies.set(role, ROLES[role].hearingAid ? merge([figureGeometry(ROLES[role].figure, 0.018, 0.007).toNonIndexed(), ...hearingAid(1), ...hearingAid(-1)]) : figureGeometry(ROLES[role].figure, 0.026)).get(role)!;
 /** The part that sits behind the ear, and the clear tube that goes over it. */
 function hearingAid(side: number) {
-  const over = new THREE.CatmullRomCurve3([[-0.022, 1.672], [-0.008, 1.688], [0.014, 1.68], [0.02, 1.655], [0.012, 1.64]].map(([x, y], i) => new THREE.Vector3(x, y, side * (0.106 + (i > 1 ? 0.003 : 0)))));
+  const over = new THREE.CatmullRomCurve3([[-0.022, 1.672], [-0.008, 1.688], [0.014, 1.68], [0.02, 1.655], [0.012, 1.64]].map(([x, y], i) => new THREE.Vector3(x, y, side * (0.085 + (i > 1 ? 0.003 : 0)))));
   return [
-    piece(new THREE.CapsuleGeometry(0.0085, 0.026, 4, 10).rotateZ(-0.35).translate(-0.028, 1.652, side * 0.104), { color: '#8b9299', shine: 0.7 }),
-    piece(new THREE.TubeGeometry(over, 16, 0.0028, 6), { color: '#e6edf0', shine: 0.9 }),
-    piece(new THREE.SphereGeometry(0.0065, 10, 8).translate(0.011, 1.638, side * 0.106), { color: '#d9dee2', shine: 0.6 }),
+    piece(new THREE.CapsuleGeometry(0.0085, 0.026, 4, 10).rotateZ(-0.35).translate(-0.026, 1.652, side * 0.082), { color: '#8b9299', shine: 0.7, hinge: HEAD }),
+    piece(new THREE.TubeGeometry(over, 16, 0.0028, 6), { color: '#e6edf0', shine: 0.9, hinge: HEAD }),
+    piece(new THREE.SphereGeometry(0.0065, 10, 8).translate(0.008, 1.638, side * 0.085), { color: '#d9dee2', shine: 0.6, hinge: HEAD }),
   ];
 }

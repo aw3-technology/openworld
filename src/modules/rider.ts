@@ -74,7 +74,7 @@ export class Rider {
         const place = `mat4 pose = mat4(1.0);
           if (uRiding > 0.5) {
             float y = position.y;
-            if (part.y == 0.0) {
+            if (part.y == 0.0 || (part.z < 1.0 && abs(part.y) < 0.9)) {
               pose = uBones[0] * (1.0 - smoothstep(0.9, 1.12, y)) + uBones[1] * smoothstep(0.9, 1.12, y);
               pose = pose * (1.0 - smoothstep(1.46, 1.54, y)) + uBones[2] * smoothstep(1.46, 1.54, y);
             } else {
@@ -167,7 +167,11 @@ export class Rider {
       const out = v(-0.45, p.lean > 0.6 ? -0.5 : -0.75, s * 0.75).applyAxisAngle(v(0, 1, 0), -yaw);
       const e = joint(shoulder, hand, S.distanceTo(E), E.distanceTo(W), out);
       b[at + 3].copy(bone([S, E, v(-1, 0, 0)], [shoulder, e.mid, out]));
-      b[at + 4].copy(bone([E, W, v(-1, 0, 0)], [e.mid, e.end, out]));
+      // The forearm turns with the upper arm, so the sleeve doesn't wring itself at the elbow.
+      const swung = new THREE.Quaternion().setFromUnitVectors(e.mid.clone().sub(shoulder).normalize(), e.end.clone().sub(e.mid).normalize());
+      const upper = e.mid.clone().sub(shoulder).normalize();
+      const fore = out.clone().addScaledVector(upper, -out.dot(upper)).normalize().applyQuaternion(swung);
+      b[at + 4].copy(bone([E, W, v(-1, 0, 0)], [e.mid, e.end, fore]));
       // Hands level out to lie over the grips.
       const flat = p.grip ? e.end.clone().add(v(0.07, -0.02, 0)) : e.end.clone().add(e.end.clone().sub(e.mid).multiplyScalar(0.3));
       b[at + 5].copy(bone([W, W.clone().add(v(0.03, -0.06, 0)), v(-1, 0, 0)], [e.end, flat, v(0, -1, 0)]));

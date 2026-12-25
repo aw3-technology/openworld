@@ -6,6 +6,7 @@ import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
 import { fineTransit } from '../src/modules/coaches.ts';
 import { type CarKind, CARS, carGeometry, farCar, midCar } from '../src/modules/cars.ts';
 import { ALL, shapeOf } from '../src/modules/towers.ts';
+import { transitShapes } from '../src/modules/transitcenter.ts';
 import { BY_HAND } from '../src/modules/tower-ids.ts';
 import { buildHouses, compact } from '../src/scene/build.ts';
 
@@ -38,6 +39,12 @@ test('towers stay cheap to draw, and cheaper from afar', () => {
   }
   expect(whole, 'the skyline from another district').toBeLessThan(50_000);
 }, 30_000);
+
+test('the transit centre stays cheap to draw', () => {
+  const { always, near, far } = transitShapes();
+  expect(always.triangles + near.triangles).toBeLessThan(40_000);
+  expect(always.triangles + far.triangles).toBeLessThan(16_000);
+});
 
 test('every hand-made tower stands in for buildings that are on the map', () => {
   const { buildings } = JSON.parse(readFileSync('world/places/downtown-san-francisco/features.json', 'utf8'));

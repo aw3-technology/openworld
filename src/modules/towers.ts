@@ -75,9 +75,9 @@ function salesforce({ always, near, far }: Parts) {
   always.ledge(ring(13.4), 13.4, 1.4, 0.7, PEARL);
   always.ribs(levels([-4, 14], -0.9), 0.95, 0.8, PEARL, { bay: 9, only: (i) => i % 4 === 2 });
   // The way across to the park on the roof of the transit centre.
-  always.box(-4.5, 4.5, -36, -25, 12.6, 14.1, PEARL);
-  near.skin([[rect(-4.3, 4.3, -36, -25.5), 14.1], [rect(-4.3, 4.3, -36, -25.5), 17.6]], { ...LOBBY, lit: 0.25 }, { bay: 2.1, floor: 3.5 });
-  near.cap(rect(-4.6, 4.6, -36, -25), 17.6, PEARL);
+  always.box(-4.5, 4.5, -36, -25, 18.8, 20.28, PEARL);
+  near.skin([[rect(-4.3, 4.3, -36, -25.5), 20.3], [rect(-4.3, 4.3, -36, -25.5), 23.8]], { ...LOBBY, lit: 0.25 }, { bay: 2.1, floor: 3.5 });
+  near.cap(rect(-4.6, 4.6, -36, -25), 23.8, PEARL);
   near.skin(levels(rise(CROWN, 324, 2), -0.55), PANELS, { bay: 1.1, floor: 1.1, smooth: true, gaps: slots });
   far.skin(levels(rise(CROWN, TOP, 2)), { ...PANELS, wall: '#f0f4f6' }, { bay: 1.1, floor: 1.1, smooth: true, gaps: slots });
 }

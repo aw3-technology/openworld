@@ -20,8 +20,11 @@ const KNOWN: [RegExp, string, string][] = [
   [/^target$/i, '#ffffff', '#cc0000'], [/^safeway/i, '#ffffff', '#d9141e'], [/^whole foods/i, '#00674b', '#ffffff'], [/^trader joe/i, '#b5121b', '#ffffff'],
   [/^the ups store/i, '#4b2c17', '#ffb500'], [/^fedex/i, '#ffffff', '#4d148c'], [/^7-eleven/i, '#ffffff', '#00753e'], [/^(shell|76)$/i, '#e8461c', '#ffffff'],
   [/^chevron/i, '#ffffff', '#0a5aa5'], [/^macy/i, '#ffffff', '#d0021b'], [/^chipotle/i, '#451400', '#ffffff'], [/^panda express/i, '#d02b2e', '#ffffff'],
+  [/^gino and carlo/i, '#1f5a41', '#eef0e4'], [/^sotto mare/i, '#17181a', '#f1ece0'],
   [/^super duper/i, '#f7941d', '#ffffff'], [/^sightglass|^ritual/i, '#1b1b1c', '#f4f1ea'], [/^bi-rite/i, '#1f5f3b', '#ffffff'], [/^the home depot|^home depot/i, '#f96302', '#ffffff'],
 ];
+/** Shops drawn by hand in part of a building, which hang their own signs. */
+const BY_HAND = /^(cafe tosca|molinari delicatessen|original joe's|tony's pizza napoletana|the saloon|savoy tivoli)$/i;
 /** Places with a sign standing out from the wall, read from the bottom up. */
 const TALL = /^(theatre|cinema|music_venue|hotel|motel|hostel)$/;
 const SHOWS = /^(theatre|cinema|music_venue)$/;
@@ -42,7 +45,7 @@ export class Signs implements Layer {
   private blades: THREE.InstancedMesh;
 
   constructor(shops: Shop[], site: Site) {
-    this.shops = shops.filter((s) => !s.signed).map((s) => {
+    this.shops = shops.filter((s) => !s.signed && !BY_HAND.test(s.name)).map((s) => {
       const a = (s.turn * Math.PI) / 180;
       return { s, up: site.floor(s.at[0] + Math.sin(a) * 1.5, s.at[1] + Math.cos(a) * 1.5) };
     });

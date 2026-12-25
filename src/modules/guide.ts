@@ -39,7 +39,7 @@ export class Guide implements Layer {
       new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2),
       material('float d = length(vUv - 0.5) * 2.0; float w = fract(clock * 0.5); float a = smoothstep(0.05, 0.0, abs(d - 0.56)) + smoothstep(0.08, 0.0, abs(d - 0.56 - w * 0.4)) * (1.0 - w) * 0.6; gl_FragColor = vec4(1.0, 0.75, 0.15, a);'),
     );
-    this.person = new THREE.Mesh(figureGeometry(FIGURES[1], 0.021), moverMaterial(site.night, '#c2423a', { value: 0 }));
+    this.person = new THREE.Mesh(figureGeometry(FIGURES[1], 0.021), moverMaterial(site.night, '#c2423a', { value: 0 }, { value: 0 }));
     this.person.castShadow = true;
     const chevron = new THREE.Shape([[-0.9, -1], [0.1, -1], [1.1, 0], [0.1, 1], [-0.9, 1], [0.1, 0]].map(([x, y]) => new THREE.Vector2(x, y)));
     this.arrows = new THREE.InstancedMesh(

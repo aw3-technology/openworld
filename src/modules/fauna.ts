@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { Features, Place, Point } from '../geo/types.ts';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { merge, moverMaterial, piece, send, still as fixed } from '../scene/shapes.ts';
+import { BEAT, merge, moverMaterial, piece, send, still as fixed } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
+import { dog } from './dog.ts';
 import { blob, skin, type Blob, type V } from './figures.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 
@@ -42,29 +43,19 @@ function flyer(span: number, body: string, wing: string, tip: string, beak: stri
     plate(0, s * 0.52, s * 0.36, s * 0.3, s * 0.04, s * 0.1, wing), plate(s * 0.52, s, s * 0.3, s * 0.05, s * 0.1, -s * 0.12, tip), plate(0, s * 0.12, s * 0.16, s * 0.24, -s * 0.36, -s * 0.44, wing),
   ]);
 }
-function dog(coat: string, chest: string, ears: 'up' | 'down', size: number): THREE.BufferGeometry {
-  const body = skin([
-    b([-0.3, 0.5, 0], [0.22, 0.52, 0], 0.115, 0.145, coat), b([0.2, 0.47, 0], [0.24, 0.5, 0], 0.13, 0.13, chest), b([0.26, 0.6, 0], [0.42, 0.76, 0], 0.085, 0.075, coat), b([0.46, 0.8, 0], [0.48, 0.8, 0], 0.095, 0.09, coat), b([0.52, 0.76, 0], [0.64, 0.745, 0], 0.056, 0.042, chest),
-    b([0.68, 0.76, 0], [0.685, 0.76, 0], 0.02, 0.02, EYE, 0.8), ...[-1, 1].flatMap((s) => [b([0.545, 0.825, s * 0.05], [0.55, 0.825, s * 0.05], 0.013, 0.013, EYE, 1), ears === 'up' ? b([0.42, 0.87, s * 0.06], [0.4, 0.97, s * 0.075], 0.035, 0.012, coat) : b([0.42, 0.85, s * 0.085], [0.42, 0.7, s * 0.11], 0.036, 0.03, coat)]),
-    b([-0.38, 0.56, 0], [-0.58, 0.76, 0], 0.036, 0.022, coat),
-  ], 0.034, 0.012);
-  // Diagonal legs move together, as in a trot.
-  const legs = [[0.17, 1, 1], [0.17, -1, -1], [-0.3, 1, -1], [-0.3, -1, 1]].map(([x, z, swing]) => skin([b([x, 0.46, z * 0.075], [x - 0.01, 0.06, z * 0.075], 0.05, 0.026, coat), b([x, 0.03, z * 0.075], [x + 0.045, 0.026, z * 0.075], 0.027, 0.024, chest)], 0.02, 0.008, 1, swing * 0.8, 0.46));
-  return merge([body, ...legs]).scale(size, size, size);
-}
 const sealion = () => skin([
   b([-0.85, 0.17, 0], [0.1, 0.27, 0], 0.13, 0.27, '#4a3527', 0.5), b([0.1, 0.3, 0], [0.5, 0.62, 0], 0.26, 0.17, '#553d2c', 0.5), b([0.5, 0.65, 0], [0.63, 0.95, 0], 0.16, 0.115, '#5a4130', 0.5), b([0.66, 1.0, 0], [0.7, 1.01, 0], 0.115, 0.105, '#5a4130', 0.5), b([0.78, 1.0, 0], [0.87, 1.0, 0], 0.06, 0.045, '#3c2b20', 0.5),
   ...[-1, 1].flatMap((s) => [b([0.36, 0.3, s * 0.2], [0.42, 0.04, s * 0.46], 0.075, 0.03, '#30221a', 0.4), b([-0.9, 0.1, s * 0.06], [-1.18, 0.05, s * 0.2], 0.055, 0.025, '#30221a', 0.4), b([0.755, 1.045, s * 0.07], [0.758, 1.045, s * 0.07], 0.018, 0.018, EYE, 1)]),
 ], 0.062, 0.022);
 
 /** Beats wings: everything away from the middle goes up and down. */
-function wingMaterial(): THREE.Material {
+export function wingMaterial(): THREE.Material {
   const m = moverMaterial({ value: 0 });
   const base = m.onBeforeCompile;
   m.customProgramCacheKey = () => 'wings';
   m.onBeforeCompile = (s, r) => {
     base.call(m, s, r);
-    s.vertexShader = s.vertexShader.replace('float beat = sin(stride * 4.2);', 'float beat = sin(stride * 4.2);\n        transformed.y += abs(transformed.z) * sin(stride) * coat.w;');
+    s.vertexShader = s.vertexShader.replace(BEAT, `${BEAT}\n        transformed.y += abs(transformed.z) * sin(stride) * coat.w;`);
   };
   return m;
 }

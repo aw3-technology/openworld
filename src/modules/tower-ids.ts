@@ -15,7 +15,7 @@ export interface Stand {
 const run = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 export const STANDS = {
-  // Its low corner by the plaza, 1053143802, stays as it is on the map.
+  // The lifts by the plaza, 1053143802, belong to the transit centre.
   salesforce: { at: [50, -424], foot: 5, size: 40, ways: [...run(1053143796, 1053143801), ...run(1053143803, 1053143805)] },
   transamerica: { at: [-465.55, 173.85], foot: 5.6, size: 42, ways: [451336893, 451336895, 451336898, 451336901, 451336902] },
   california555: { at: [-552.5, -167], foot: 13.9, size: 45, ways: [1243267628, ...run(1244283832, 1244283836)] },

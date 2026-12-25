@@ -190,3 +190,32 @@ export function lanesOf(features: Features): (e: number, n: number) => boolean {
     return Math.hypot(a[0] + dx * t - e, a[1] + dy * t - n) < half + 0.3;
   });
 }
+
+/** How high above the ground the road is drawn at a spot, or nothing where there's no road. Crossings stand a little proud. */
+const TOP: Partial<Record<string, number>> = { crossing: 0.25, major: 0.25, street: 0.2, service: 0.15 };
+export function roadTop(features: Features): (e: number, n: number) => number {
+  const cells = new Map<number, { a: Point; b: Point; half: number; top: number }[]>();
+  const cell = (e: number, n: number) => (Math.floor(e / 24) + 32768) * 65536 + Math.floor(n / 24) + 32768;
+  for (const r of features.roads) {
+    const top = TOP[r.kind];
+    if (!top) continue;
+    for (let i = 1; i < r.points.length; i++) {
+      const [a, b, half] = [r.points[i - 1], r.points[i], r.width / 2];
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10) || 1;
+      const near = new Set<number>();
+      for (let k = 0; k <= n; k++) for (const x of [-half, 0, half]) for (const y of [-half, 0, half]) near.add(cell(a[0] + ((b[0] - a[0]) * k) / n + x, a[1] + ((b[1] - a[1]) * k) / n + y));
+      const piece = { a, b, half, top };
+      for (const q of near) { const list = cells.get(q); if (list) list.push(piece); else cells.set(q, [piece]); }
+    }
+  }
+  return (e, n) => {
+    let top = 0;
+    for (const l of cells.get(cell(e, n)) ?? []) {
+      if (l.top <= top) continue;
+      const [dx, dy] = [l.b[0] - l.a[0], l.b[1] - l.a[1]];
+      const t = Math.max(0, Math.min(1, ((e - l.a[0]) * dx + (n - l.a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(l.a[0] + dx * t - e, l.a[1] + dy * t - n) < l.half) top = l.top;
+    }
+    return top;
+  };
+}

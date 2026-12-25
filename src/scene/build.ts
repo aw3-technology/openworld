@@ -34,6 +34,12 @@ export interface City {
   parking: Float32Array;
 }
 
+/** What each of the other threads makes. */
+export type Laid = Pick<City, 'ground' | 'edges'>;
+export type Kerbs = Omit<City, 'buildings'>;
+/** The parts of a city, each ready in its own time. */
+export interface Coming { kerbs: Promise<Kerbs>; roads: Promise<Laid>; houses: Promise<City['buildings']>; /** The cars and people, once they're sculpted. */ crowd: Promise<void> }
+
 function pack(g: THREE.BufferGeometry): Shape {
   const out: Shape = {};
   for (const [name, a] of Object.entries(g.attributes)) {
@@ -100,7 +106,7 @@ const ROAD: Record<RoadKind, { color: string; y: number }> = {
   street: { color: '#4e4d4b', y: 0.2 },
   major: { color: '#474644', y: 0.25 },
   rail: { color: '#3f3e3d', y: 0.33 },
-  crossing: { color: '#f1efe9', y: 0.31 },
+  crossing: { color: '#f1efe9', y: 0.28 },
 };
 export const WATER_Y = -1.6;
 /** Places use east and north; the scene uses x east, z south. */
@@ -826,7 +832,6 @@ function covers(f: Features, onStreet: OnStreet): THREE.BufferGeometry | null {
   return sheet.shape();
 }
 
-type Laid = Pick<City, 'ground' | 'edges'>;
 function ground(f: Features, terrain: Terrain, solids: Solids, onStreet: OnStreet, controls: Point[]): Laid {
   const drape = new Drape(terrain);
   const add = drape.add.bind(drape);
