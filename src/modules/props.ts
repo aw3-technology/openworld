@@ -85,7 +85,7 @@ const SOLID: Partial<Record<PropKind, Round[]>> = {
   postbox: [[0, 0, 0.3]],
   bin: [[0, 0, 0.26]],
   rack: [[-0.25, 0, 0.1], [0.25, 0, 0.1]],
-  bench: [[0, -0.6, 0.25], [0, 0, 0.25], [0, 0.6, 0.25]],
+  bench: [[0, -0.6, 0.25, 0.45], [0, 0, 0.25, 0.45], [0, 0.6, 0.25, 0.45]],
   stop: [[0, 0, 0.05]],
   signal: [[0, 0, 0.14]],
   shelter: [...Array.from({ length: 11 }, (_, i): Round => [-0.55, -2 + i * 0.4, 0.2]), [-0.2, -2.15, 0.2], [0.2, -2.15, 0.2]],
@@ -215,7 +215,7 @@ export class Props implements Layer {
     };
     for (const [kind, list] of Object.entries(props) as [PropKind, [number, number, number][]][]) {
       for (const { east, north, turn = 0 } of SOLID[kind] ? (kind === 'signal' ? corners(list, site) : spots(list)) : []) {
-        for (const [x, z, r] of SOLID[kind]!) this.solid.push([east + x * Math.cos(turn) + z * Math.sin(turn), north + x * Math.sin(turn) - z * Math.cos(turn), r]);
+        for (const [x, z, r, top] of SOLID[kind]!) this.solid.push([east + x * Math.cos(turn) + z * Math.sin(turn), north + x * Math.sin(turn) - z * Math.cos(turn), r, top]);
       }
       const made = BUILT[kind];
       const file = SCANS[kind];

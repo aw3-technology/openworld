@@ -14,6 +14,11 @@ test('an outline meets round things at its edges and corners', () => {
   posts.add([100, 1.2, 0.5]);
   expect(posts.depth(you)).toBeCloseTo(0.2);
   expect(posts.depth({ ...you, north: -40 })).toBeLessThan(0);
+  // A bench is in the way on the ground, but not once you've jumped.
+  const bench = new Posts();
+  bench.add([100, 1.2, 0.5, 0.45]);
+  expect(bench.depth(you)).toBeCloseTo(0.2);
+  expect(bench.depth(you, 0.4)).toBe(-Infinity);
 });
 
 test('a bus is solid along its whole length', () => {

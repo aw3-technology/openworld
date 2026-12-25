@@ -27,6 +27,9 @@ const KEYS: Record<string, [number, number]> = {
 };
 
 /** You, in the world. Drag to look, keys or the on-screen stick to move. */
+/** Hit something faster than this on a skateboard, in metres per second, and you come off. */
+const BAIL = 5;
+
 export class Walker {
   body = new THREE.Group();
   travel: Travel = 'walk';
@@ -457,6 +460,10 @@ export class Walker {
 
   /** One set of rules for everything on wheels: it grips, it rolls to a stop, and it won't go through walls. */
   private driving(model: Model, x: number, y: number, dt: number) {
+    if (this.skating && this.skater.fallen) {
+      [x, y] = [0, 0];
+      this.speed *= Math.exp(-dt * 3.5);
+    }
     const slide = this.skating && this.skater.along(this.speed, dt);
     if (slide && !this.room(...slide.at) && this.room(this.east, this.north)) {
       this.skater.stop();
@@ -524,7 +531,7 @@ export class Walker {
     const ends = this.skating ? [0, long * (step < 0 ? -1 : 1)] : [-long, 0, long];
     const ledge = (a: number, x: number, y: number) => ends.some((f) => (this.skating ? [0] : [-wide, wide]).some((r) => this.ledge(x + Math.sin(a) * f + Math.cos(a) * r, y + Math.cos(a) * f - Math.sin(a) * r)));
     // Trees, lamp posts and traffic. If one's already touching you, you can still move away.
-    const touch = (east: number, north: number, a: number) => this.world.touching({ east, north, facing: a, long, wide }, this.floor);
+    const touch = (east: number, north: number, a: number) => this.world.touching({ east, north, facing: a, long, wide }, this.floor, this.high);
     let touched = this.trip ? Infinity : Math.max(0, touch(this.east, this.north, this.facing));
     const clear = (a: number, x = e, y = n) => (touched === Infinity || touch(x, y, a) <= touched) &&
       (!ledge(a, x, y) || ledge(this.facing, this.east, this.north)) &&
@@ -538,7 +545,9 @@ export class Walker {
       else if (this.scrape(heads, step / bits, clear)) continue;
       else if (!this.wedged(long, wide)) {
         this.springs.thud = Math.max(this.springs.thud, Math.abs(this.speed) * 0.4);
-        this.speed *= -0.2;
+        const bail = this.skating && Math.abs(this.speed) > BAIL;
+        this.speed *= bail ? 0 : -0.2;
+        if (bail) this.skater.bail(true);
         this.heads = this.facing;
         break;
       } else {
@@ -564,6 +573,8 @@ export class Walker {
   /** Meeting a wall or a parked car at an angle turns you along it, at the cost of some speed. */
   private scrape(heads: number, step: number, clear: (a: number, x: number, y: number) => boolean): boolean {
     for (const by of [0.06, 0.14, 0.26, 0.42]) for (const side of [1, -1]) {
+      // At full pace on a skateboard, only a glancing touch is survivable.
+      if (by > 0.2 && this.skating && Math.abs(this.speed) > BAIL) return false;
       const way = heads + by * side * Math.sign(step || 1);
       const [x, y] = [this.east + Math.sin(way) * step, this.north + Math.cos(way) * step];
       const face = this.facing + by * side * Math.sign(step || 1) * 0.7;
@@ -697,7 +708,7 @@ export class Walker {
   private free(e: number, n: number, up: number): boolean {
     if (this.inside) return this.inside.canGo([this.east, this.north], [e, n]);
     if (this.travel === 'walk') {
-      const touch = (east: number, north: number) => this.world.touching({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor);
+      const touch = (east: number, north: number) => this.world.touching({ east, north, facing: 0, long: 0.2, wide: 0.2 }, this.floor, this.high);
       const deep = touch(e, n);
       if (deep > 0 && deep > touch(this.east, this.north)) return false;
     }
@@ -805,6 +816,10 @@ export class Walker {
       const { mesh } = this.vehicles.get('skateboard')!;
       mesh.rotation.set(move?.flip ?? 0, move?.shove ?? 0, move?.nose ?? 0, 'YZX');
       mesh.position.set(0, 0.105, 0).sub(new THREE.Vector3(0, 0.105, 0).applyEuler(mesh.rotation));
+      const [ahead, right, turn] = this.skater.loose;
+      mesh.position.x += ahead;
+      mesh.position.z += right;
+      mesh.rotation.y += turn;
     }
     if (this.model?.burners || this.model?.wheels) this.vehicles.get(this.model.id)!.fly(this.burn * 6, this.up < 30);
     if (this.model?.spin) this.vehicles.get(this.model.id)!.turn(performance.now() / 1000);
@@ -817,7 +832,7 @@ export class Walker {
     const lamp = this.model?.machine && this.model.group !== 'board' ? this.model : null;
     this.world.shineAhead(lamp ? this.body : null, lamp?.size[0], lamp?.group === 'bike' ? 0.4 : 1);
     if (sat) {
-      this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000, move, soak: this.skating ? this.skater.soak : 0 });
+      this.rider.sit(sat, { turn: this.pedal, steer: this.bars, push: this.kick, roll: this.roll, speed: Math.abs(this.speed), time: performance.now() / 1000, move, soak: this.skating ? this.skater.soak : 0, fall: this.skating ? this.skater.down : 0 });
     } else if (this.seated) this.person.position.set(0, this.seated.seat.up - 0.38, 0);
     if (this.model?.light) {
       const on = Math.floor(performance.now() / 260) % 2;
