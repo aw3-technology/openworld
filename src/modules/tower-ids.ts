@@ -47,6 +47,15 @@ export const STANDS = {
   market425: { at: [-57.5, -266], foot: 4.5, size: 37, ways: [32946526] },
   sansome1: { at: [-335.2, -356.4], foot: 8.2, size: 30, ways: [942665599] },
   hilton: { at: [-1183.6, -907], foot: 20.6, size: 28, ways: [79375246] },
+  spear: { at: [261.6, -34.9], foot: 3.3, size: 32, ways: [132238423] },
+  steuart: { at: [322.1, -27.2], foot: 3.3, size: 28, ways: [132238431] },
+  front1: { at: [-119, -200], foot: 4.3, size: 35, ways: [148710877] },
+  firstMarket: { at: [-146.1, -343.2], foot: 5.4, size: 38, ways: [32946570] },
+  mckesson: { at: [-454.5, -535], foot: 12.4, size: 23, ways: [32946671] },
+  montgomery1: { at: [-514, -489.3], foot: 14.4, size: 33, ways: [148716020] },
+  hopkins: { at: [-1130, -228], foot: 83.5, size: 37, ways: run(1361492526, 1361492528) },
+  mcallister: { at: [-1451.5, -1387.4], foot: 16.6, size: 17, ways: [1258861094] },
+  hunter: { at: [-444.8, -430], foot: 11.4, size: 31, ways: [132125165] },
 } satisfies Record<string, Stand>;
 
 export type Tower = keyof typeof STANDS;
