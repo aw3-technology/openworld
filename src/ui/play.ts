@@ -244,7 +244,8 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     tell(behind ? { at: gone, angle: Math.PI, text: 'Turn around when you can' } : next, behind ? 0 : left);
   }
   const [bend, says, rest] = [el('span', { className: 'bend' }), el('b'), el('small')];
-  board.append(bend, el('div', {}, says, rest));
+  // The district you came from left its own words here.
+  board.replaceChildren($('way-stop'), bend, el('div', {}, says, rest));
   function tell(next: Turn | null, left: number) {
     // A short walk or a mission's next stop needs no fuss.
     board.hidden = !target || (walker.travel === 'walk' && (sums.at(-1) ?? 0) - gone < 60);

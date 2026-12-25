@@ -533,6 +533,8 @@ async function start() {
     moving = true;
     try {
       await prepare(to);
+      // A spot or mission in the address belongs to the district you're leaving.
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search);
       await open(to, () => at ?? spotIn(to));
       if (visiting()) history.replaceState(null, '', `/place/${to.id}`);
       edge = '';
