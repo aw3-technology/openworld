@@ -1,8 +1,10 @@
+import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import { figureGeometry, FIGURES, seated } from '../src/modules/figures.ts';
 import { BODY, HEAD, LID, RIDING, SEATED } from '../src/modules/joints.ts';
 import { ROLES } from '../src/modules/roles.ts';
 import { roadTop } from '../src/modules/fronts.ts';
+import { wingMaterial } from '../src/modules/fauna.ts';
 import { evenly } from '../src/modules/joints.ts';
 import { cross, crossings } from '../src/sim/flow.ts';
 import { type Pose } from '../src/sim/movers.ts';
@@ -73,4 +75,11 @@ test('people wait on the pavement, cross in whole steps and never share a spot',
   }
   expect(waited).toBeGreaterThan(1000);
   expect(Math.cos(evenly(20) * 20 * 4.2)).toBeCloseTo(1);
+});
+
+test('birds still beat their wings, which hang on the walking code', () => {
+  const lib = THREE.ShaderLib.standard;
+  const shader = { vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, uniforms: {} };
+  wingMaterial().onBeforeCompile(shader as never, null as never);
+  expect(shader.vertexShader).toContain('abs(transformed.z) * sin(stride)');
 });

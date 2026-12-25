@@ -248,12 +248,14 @@ const ROOM = `
 
 /** Seconds, for anything that moves by itself in the shader. */
 export const clock = { value: 0 };
+/** The rhythm of a walk. Wings hang their own movement on this line. */
+export const BEAT = 'float beat = sin(gone * 4.2);';
 /** How legs, arms and bodies move with each metre walked, and how eyes blink. Needs `part`, `stride`, `sit` and `who`. */
 const GAIT = `
         // Far below nought means standing, with one foot on its way up or down.
         float raised = stride < ${LIFTED}.0 ? ${LIFTED}.0 - stride : 0.0;
         float gone = raised > 0.0 ? 0.0 : stride;
-        float beat = sin(gone * 4.2);
+        ${BEAT}
         float swing = beat * 0.42 * part.y;
         // Sitting down: thighs forward, and hands out to the bars.
         if (sit > 0.0) swing = abs(part.y) > 0.9 ? sit * 1.12 + swing * 0.55 : part.y == 0.0 ? 0.0 : sit * 0.72;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Features, Place, Point } from '../geo/types.ts';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { merge, moverMaterial, piece, send, still as fixed } from '../scene/shapes.ts';
+import { BEAT, merge, moverMaterial, piece, send, still as fixed } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
 import { blob, skin, type Blob, type V } from './figures.ts';
 import type { Layer, Moment, Site } from './layer.ts';
@@ -58,13 +58,13 @@ const sealion = () => skin([
 ], 0.062, 0.022);
 
 /** Beats wings: everything away from the middle goes up and down. */
-function wingMaterial(): THREE.Material {
+export function wingMaterial(): THREE.Material {
   const m = moverMaterial({ value: 0 });
   const base = m.onBeforeCompile;
   m.customProgramCacheKey = () => 'wings';
   m.onBeforeCompile = (s, r) => {
     base.call(m, s, r);
-    s.vertexShader = s.vertexShader.replace('float beat = sin(stride * 4.2);', 'float beat = sin(stride * 4.2);\n        transformed.y += abs(transformed.z) * sin(stride) * coat.w;');
+    s.vertexShader = s.vertexShader.replace(BEAT, `${BEAT}\n        transformed.y += abs(transformed.z) * sin(stride) * coat.w;`);
   };
   return m;
 }
