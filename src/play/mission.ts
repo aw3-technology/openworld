@@ -22,7 +22,15 @@ export interface ChooseStep {
   text: string;
   options: { label: string; reply: string }[];
 }
-export type Step = GoStep | ChooseStep;
+/** Do something on a skateboard: land a certain trick, or score enough in one run of them. */
+export interface SkateStep {
+  do: 'skate';
+  text: string;
+  /** Any one of these will do. */
+  land?: string[];
+  points?: number;
+}
+export type Step = GoStep | ChooseStep | SkateStep;
 export interface Mission {
   v: 1;
   place: string;
@@ -31,7 +39,7 @@ export interface Mission {
   /** Shown when it's finished. */
   done?: string;
   /** Which car to use, for jobs that come with one. */
-  car?: 'taxi' | 'police' | 'fire' | 'ambulance' | 'pickup' | 'speedboat' | 'helicopter';
+  car?: 'taxi' | 'police' | 'fire' | 'ambulance' | 'pickup' | 'speedboat' | 'helicopter' | 'skateboard';
   steps: Step[];
 }
 
@@ -59,6 +67,11 @@ export function readMission(raw: unknown): Mission | null {
       if (!Array.isArray(s.options) || s.options.length < 2 || s.options.length > LIMIT.options) return null;
       if (!s.options.every((o) => text(o?.label, 80) && text(o?.reply, LIMIT.text))) return null;
       steps.push({ do: 'choose', text: s.text, options: s.options.map(({ label, reply }) => ({ label, reply })) });
+    } else if (s.do === 'skate') {
+      if (s.land !== undefined && !(Array.isArray(s.land) && s.land.length > 0 && s.land.length <= 12 && s.land.every((n) => text(n, 40)))) return null;
+      if (s.points !== undefined && !(s.points >= 50 && s.points <= 100_000)) return null;
+      if (!s.land === !s.points) return null;
+      steps.push({ do: 'skate', text: s.text, ...(s.land && { land: [...s.land] }), ...(s.points && { points: s.points }) });
     } else return null;
   }
   return { v: 1, place: m.place, title: m.title, ...(m.by && { by: m.by }), ...(m.done && { done: m.done }), steps };
@@ -135,6 +148,14 @@ export class Run {
       return true;
     }
     return false;
+  }
+  /** Tells it about a trick you've landed, or the points from a run that's over. True when that moves the mission on. */
+  skated(what: string | number): boolean {
+    const s = this.step;
+    if (this.state !== 'playing' || s.do !== 'skate') return false;
+    if (typeof what === 'string' ? !s.land?.includes(what) : !s.points || what < s.points) return false;
+    this.advance();
+    return true;
   }
   choose(k: number): string | null {
     const s = this.step;
