@@ -38,6 +38,8 @@ for (const d of city.districts) {
       // The city's records cover every district, so one download serves them all.
       const r = spawnSync(process.execPath, ['--max-old-space-size=6000', script('import-sf-records.ts'), '--id', d.id, '--keep', a.keep!], { stdio: 'inherit' });
       if (r.status) throw new Error('import-sf-records.ts');
+      const s = spawnSync(process.execPath, ['--max-old-space-size=6000', script('import-sf-streets.ts'), '--id', d.id, '--keep', a.keep!], { stdio: 'inherit' });
+      if (s.status) throw new Error('import-sf-streets.ts');
     }
   } catch (e) {
     failed.push(d.id);

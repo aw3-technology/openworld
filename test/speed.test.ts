@@ -5,6 +5,8 @@ import { expect, test } from 'vitest';
 import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
 import { fineTransit } from '../src/modules/coaches.ts';
 import { type CarKind, CARS, carGeometry, farCar, midCar } from '../src/modules/cars.ts';
+import { ALL, shapeOf } from '../src/modules/towers.ts';
+import { BY_HAND } from '../src/modules/tower-ids.ts';
 import { buildHouses, compact } from '../src/scene/build.ts';
 
 /** There can be hundreds of these on screen, so a few extra triangles each add up fast. */
@@ -24,6 +26,23 @@ test('cars stay cheap to draw', () => {
     expect(triangles(midCar(kind)), kind).toBeLessThan(5500);
     expect(triangles(carGeometry(kind)), kind).toBeLessThan(16_000);
   }
+});
+
+test('towers stay cheap to draw, and cheaper from afar', () => {
+  let whole = 0;
+  for (const t of ALL) {
+    const { always, near, far } = shapeOf(t, true);
+    expect(always.triangles + near.triangles, `${t} close by`).toBeLessThan(60_000);
+    expect(always.triangles + far.triangles, `${t} from afar`).toBeLessThan(9000);
+    whole += always.triangles + far.triangles;
+  }
+  expect(whole, 'the skyline from another district').toBeLessThan(50_000);
+}, 30_000);
+
+test('every hand-made tower stands in for buildings that are on the map', () => {
+  const { buildings } = JSON.parse(readFileSync('world/places/downtown-san-francisco/features.json', 'utf8'));
+  const known = new Set(buildings.map((b: { id: string }) => b.id.split('#')[0]));
+  for (const id of BY_HAND) expect(known.has(id), id).toBe(true);
 });
 
 test('buses and cable cars stay cheap to draw', () => {

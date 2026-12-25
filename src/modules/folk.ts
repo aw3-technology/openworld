@@ -85,7 +85,7 @@ export class Folk implements Layer {
     });
 
     // Crews digging up the kerbside, as there always are.
-    for (let i = 0; i < kerbs.length; i += 6) {
+    for (let i = 0; i < kerbs.length; i += 7) {
       if (hash(i * 0.37) > 0.013) continue;
       const [ax, ay, bx, by, nx, ny] = kerbs.subarray(i, i + 6);
       if (Math.hypot(bx - ax, by - ay) < 14) continue;

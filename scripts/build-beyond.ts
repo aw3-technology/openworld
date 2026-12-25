@@ -8,8 +8,10 @@ import sharp, { type OverlayOptions } from 'sharp';
 import { BARE, COVER_STEP, GRASS, LandCover, MAP_COVER, MARSH, SCRUB, WOOD } from '../src/geo/cover.ts';
 import { signedArea, toLocal } from '../src/geo/geometry.ts';
 import { groundAt } from '../src/geo/terrain.ts';
+import { cityRoads } from './build-roads.ts';
 import { addRecords } from '../src/geo/records.ts';
 import type { Beyond, Bridge, Cover, Features, Place, Point, Terrain } from '../src/geo/types.ts';
+import { BY_HAND } from '../src/modules/tower-ids.ts';
 import { colorOf } from '../src/scene/look.ts';
 
 interface CityFile {
@@ -102,6 +104,8 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
     f.buildings.forEach((b, i) => {
       if (seen.has(b.id)) return;
       seen.add(b.id);
+      // The towers made by hand stand in every district already.
+      if (BY_HAND.has(b.id)) return;
       const ring = b.rings[0];
       const area = Math.abs(signedArea(ring));
       if (area < 28 || b.height - b.base < 2.6) return;
@@ -168,6 +172,7 @@ export async function buildBeyond(id: string, places: Place[], from: URL, to: UR
   const out = new URL(`cities/${id}/`, to);
   mkdirSync(out, { recursive: true });
   const body = Int16Array.from([...heights, ...outer].concat(list.flatMap((t) => t.all.flatMap((b) => b.data.map(Math.round)))));
+  writeFileSync(new URL('roads.json', out), JSON.stringify(cityRoads(center, mine, (p) => read<Features>(p, 'features'), city.bridges ?? [])));
   writeFileSync(new URL('beyond.json', out), JSON.stringify(meta));
   writeFileSync(new URL('beyond.bin', out), gzipSync(Buffer.from(body.buffer), { level: 9 }));
   await sharp({ create: { width: w, height: h, channels: 4, background: '#00000000' }, limitInputPixels: false }).composite(layers).webp({ quality: 82, alphaQuality: 90 }).toFile(new URL('ground.webp', out).pathname);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Building, Point } from '../geo/types.ts';
 import { piece } from '../scene/shapes.ts';
-import { frontsOn, inBlocks } from './fronts.ts';
+import { frontsOn, inBlocks, lanesOf } from './fronts.ts';
 import { beside, flight } from './hilltops.ts';
 import { box, cornice, drum, type Geo, type Made, type Tools } from './landmarks.ts';
 import type { Sight } from './sights.ts';
@@ -27,13 +27,14 @@ const SHORE: House[] = [
 /** Dresses the biggest houses along these streets: hipped roofs, tall windows, and a grand door on the street side. */
 function mansions({ features, site, stone }: Tools, streets: Record<string, number>, patch: [number, number, number, number], styles: House[], most: number, skip: string[] = []): THREE.Object3D & { ids: string[] } {
   const inside = (b: Building) => b.rings[0].some((p) => p[0] > patch[0] && p[0] < patch[2] && p[1] > patch[1] && p[1] < patch[3]);
-  const doors = new Map<string, { at: Point; length: number }>();
-  for (const f of frontsOn(features, streets, patch, 5)) if (!doors.has(f.building.id) || doors.get(f.building.id)!.length < f.length) doors.set(f.building.id, { at: f.at, length: f.length });
+  const doors = new Map<string, { at: Point; out: Point; length: number }>();
+  for (const f of frontsOn(features, streets, patch, 5)) if (!doors.has(f.building.id) || doors.get(f.building.id)!.length < f.length) doors.set(f.building.id, { at: f.at, out: f.out, length: f.length });
   const chosen = features.buildings
     .filter((b) => b.base === 0 && b.height > 5.5 && b.height < 19 && !b.name && doors.has(b.id) && inside(b) && Math.abs(area(b.rings[0])) > 165 && Math.abs(area(b.rings[0])) < 1300 && !skip.includes(b.id))
     .sort((a, b) => Math.abs(area(b.rings[0])) - Math.abs(area(a.rings[0])))
     .slice(0, most);
   const pieces: { at: Point; geos: Geo[] }[] = [];
+  const inLane = lanesOf(features);
   for (const b of chosen) {
     const ring = b.rings[0];
     const mid = middle(ring);
@@ -58,13 +59,16 @@ function mansions({ features, site, stone }: Tools, streets: Record<string, numb
         else w.push(...pane(1.15, 1.9, x, y, 0, s.trim, seed + i * 7 + f * 3 + x));
       }
       if (street) {
-        if (s.columns) {
+        // A porch needs room for its steps before the road.
+        const { out } = doors.get(b.id)!;
+        const columns = s.columns && ![-2.8, 0, 2.8].some((x) => [1.6, 3.4].some((off) => inLane(at[0] + out[0] * off - out[1] * x, at[1] + out[1] * off + out[0] * x)));
+        if (columns) {
           // A columned porch with a balcony over it.
           const wide = Math.min(len - 0.6, 5.4);
           for (const x of [-wide / 2 + 0.3, -1.3, 1.3, wide / 2 - 0.3]) w.push(...pillar(3.5, 0.2, x, low + 0.35, 1.7, s.trim, 10));
           w.push(box(wide + 0.3, 0.35, 2.3, 0, low + 4, 1, s.trim), ...balusters(wide, low + 4.15, 2, s.trim));
         } else w.push(box(2.9, 3.7, 0.4, 0, low + 1.9, 0.15, s.trim));
-        w.push(...arch(1.5, 2.8, 0, low + 0.4, s.columns ? 0.06 : 0.37, ['#4a2d1e', '#23382f', '#5a1f24', '#1f2f45'][seed % 4], s.trim), ...[0, 1, 2].map((k) => box(3 - k * 0.3, 0.15, 0.4, 0, low + 0.08 + k * 0.13, (s.columns ? 2.9 : 1.2) - k * 0.32, '#b9b3a5')));
+        w.push(...arch(1.5, 2.8, 0, low + 0.4, columns ? 0.06 : 0.37, ['#4a2d1e', '#23382f', '#5a1f24', '#1f2f45'][seed % 4], s.trim), ...[0, 1, 2].map((k) => box(3 - k * 0.3, 0.15, 0.4, 0, low + 0.08 + k * 0.13, (columns ? 2.9 : 1.2) - k * 0.32, '#b9b3a5')));
         for (const x of [-1.15, 1.15]) w.push(piece(new THREE.SphereGeometry(0.12, 8, 6).translate(x, low + 2.7, 0.45), { color: '#fff1d0', glow: '#ffd890' }));
         for (const x of [-len / 2 + 1, len / 2 - 1]) if (len > 9) w.push(piece(new THREE.ConeGeometry(0.5, 2.3, 9).translate(x, low + 1.2, 1), { color: '#38562f' }));
       }

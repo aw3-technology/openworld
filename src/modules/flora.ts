@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { contains, Inside, square } from '../geo/geometry.ts';
 import { SPECIES, speciesOf, type TreeForm } from '../geo/species.ts';
+import type { OffStreet } from '../geo/street.ts';
 import type { Area, Point, Road, StreetTrees } from '../geo/types.ts';
 import { leaves } from '../scene/tree.ts';
 import { paint, send, still } from '../scene/shapes.ts';
@@ -164,7 +165,7 @@ export class Trees implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
 
-  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = [], open: (e: number, n: number) => boolean = () => true) {
+  constructor(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = [], open: (e: number, n: number) => boolean = () => true, streets?: OffStreet) {
     const taken = new Set<string>();
     const kinds = planted?.species.map(speciesOf) ?? [];
     const lists = new Map<TreeForm, Spot[]>();
@@ -172,8 +173,12 @@ export class Trees implements Layer {
       if (!lists.has(form)) lists.set(form, []);
       lists.get(form)!.push(spot);
     };
-    const grow = (e: number, n: number, kind: number, trunk: number, seed: number) => {
-      if (!open(e, n)) return;
+    const grow = (e0: number, n0: number, kind: number, trunk: number, seed: number) => {
+      if (!open(e0, n0)) return;
+      // Surveys are a little out here and there. Trees just over the kerb go back beside it, and any further out are left off.
+      const spot = streets ? streets.clear([e0, n0], 0.55, 2.4) : [e0, n0];
+      if (!spot) return;
+      const [e, n] = spot;
       const s = SPECIES[kind];
       const grown = trunk ? THREE.MathUtils.clamp(0.42 + trunk / 22, 0.42, 1.25) : 0.7 + hash(seed) * 0.4;
       const tint = new THREE.Color(leafColour(kind, month).color).multiplyScalar(0.86 + hash(seed + 0.4) * 0.26);

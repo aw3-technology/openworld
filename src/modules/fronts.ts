@@ -153,3 +153,27 @@ export function inBlocks(pieces: { at: Point; geos: Geo[] }[], material: THREE.M
   }
   return group;
 }
+
+/** Tells whether a spot is in a street or lane, so nothing built onto a wall ends up in the traffic. */
+export function lanesOf(features: Features): (e: number, n: number) => boolean {
+  // Kept by the 40 m squares they cross.
+  const lanes = new Map<string, { a: Point; b: Point; half: number }[]>();
+  const square = (e: number, n: number) => `${Math.floor(e / 40)},${Math.floor(n / 40)}`;
+  for (const r of features.roads) {
+    if (!['street', 'major', 'service'].includes(r.kind)) continue;
+    for (const [i, b] of r.points.entries()) {
+      if (!i) continue;
+      const a = r.points[i - 1];
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10) || 1;
+      const lane = { a, b, half: r.width / 2 };
+      const near = new Set<string>();
+      for (let k = 0; k <= n; k++) for (const x of [-12, 0, 12]) for (const y of [-12, 0, 12]) near.add(square(a[0] + ((b[0] - a[0]) * k) / n + x, a[1] + ((b[1] - a[1]) * k) / n + y));
+      for (const q of near) lanes.set(q, [...(lanes.get(q) ?? []), lane]);
+    }
+  }
+  return (e: number, n: number) => (lanes.get(square(e, n)) ?? []).some(({ a, b, half }) => {
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(a[0] + dx * t - e, a[1] + dy * t - n) < half + 0.3;
+  });
+}

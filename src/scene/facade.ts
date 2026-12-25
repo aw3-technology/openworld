@@ -304,7 +304,12 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
       )
       .replace(
         '#include <opaque_fragment>',
-        `if (pane > 0.001) {
+        `// The moon gives glass and painted frames a soft gleam. At full strength it would outshine every lamp.
+        vec3 gleam = reflectedLight.directSpecular;
+        float brightest = 40.0 * pow(0.004, uNight);
+        gleam *= brightest / (brightest + max(gleam.r, max(gleam.g, gleam.b)));
+        outgoingLight += gleam - reflectedLight.directSpecular;
+        if (pane > 0.001) {
           vec3 away = normalize(vSpot - cameraPosition);
           vec3 n = normalize(outward + along3 * tilt.x + vec3(0.0, tilt.y, 0.0));
           vec3 r = reflect(away, n);
@@ -322,7 +327,7 @@ export function facadeMaterial(u: FacadeUniforms): THREE.MeshStandardMaterial {
           sky = mix(sky, opposite, 1.0 - smoothstep(roofline - edge, roofline + edge, r.y));
           float facing = max(dot(-away, n), 0.0);
           float mirror = 0.17 + 0.80 * pow(1.0 - facing, 4.0);
-          vec3 glassLight = inside * (1.0 - mirror) + sky * mirror * mix(1.0, 0.8, uNight) + reflectedLight.directSpecular;
+          vec3 glassLight = inside * (1.0 - mirror) + sky * mirror * mix(1.0, 0.8, uNight) + gleam;
           outgoingLight = mix(outgoingLight, glassLight, pane);
         }
         #include <opaque_fragment>`,

@@ -25,6 +25,7 @@ export class Sound {
   private near = 0;
   private due = { check: 0, bell: 0, gull: 2, horn: 6, lion: 1, bird: 3 };
   private flashed = false;
+  private squeal = 0;
 
   constructor(world: PlaceScene, walker: Walker, features: Features, on: boolean) {
     this.world = world;
@@ -219,6 +220,18 @@ export class Sound {
       this.ease(e.b.frequency, pitch * (small ? 1.02 : 0.5), 0.08);
       this.ease(e.filter.frequency, 230 + quick * 22 + (small ? 900 : 0), 0.1);
       this.ease(e.depth.gain, model.flight && !model.flight.slowest && !small ? 0.75 : 0.12);
+    }
+
+    // Landing, hitting something, and tyres that have let go.
+    const thud = walker.thump();
+    if (thud > 1.2) {
+      const hard = clamp(thud / 9);
+      this.puff(this.brown, 'lowpass', 160 + hard * 120, 0.25 + hard * 0.75, 0.22 + hard * 0.2, this.close);
+      this.puff(this.white, 'bandpass', 900, hard * 0.16, 0.16, this.close, 0.9, 0.03);
+    }
+    if ((this.squeal -= dt) < 0 && walker.skid > 2.2 && !wheels) {
+      this.squeal = 0.09;
+      this.puff(this.white, 'bandpass', 1050 + Math.random() * 260, clamp((walker.skid - 1.5) / 9) * 0.2, 0.2, this.close, 9);
     }
 
     // Footsteps, by what's underfoot.
