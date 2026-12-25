@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { square } from '../geo/geometry.ts';
+import { gather, square } from '../geo/geometry.ts';
 import type { Building, Features, Point } from '../geo/types.ts';
 import { merge, squeeze } from '../scene/shapes.ts';
 import type { Geo } from './landmarks.ts';
@@ -156,7 +156,7 @@ export function inBlocks(pieces: { at: Point; geos: Geo[] }[], material: THREE.M
   const cells = new Map<string, Geo[]>();
   for (const { at, geos } of pieces) {
     const key = `${Math.floor(at[0] / 90)},${Math.floor(at[1] / 90)}`;
-    cells.set(key, [...(cells.get(key) ?? []), ...geos]);
+    for (const g of geos) gather(cells, key, g);
   }
   for (const geos of cells.values()) {
     if (!geos.length) continue;
@@ -181,7 +181,7 @@ export function lanesOf(features: Features): (e: number, n: number) => boolean {
       const lane = { a, b, half: r.width / 2 };
       const near = new Set<string>();
       for (let k = 0; k <= n; k++) for (const x of [-12, 0, 12]) for (const y of [-12, 0, 12]) near.add(square(a[0] + ((b[0] - a[0]) * k) / n + x, a[1] + ((b[1] - a[1]) * k) / n + y));
-      for (const q of near) lanes.set(q, [...(lanes.get(q) ?? []), lane]);
+      for (const q of near) gather(lanes, q, lane);
     }
   }
   return (e: number, n: number) => (lanes.get(square(e, n)) ?? []).some(({ a, b, half }) => {
