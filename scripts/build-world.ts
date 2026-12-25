@@ -41,7 +41,7 @@ rmSync(to, { recursive: true, force: true });
 mkdirSync(to, { recursive: true });
 cpSync(from, new URL('places/', to), { recursive: true });
 const root = new URL('../world/', import.meta.url);
-const cities = readdirSync(new URL('cities/', root)).filter((f) => f.endsWith('.json') && !f.endsWith('-around.json')).map((f) => f.slice(0, -5));
+const cities = readdirSync(new URL('cities/', root)).filter((f) => f.endsWith('.json') && !/-(around|spots)\.json$/.test(f)).map((f) => f.slice(0, -5));
 writeFileSync(new URL('index.json', to), JSON.stringify(order(places, root, cities)));
 for (const id of cities) await buildBeyond(id, places, root, to);
 console.log(`World ready: ${places.length} ${places.length === 1 ? 'place' : 'places'}.`);

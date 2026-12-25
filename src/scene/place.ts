@@ -41,7 +41,7 @@ import { CLUB } from '../modules/club.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
 import { Interior, lit, waitOn } from './interior.ts';
-import { Spots } from '../play/spots.ts';
+import { PLAZAS, Spots } from '../play/spots.ts';
 import { SkatePlaza } from '../modules/skate.ts';
 import { hillstonePatio, ORIGIN } from '../modules/hillstone.ts';
 import type { Meal, Seat } from '../modules/meal.ts';
@@ -240,7 +240,7 @@ export class PlaceScene {
   }
 
   private constructor(place: Place, f: Features, terrain: Terrain, far: Far | null, cover: LandCover) {
-    this.cover = cover.clearUnder(f.buildings);
+    this.cover = cover.clearUnder(f.buildings).pave((PLAZAS[place.id]?.boxes ?? []).map((b) => b.at), 16);
     this.place = place;
     this.far = far;
     this.terrain = terrain;
@@ -367,7 +367,7 @@ export class PlaceScene {
       this.add(signs);
       yield;
       this.add(...streetLayers(f, details, site));
-      if (this.spots?.boxes.length) this.add(new SkatePlaza(site));
+      if (this.spots?.plaza) this.add(new SkatePlaza(this.spots.plaza, site));
       yield;
     }
     this.dressing = new Dressing(this.solids.list, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, few);
