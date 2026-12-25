@@ -126,6 +126,8 @@ let leafMaterial: THREE.MeshStandardMaterial | null = null;
 const foliage = () => sway(new THREE.MeshStandardMaterial({ map: leaves(), alphaTest: 0.32, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.7 }), 0.075);
 /** The leaves every tree shares. */
 export const leafy = () => (leafMaterial ??= foliage());
+/** A shrub about a metre tall. */
+export const bush = (cards = 60) => mergeGeometries(crown(cards, 0.05, 1.15, (t) => 0.75 * Math.sqrt(1 - t * t * 0.9), 0.6, 31));
 
 /** Where trees stand in the woods, clear of roads, paths and buildings. */
 export function wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e: number, n: number) => boolean): Point[] {
@@ -292,7 +294,7 @@ export class Meadow implements Layer {
     }
     const plain = sway(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, envMapIntensity: 0.6 }), 0.9);
     const leafy = sway(new THREE.MeshStandardMaterial({ map: leaves(), alphaTest: 0.32, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.6 }), 0.2);
-    const shrub = mergeGeometries(crown(60, 0.05, 1.15, (t) => 0.75 * Math.sqrt(1 - t * t * 0.9), 0.6, 31));
+    const shrub = bush();
     this.meshes = [[tuft(34, 0.115, 0.46, false), plain, 9000], [tuft(9, 0.34, 0.3, true), plain, 900], [shrub, leafy, 160]].map(([g, m, max]) => {
       const mesh = new THREE.InstancedMesh(g as THREE.BufferGeometry, m as THREE.Material, max as number);
       mesh.setColorAt(0, new THREE.Color());

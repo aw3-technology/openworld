@@ -107,6 +107,8 @@ export interface Tools {
   stone: THREE.Material;
   facade: FacadeUniforms;
   features: Features;
+  /** Where the street lamps stand. */
+  lamps: { p: Point; turn: number }[];
   /** Puts something at a spot, turned so its x axis runs along `along`. */
   put(g: Geo[] | THREE.Object3D, at: Point, along: Point, up?: number): THREE.Object3D;
 }
@@ -428,26 +430,6 @@ function coitTower({ put }: Tools): Made {
   return { object: put(g, [-734.2, 973.8], [1, 0]), instead: ['way/451331530', 'relation/19887389'], of: ['way/451331532'] };
 }
 
-function peterAndPaul({ put }: Tools): Made {
-  const cream = '#eae6dc';
-  const along: Point = [0.988, 0.158];
-  // Out from the middle of the front, which looks south over Washington Square.
-  const at = (x: number, z: number): Point => [-1116.8 + 0.988 * x + 0.158 * z, 863.5 + 0.158 * x - 0.988 * z];
-  const group = new THREE.Group();
-  const tower = (): Geo[] => [
-    box(7.4, 38, 7.4, 0, 19, 0, cream),
-    ...around([...lancet(1.3, 9, -1.4, 25, 3.7), ...lancet(1.3, 9, 1.4, 25, 3.7), ...lancet(1.6, 7, 0, 12, 3.7), box(7.8, 0.4, 0.4, 0, 22, 3.8, cream), box(7.8, 0.4, 0.4, 0, 35.6, 3.8, cream), gable(7.4, 7.4, 5, 0, cream).rotateY(PI / 2).scale(1, 1, 0.06).translate(0, 38, 3.5)]),
-    ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].flatMap(([a, b]) => [box(1.3, 41, 1.3, a * 3.5, 20.5, b * 3.5, cream), piece(new THREE.ConeGeometry(0.85, 5, 4).rotateY(PI / 4).translate(a * 3.5, 43.4, b * 3.5), { color: cream })]),
-    piece(new THREE.ConeGeometry(3.5, 19, 8).translate(0, 47.5, 0), { color: '#d9d5ca' }), ...Array.from({ length: 6 }, (_, i) => drum(3.5 * (1 - (i + 0.5) / 7) + 0.18, 3.5 * (1 - (i + 0.5) / 7) + 0.18, 0.25, 0, 39.4 + i * 2.7, 0, cream, 8)),
-    box(0.14, 2.2, 0.14, 0, 57.8, 0, '#d8b04a', 0.7), box(1, 0.14, 0.14, 0, 58.2, 0, '#d8b04a', 0.7),
-  ];
-  group.add(put(tower(), at(-12.4, -2.6), along), put(tower(), at(12.4, -2.6), along));
-  const front = new THREE.Shape([new THREE.Vector2(-9, 0), new THREE.Vector2(9, 0), new THREE.Vector2(9, 24), new THREE.Vector2(0, 33), new THREE.Vector2(-9, 24)]);
-  group.add(put([piece(new THREE.ExtrudeGeometry(front, { depth: 0.8, bevelEnabled: false }), { color: cream }), ...rose(3.4, 0, 18.5, 0.85), ...[-5.4, 0, 5.4].flatMap((x) => [...lancet(x ? 2.6 : 3.4, x ? 7 : 9, x, 1.4, 0.95, '#8a5a28', '#5a3a22'), piece(new THREE.TorusGeometry(x ? 1.7 : 2.2, 0.28, 6, 16, PI).translate(x, x ? 6.4 : 8, 1), { color: cream })]), ...[0, 1, 2, 3].map((i) => box(24 - i * 0.8, 0.35, 5 - i * 1.1, 0, 0.17 + i * 0.35, 2.5 - i * 0.55, '#c9c5ba')), box(18, 0.5, 1, 0, 12.4, 0.6, cream)], at(0, 0.1), along));
-  group.add(put([gable(44, 20, 9, 23, '#9b5f45')], at(-2.6, -24), [0.158, -0.988]));
-  return { object: group, of: ['way/29902626'] };
-}
-
 /** A tiled roof whose corners sweep upwards. */
 function sweep(w: number, d: number, h: number, x: number, y: number, z: number): Geo[] {
   const g = new THREE.BoxGeometry(w, 0.25, d, 20, 1, 8);
@@ -552,7 +534,7 @@ function hillstoneRestaurant({ put, site, stone }: Tools): Made {
 }
 
 const PLACES: Record<string, ((t: Tools) => Made)[]> = {
-  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
+  'downtown-san-francisco': [ferryBuilding, transamerica, salesforceTower, coitTower, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
 };
 
 /** Buildings and monuments made by hand, because the map alone can't describe them. */
@@ -560,7 +542,7 @@ export class Landmarks implements Layer {
   object = new THREE.Group();
   private made: Made[] = [];
 
-  constructor(place: Place, features: Features, site: Site, facade: FacadeUniforms) {
+  constructor(place: Place, features: Features, site: Site, facade: FacadeUniforms, lamps: Tools['lamps']) {
     const { id, radius } = place;
     const material = stone(site.night);
     const put: Tools['put'] = (g, [e, n], [x, y], up = 0) => {
@@ -578,7 +560,7 @@ export class Landmarks implements Layer {
     };
     for (const make of [...(PLACES[id] ?? []), ...sightsIn(place)]) {
       try {
-        const m = make({ site, stone: material, facade, features, put });
+        const m = make({ site, stone: material, facade, features, lamps, put });
         // Some stand just beyond what's been built so far, and wait until the place grows.
         if (Math.hypot(m.object.position.x, m.object.position.z) > radius) continue;
         this.made.push(m);

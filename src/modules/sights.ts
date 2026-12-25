@@ -8,6 +8,7 @@ import { GRAND } from './grand.ts';
 import { HEIGHTS } from './heights.ts';
 import { ICONS } from './icons.ts';
 import { NOB_HILL } from './nobhill.ts';
+import { NORTH_BEACH } from './northbeach.ts';
 import { PARKS } from './park.ts';
 import { PRESIDIO } from './presidio.ts';
 import { SHORES } from './shores.ts';
@@ -756,7 +757,7 @@ const SIGHTS: Sight[] = [
 ];
 
 /** Listed here, not at the top, since these files all lean on each other. */
-const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...PARKS, ...SOUTH, ...ICONS];
+const every = () => [...SIGHTS, ...SHORES, ...NOB_HILL, ...CHINATOWN, ...GRAND, ...PRESIDIO, ...VILLAGES, ...HEIGHTS, ...PARKS, ...SOUTH, ...ICONS, ...NORTH_BEACH];
 
 /** Whether a spot is free of anything that needs its trees kept back. */
 export function openGround(place: Place): (e: number, n: number) => boolean {
@@ -790,7 +791,8 @@ export function sightsIn(place: Place): ((t: Tools) => Made)[] {
         areas: t.features.areas.filter((x) => near(x.ring[0])).map((x) => ({ ...x, ring: x.ring.map(back) })),
         roads: t.features.roads.filter((r) => r.points.some(near)).map((r) => ({ ...r, points: r.points.map(back) })),
       };
-      const inner = s.make({ ...t, site, features, put: (g, at, along, up) => {
+      const lamps = t.lamps.filter(({ p }) => near(p)).map(({ p, turn }) => ({ p: back(p), turn }));
+      const inner = s.make({ ...t, site, features, lamps, put: (g, at, along, up) => {
         const o = t.put(g, moved(at), along, up);
         // Everything is gathered in one group that's already been moved.
         o.position.x -= de;
