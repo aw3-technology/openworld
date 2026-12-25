@@ -94,7 +94,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if (model?.flight) hint(phone ? 'Steer with the stick. Go up and down with the arrows.' : `Steer with W A S D. Space takes you up, C brings you down.${model.burners ? ' Hold Shift for the afterburners.' : ''}`, 8000);
     if (model && ['car', 'motorcycle', 'service'].includes(model.group)) hint(phone ? 'Steer with the stick. Push it all the way to go flat out.' : 'Steer with W A S D. Hold Shift to go flat out, and Space for the handbrake.', 7000);
     if (model && model.id !== 'skateboard' && ['board', 'bike'].includes(model.group)) hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster, and press Space to hop.', 6000);
-    if (model?.id === 'skateboard') hint(phone ? 'Push the stick to ride. Tap a trick to do it.' : 'Space to ollie. K kickflip, L heelflip, O pop shove-it, I 360 flip, U 360 spin. Land a few in a row for more points.', 12000);
+    if (model?.id === 'skateboard') hint(phone ? 'Tap a trick, or hold Manual. Ollie onto a ledge, rail or bench to grind it.' : 'Space to ollie. K kickflip, L heelflip, O pop shove-it, I 360 flip, U 360 spin. Hold C for a manual. Ollie onto a bench, ledge or rail to grind it.', 14000);
     if (model?.group === 'boat') hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster.');
   };
   garage.addEventListener('change', () => {
@@ -108,13 +108,18 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   const combo = new Combo();
   const tricks = $('tricks');
   tricks.replaceChildren(...(Object.keys(TRICKS) as TrickId[]).map((id) => button(TRICKS[id].name, () => walker.pop(id), 'trick')));
-  walker.onTrick = (id) => {
-    combo.add(id);
+  // Held down for as long as you can balance.
+  const lift = button('Manual', () => {}, 'trick');
+  lift.addEventListener('pointerdown', () => (walker.lifted = true));
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) lift.addEventListener(type, () => (walker.lifted = false));
+  tricks.append(lift);
+  walker.skater.onTrick = (name, points) => {
+    combo.add(name, points);
     const said = combo.names.slice(-4).join(' + ');
     hint(`${combo.names.length > 4 ? '… + ' : ''}${said}. ${combo.points} points.`, 3000);
   };
   const skate = (dt: number) => {
-    const points = combo.update(dt, walker.airborne);
+    const points = combo.update(dt, walker.skater.busy);
     const best = store.get('skate', 0);
     if (points <= best) return;
     store.set('skate', points);

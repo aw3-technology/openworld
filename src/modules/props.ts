@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Details, PropKind } from '../geo/types.ts';
 import { merge, moverMaterial, piece, shared } from '../scene/shapes.ts';
 import { CYCLE, junctions } from '../sim/flow.ts';
+import type { Round } from '../sim/posts.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Part, type Spot } from './scatter.ts';
 
@@ -78,6 +79,18 @@ const BUILT: Partial<Record<PropKind, { shape: () => THREE.BufferGeometry; range
   },
 };
 
+/** What you'd bump into: distances out from the kerb side and along, and how far round. */
+const SOLID: Partial<Record<PropKind, Round[]>> = {
+  hydrant: [[0, 0, 0.17]],
+  postbox: [[0, 0, 0.3]],
+  bin: [[0, 0, 0.26]],
+  rack: [[-0.25, 0, 0.1], [0.25, 0, 0.1]],
+  bench: [[0, -0.6, 0.25], [0, 0, 0.25], [0, 0.6, 0.25]],
+  stop: [[0, 0, 0.05]],
+  signal: [[0, 0, 0.14]],
+  shelter: [...Array.from({ length: 11 }, (_, i): Round => [-0.55, -2 + i * 0.4, 0.2]), [-0.2, -2.15, 0.2], [0.2, -2.15, 0.2]],
+  station: [-1, 1].flatMap((s) => Array.from({ length: 13 }, (_, i): Round => [-2.7 + i * 0.45, s * 1.6, 0.23])),
+};
 function stopParts(night: { value: number }): Part[] {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
@@ -191,6 +204,8 @@ export class Props implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
   private clock = { value: 0 };
+  /** Everything here that stands in the way. */
+  solid: Round[] = [];
 
   constructor(props: Details['props'], site: Site) {
     const spots = (list: [number, number, number][]): Spot[] => list.map(([east, north, turn]) => ({ east, north, up: site.floor(east, north), turn: (90 - turn) * DEG }));
@@ -199,6 +214,9 @@ export class Props implements Layer {
       this.object.add(pool.object);
     };
     for (const [kind, list] of Object.entries(props) as [PropKind, [number, number, number][]][]) {
+      for (const { east, north, turn = 0 } of SOLID[kind] ? (kind === 'signal' ? corners(list, site) : spots(list)) : []) {
+        for (const [x, z, r] of SOLID[kind]!) this.solid.push([east + x * Math.cos(turn) + z * Math.sin(turn), north + x * Math.sin(turn) - z * Math.cos(turn), r]);
+      }
       const made = BUILT[kind];
       const file = SCANS[kind];
       if (made) add(new Scatter(spots(list), [{ geometry: made.shape(), material: still(site.night) }], made));

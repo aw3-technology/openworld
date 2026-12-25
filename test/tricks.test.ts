@@ -35,14 +35,14 @@ test('a kickflip rolls towards your heels and a heelflip towards your toes', () 
 
 test('tricks in a row are worth more, and the same one again less', () => {
   const c = new Combo();
-  c.add('ollie');
-  c.add('kickflip');
+  c.add('Ollie', 50);
+  c.add('Kickflip', 150);
   expect(c.points).toBe(400);
   expect(c.update(1, false)).toBe(0);
   expect(c.update(5, true)).toBe(0);
   expect(c.update(2, false)).toBe(400);
   expect(c.names).toEqual([]);
-  c.add('ollie');
-  c.add('ollie');
+  c.add('Ollie', 50);
+  c.add('Ollie', 50);
   expect(c.points).toBe(150);
 });

@@ -205,9 +205,9 @@ function rooftop(ring: Ring, box: [number, number, number, number], area: number
   const want = Math.min(12, 1 + Math.floor(area / 170));
   for (let k = 0; k < want * 3 && placed.length < want; k++) {
     const main = placed.length === 0;
-    const long = main ? Math.min(14, Math.sqrt(area) * 0.34) : 1.6 + hash(seed + k * 3.1) * 2.6;
+    const long = main ? Math.min(height > 45 ? 26 : 14, Math.sqrt(area) * (height > 45 ? 0.52 : 0.34)) : 1.6 + hash(seed + k * 3.1) * 2.6;
     const wide = main ? long * 0.62 : 1.2 + hash(seed + k * 5.3) * 1.2;
-    const high = main ? (height > 30 ? 4.2 : 2.6) : 0.9 + hash(seed + k * 7.7) * 1.1;
+    const high = main ? (height > 45 ? 5.6 : height > 30 ? 4.2 : 2.6) : 0.9 + hash(seed + k * 7.7) * 1.1;
     const e = box[0] + w * (main && k === 0 ? 0.5 : 0.1 + 0.8 * hash(seed + k * 1.7));
     const n = box[1] + h * (main && k === 0 ? 0.5 : 0.1 + 0.8 * hash(seed + k * 2.9));
     const r = Math.hypot(long, wide) / 2;
