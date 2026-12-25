@@ -106,6 +106,13 @@ export class Inside {
   }
 }
 
+/** Adds to the list kept under a key, starting one if there isn't any. */
+export function gather<K, V>(lists: Map<K, V[]>, key: K, item: V) {
+  const list = lists.get(key);
+  if (list) list.push(item);
+  else lists.set(key, [item]);
+}
+
 /** One number for a square of the map, which looks up far faster than text. */
 export const square = (x: number, y: number) => (Math.floor(x) + 32768) * 65536 + Math.floor(y) + 32768;
 

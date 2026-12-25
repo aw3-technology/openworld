@@ -55,6 +55,13 @@ function joint(a: THREE.Vector3, c: THREE.Vector3, upper: number, lower: number,
   return { mid: a.clone().addScaledVector(way, along).addScaledVector(out, Math.sqrt(Math.max(0, upper * upper - along * along))), end: a.clone().addScaledVector(way, d) };
 }
 
+/** Somewhere between riding and sitting on the ground, feet out in front. */
+function tumble(p: Pose, k: number): Pose {
+  const mix = (a: number, b: number) => a + (b - a) * k;
+  const foot = ([x, y, z]: [number, number, number], s: number): [number, number, number] => [mix(x, 0.1), mix(y, 0.08) + Math.sin(k * Math.PI) * 0.12, mix(z, s * 0.15)];
+  return { ...p, hips: [mix(p.hips[0], -0.55), mix(p.hips[1], 0.17)], lean: mix(p.lean, -0.52), yaw: mix(p.yaw ?? 0, 0), foot: foot(p.foot, 1), left: foot(p.left ?? [p.foot[0], p.foot[1], -p.foot[2]], -1), kicks: false };
+}
+
 export class Rider {
   /** Hips, chest, head, then thigh, shin, foot, upper arm, forearm and hand for the right and left. */
   readonly bones = { value: Array.from({ length: 15 }, () => new THREE.Matrix4()) };
@@ -110,9 +117,11 @@ export class Rider {
   /**
    * `turn` is how far the pedals have gone round and `steer` how far the bars are turned, in radians.
    * `push` runs from 0 to 1 through each kick, or is null when just rolling. `roll` is the lean into a bend.
-   * `move` is a skateboard trick, and `soak` how far the knees give on landing.
+   * `move` is a skateboard trick, `soak` how far the knees give on landing,
+   * and `fall` how far they've come down on their backside.
    */
-  sit(p: Pose, { turn = 0, steer = 0, push = null as number | null, roll = 0, speed = 0, time = 0, head = 0, move = null as Move | null, soak = 0 }) {
+  sit(p: Pose, { turn = 0, steer = 0, push = null as number | null, roll = 0, speed = 0, time = 0, head = 0, move = null as Move | null, soak = 0, fall = 0 }) {
+    if (fall) p = tumble(p, fall);
     this.on.value = 1;
     this.person?.position.set(0, 0, p.side ?? 0);
     const b = this.bones.value;
@@ -164,6 +173,8 @@ export class Rider {
         const z = gz * s;
         hand = v(gx - Math.sin(steer) * z - 0.035, gy + 0.03, z * Math.cos(steer));
       } else hand = shoulder.clone().addScaledVector(side, s * (0.34 + roll * s * 0.1)).addScaledVector(facing, 0.1 + 0.05 * Math.sin(time * 1.7 + s)).add(v(0, -0.27 + Math.sin(time * 2.1 + s) * 0.03 - roll * s * 0.2 + (move?.tuck ?? 0) * 0.3 + soak * 0.1, 0));
+      // Hands go down behind to break the fall.
+      if (fall) hand.lerp(v(-0.98, 0.075, s * 0.3), fall);
       const out = v(-0.45, p.lean > 0.6 ? -0.5 : -0.75, s * 0.75).applyAxisAngle(v(0, 1, 0), -yaw);
       const e = joint(shoulder, hand, S.distanceTo(E), E.distanceTo(W), out);
       b[at + 3].copy(bone([S, E, v(-1, 0, 0)], [shoulder, e.mid, out]));

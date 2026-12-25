@@ -19,12 +19,13 @@ const SHAPE: Partial<Record<RoadKind, [verge: number, rank: number]>> = { major:
 /** How far the drawn ground may stray from the true shape, in metres. */
 const CLOSE = 0.16;
 
+const ROUND = Array.from({ length: 8 }, (_, k): [number, number] => [Math.cos((k * Math.PI) / 4), Math.sin((k * Math.PI) / 4)]);
 /** The height a road would like at a spot: the land around it, evened out. Roads that meet agree, because it only depends on where they are. */
 function evened(t: Terrain, e: number, n: number): number {
   let near = 0;
   let far = 0;
   for (let k = 0; k < 8; k++) {
-    const [c, s] = [Math.cos((k * Math.PI) / 4), Math.sin((k * Math.PI) / 4)];
+    const [c, s] = ROUND[k];
     near += groundAt(t, e + c * 7, n + s * 7);
     far += groundAt(t, e + c * 14, n + s * 14);
   }
@@ -161,24 +162,34 @@ export function* grading(land: Terrain, f: Pick<Features, 'roads'>): Generator<v
     if (c) sum[k] = h / c;
   }
   yield;
-  /** The true shape: the land, pulled towards the road by however near it is. */
-  const shape = (e: number, n: number): [height: number, pull: number] => {
+  /** The true shape: the land, pulled towards the road by however near it is. How hard it was pulled goes in `pulled`. */
+  let pulled = 0;
+  const shape = (e: number, n: number): number => {
+    pulled = 0;
     const natural = groundAt(raw, e, n);
-    const [u, v] = [e / STEP + (size - 1) / 2, n / STEP + (size - 1) / 2];
-    const [i, j] = [Math.floor(u), Math.floor(v)];
-    if (i < 0 || j < 0 || i > size - 2 || j > size - 2) return [natural, 0];
+    const u = e / STEP + (size - 1) / 2;
+    const v = n / STEP + (size - 1) / 2;
+    const i = Math.floor(u);
+    const j = Math.floor(v);
+    if (i < 0 || j < 0 || i > size - 2 || j > size - 2) return natural;
     const k = j * size + i;
-    if (!(sway[k] | sway[k + 1] | sway[k + size] | sway[k + size + 1])) return [natural, 0];
-    const [fu, fv] = [u - i, v - j];
-    const by = [(1 - fu) * (1 - fv), fu * (1 - fv), (1 - fu) * fv, fu * fv];
-    let [pull, level, w] = [0, 0, 0];
-    [k, k + 1, k + size, k + size + 1].forEach((q, c) => {
-      pull += sway[q] * by[c];
-      if (!sum[q]) return;
-      level += sum[q] * by[c];
-      w += by[c];
-    });
-    return w ? [natural + ((level / w - natural) * pull) / 255, pull] : [natural, 0];
+    if (!(sway[k] | sway[k + 1] | sway[k + size] | sway[k + size + 1])) return natural;
+    const fu = u - i;
+    const fv = v - j;
+    let pull = 0;
+    let level = 0;
+    let w = 0;
+    for (let c = 0; c < 4; c++) {
+      const q = k + (c & 1) + (c > 1 ? size : 0);
+      const by = (c & 1 ? fu : 1 - fu) * (c > 1 ? fv : 1 - fv);
+      pull += sway[q] * by;
+      if (!sum[q]) continue;
+      level += sum[q] * by;
+      w += by;
+    }
+    if (!w) return natural;
+    pulled = pull;
+    return natural + ((level / w - natural) * pull) / 255;
   };
   const N = 4;
   const squares = land.size - 1;
@@ -191,9 +202,8 @@ export function* grading(land: Terrain, f: Pick<Features, 'roads'>): Generator<v
       const [e0, n0] = [(i - squares / 2) * land.step, (j - squares / 2) * land.step];
       let touched = false;
       for (let v = 0; v <= N; v++) for (let u = 0; u <= N; u++) {
-        const [up, pull] = shape(e0 + (u / N) * land.step, n0 + (v / N) * land.step);
-        h[v * (N + 1) + u] = heights[(j * N + v) * wide + i * N + u] = up;
-        if (pull) touched = true;
+        h[v * (N + 1) + u] = heights[(j * N + v) * wide + i * N + u] = shape(e0 + (u / N) * land.step, n0 + (v / N) * land.step);
+        if (pulled) touched = true;
       }
       if (!touched) continue;
       const strays = (level: number) => {

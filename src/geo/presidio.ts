@@ -63,10 +63,13 @@ export function addQuarters(center: Point, { buildings, roads }: Pick<Features, 
   const [east, north] = [(center[1] - GATE[1]) * 111_320 * Math.cos((GATE[0] * Math.PI) / 180), (center[0] - GATE[0]) * 111_320];
   if (Math.hypot(east, north) > 9000) return;
   const lines = roads.filter((r) => r.name && r.name in STREETS).flatMap((r) => r.points.slice(1).map((b, i) => ({ a: r.points[i], b, style: STREETS[r.name!] })));
+  // Most buildings are nowhere near.
+  const [west, right, bottom, top] = [Math.min(...WALL.map((p) => p[0])), Math.max(...WALL.map((p) => p[0])), Math.min(...WALL.map((p) => p[1])), Math.max(...WALL.map((p) => p[1]))];
   for (const b of buildings) {
     const ring = b.rings[0];
     const at: Point = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
-    if (b.base > 0 || !contains(WALL, at[0] + east, at[1] + north) || PLAIN.test(b.name ?? '')) continue;
+    const [x, y] = [at[0] + east, at[1] + north];
+    if (b.base > 0 || x < west || x > right || y < bottom || y > top || !contains(WALL, x, y) || PLAIN.test(b.name ?? '')) continue;
     let [best, style]: [number, Style] = [90, b.name ? 'hall' : 'sheds'];
     for (const l of lines) {
       const [dx, dy] = [l.b[0] - l.a[0], l.b[1] - l.a[1]];

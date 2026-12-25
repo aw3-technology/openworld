@@ -73,6 +73,10 @@ export class Combo {
     this.names.push(name);
     this.left = 2.2;
   }
+  /** Loses the lot. */
+  clear() {
+    [this.names, this.sum] = [[], 0];
+  }
   /** Returns the points once the run of tricks is over. */
   update(dt: number, busy: boolean): number {
     if (!this.names.length || busy || (this.left -= dt) > 0) return 0;
