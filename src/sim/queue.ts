@@ -6,11 +6,15 @@ import type { Outline } from './posts.ts';
 const GAP = 1.6;
 const HALF = 2.4;
 const BRAKE = 7;
+/** Seconds an oncoming driver sits nose to nose with you before steering round. */
+const PATIENCE = 2;
 interface Late {
   at: number;
   speed: number;
   /** Seconds spent waiting for you. */
   waited: number;
+  /** From 0 to 1, how far they've pulled out to go round you. */
+  round: number;
   seen: number;
 }
 interface Lights {
@@ -51,6 +55,12 @@ export class Queue {
       let room = Infinity;
       if (f > 0 && f < 32 && Math.abs(r) < wide + 1.15) room = f - long - HALF - GAP;
       const mine = room < 14;
+      // Facing each other, neither of you could ever go first, so they pull out and creep past.
+      let round = was?.round ?? 0;
+      const passed = f < -long - HALF - 0.5 || Math.cos(turn) > -0.3;
+      if (mine && !passed && (was?.waited ?? 0) > PATIENCE) round = Math.max(round, 0.01);
+      if (round) round = Math.max(0, Math.min(1, round + (passed ? -dt : dt) / 1.1));
+      if (round) room = passed ? room : Infinity;
       if (aheadLate) room = Math.min(room, ahead - at - HALF * 2 - GAP);
       if (!was && room > 14) {
         [ahead, aheadLate] = [at, false];
@@ -61,13 +71,17 @@ export class Queue {
       for (const stop of lane.stops ?? []) {
         if (stop.at > at - 0.3 && stop.at - at < 30 && phase(seconds, stop.half) >= CYCLE.green) room = Math.min(room, stop.at - at);
       }
-      const most = Math.min(speed + 3 * dt, lane.speed * 1.25, Math.sqrt(2 * BRAKE * Math.max(0, room - 0.1)));
+      const most = Math.min(speed + 3 * dt, round && !passed ? 3.5 : lane.speed * 1.25, Math.sqrt(2 * BRAKE * Math.max(0, room - 0.1)));
       const next = Math.min(pose.along, at + most * dt);
       const waited = mine && most < 0.4 ? (was?.waited ?? 0) + dt : 0;
       if (waited > 4 && (was?.waited ?? 0) <= 4) this.impatient++;
-      if (next >= pose.along - 0.05 && room > 14) this.late.delete(key);
-      else this.late.set(key, { at: next, speed: Math.max(0, most), waited, seen: this.frame });
+      if (next >= pose.along - 0.05 && room > 14 && !round) this.late.delete(key);
+      else this.late.set(key, { at: next, speed: Math.max(0, most), waited, round, seen: this.frame });
       Object.assign(pose, placed(lane, next), { along: next });
+      if (round) {
+        const by = (r < 0 ? 1 : -1) * Math.max(0, wide + 1.4 - Math.abs(r)) * round * round * (3 - 2 * round);
+        Object.assign(pose, { east: pose.east - s * by, north: pose.north + c * by, slips: true });
+      }
       [ahead, aheadLate] = [next, true];
     }
   }

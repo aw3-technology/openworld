@@ -50,3 +50,23 @@ test('people step aside, to the side they are on', () => {
   expect(aside({ east: 104, north: 4 }, car)).toBe(0);
   expect(aside({ east: 80, north: 0 }, car)).toBe(0);
 });
+
+test('someone coming the other way goes round you, rather than both waiting for ever', () => {
+  const road = lane([[0, 0], [600, 0]], 0, 8, 34, 1)!;
+  const queue = new Queue();
+  const facing = { ...you, facing: -Math.PI / 2 };
+  let widest = 0;
+  let last: Pose | null = null;
+  for (let t = 2; t < 40; t += 1 / 30) {
+    queue.tick();
+    const cars = [{ id: 0, pose: { east: t * 8, north: 0, angle: 0, scale: 1, along: t * 8 } as Pose }];
+    queue.hold(road, cars, facing, t, 1 / 30);
+    last = cars[0].pose;
+    // Never through you: alongside, they're well over to one side.
+    if (Math.abs(last.east - 100) < 3) expect(Math.abs(last.north), `at ${last.east}`).toBeGreaterThan(1.8);
+    widest = Math.max(widest, Math.abs(last.north));
+  }
+  expect(last!.east).toBeGreaterThan(140);
+  expect(widest).toBeLessThan(3);
+  expect(Math.abs(last!.north)).toBeLessThan(0.1);
+});

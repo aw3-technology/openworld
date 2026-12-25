@@ -1186,7 +1186,7 @@ export class PlaceScene {
       if (Math.hypot(l.middle[0] - focus.x, l.middle[1] + focus.z) - l.reach > range) continue;
       const { yieldTo } = this;
       const near = (p: Pose, up: number, away: number) => {
-        if (away < 25 && p.scale > 0.9) for (const round of row(p.east, p.north, p.angle, 2.3, 0.9)) this.moving.push({ round, up });
+        if (away < 25 && p.scale > 0.9 && !p.slips) for (const round of row(p.east, p.north, p.angle, 2.3, 0.9)) this.moving.push({ round, up });
       };
       const draw = (p: Pose, i: number) => {
         const away = Math.hypot(p.east - focus.x, p.north + focus.z);

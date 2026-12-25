@@ -29,6 +29,8 @@ export interface Pose {
   along: number;
   /** Height above sea level, when not on the ground. */
   up?: number;
+  /** Squeezing past you, so you can't be stopped by it. */
+  slips?: boolean;
 }
 
 export function hash(n: number): number {
