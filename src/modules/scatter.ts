@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gather } from '../geo/geometry.ts';
 import { send, still } from '../scene/shapes.ts';
 import type { Layer, Moment } from './layer.ts';
 
@@ -61,7 +62,7 @@ export class Scatter implements Layer {
   /** Puts a new one down, or shows a change right away. */
   add(s: Spot) {
     const key = `${Math.floor(s.east / this.range)},${Math.floor(s.north / this.range)}`;
-    this.cells.set(key, [...(this.cells.get(key) ?? []), s]);
+    gather(this.cells, key, s);
     this.refresh();
   }
   refresh() {
