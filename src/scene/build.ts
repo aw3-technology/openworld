@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { contains, signedArea, square } from '../geo/geometry.ts';
+import { graded } from '../geo/grade.ts';
 import { groundAt, splitOnTerrain } from '../geo/terrain.ts';
 import type { Building, Details, Features, Place, Point, Ring, RoadKind, Terrain } from '../geo/types.ts';
 import { hash } from '../sim/movers.ts';
@@ -370,7 +371,12 @@ class Drape {
         }
         to.index.push(next);
         const k = 2 * (Math.round(n / step + half) * size + Math.round(e / step + half));
-        const [de, dn] = [this.slopes[k] ?? 0, this.slopes[k + 1] ?? 0];
+        let [de, dn] = [this.slopes[k] ?? 0, this.slopes[k + 1] ?? 0];
+        const { grade } = this.terrain;
+        if (grade && this.near(e, n)) {
+          de = (groundAt(this.terrain, e + 1.5, n) - groundAt(this.terrain, e - 1.5, n)) / 3;
+          dn = (groundAt(this.terrain, e, n + 1.5) - groundAt(this.terrain, e, n - 1.5)) / 3;
+        }
         const len = Math.sqrt(de * de + dn * dn + 1);
         to.pos.push(e, up + groundAt(this.terrain, e, n), -n);
         to.nor.push(-de / len, 1 / len, dn / len);
@@ -386,6 +392,8 @@ class Drape {
     const cell = (q: Point) => {
       const [u, v] = [q[0] / step + half, q[1] / step + half];
       const [i, j] = [Math.floor(u), Math.floor(v)];
+      // Finely cut squares always need splitting.
+      if (this.terrain.grade?.fine[j * (size - 1) + i]) return -1 - Math.random();
       return (j * size + i) * 2 + (u - i > v - j ? 1 : 0);
     };
     for (let i = 0; i < count; i += 3) {
@@ -404,6 +412,16 @@ class Drape {
       if (cell(b) === home && cell(d) === home) emit(a, b, d);
       else splitOnTerrain(this.terrain, [a, b, d], emit);
     }
+  }
+  /** Whether this square or one beside it is shaped by a road. */
+  private near(e: number, n: number): boolean {
+    const { step, size, grade } = this.terrain;
+    const [i, j] = [e / step + (size - 1) / 2, n / step + (size - 1) / 2];
+    for (const [x, y] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
+      const [a, b] = [Math.floor(i + x), Math.floor(j + y)];
+      if (a >= 0 && b >= 0 && a < size - 1 && b < size - 1 && grade!.fine[b * (size - 1) + a]) return true;
+    }
+    return false;
   }
   shapes(): Shape[] {
     return [...this.chunks.values()].map((c) => {
@@ -826,15 +844,17 @@ function ground(f: Features, terrain: Terrain, solids: Solids, onStreet: OnStree
 // These parts don't need each other, so they can be built side by side.
 /** Half the buildings, taking every other square of the map like a chessboard. */
 export function buildHouses(place: Place, f: Features, terrain: Terrain, half: 0 | 1): Pick<City, 'buildings'> {
-  return { buildings: buildings(new Solids(place, f, terrain), (x, y) => Math.abs(x + y) % 2 === half) };
+  return { buildings: buildings(new Solids(place, f, graded(terrain, f)), (x, y) => Math.abs(x + y) % 2 === half) };
 }
 const spots = (list: [number, number, number][] = []) => list.map(([e, n]): Point => [e, n]);
 /** The land itself, with its roads and markings. */
 export function buildRoads(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Laid {
-  return ground(f, terrain, new Solids(place, f, terrain), streetFinder(f), [...spots(props.signal), ...spots(props.stop)]);
+  const land = graded(terrain, f);
+  return ground(f, land, new Solids(place, f, land), streetFinder(f), [...spots(props.signal), ...spots(props.stop)]);
 }
 /** Pavements, and all that follows from where they are. */
 export function buildKerbs(place: Place, f: Features, terrain: Terrain, props: Details['props'] = {}): Omit<City, 'buildings'> {
+  terrain = graded(terrain, f);
   const solids = new Solids(place, f, terrain);
   const onStreet = streetFinder(f);
   const { kerbs, corners } = roundCorners(joinKerbs(pavements(f, onStreet, solids.land)), onStreet);

@@ -404,6 +404,9 @@ async function start() {
       const sky = new THREE.Vector3(near.x + Math.sin(turn) * out, near.y + 820 * Math.pow(1 - q, 1.7), near.z - Math.cos(turn) * out);
       camera.position.copy(sky);
       camera.aspect = aspect;
+      // The view widens with speed.
+      const wider = calm || !visit || !walker.model ? 0 : Math.min(16, Math.max(0, Math.abs(walker.speed) - 12) * 0.2);
+      camera.fov += (58 + wider - camera.fov) * (1 - Math.exp(-dt * 3));
       camera.near = q < 0.9 ? 2 : 0.3;
       camera.updateProjectionMatrix();
       camera.lookAt(new THREE.Vector3(0, 30, 0).lerp(walker.cameraTarget(), smoothstep(q, 0.1, 0.8)));
@@ -514,6 +517,8 @@ async function start() {
     const next = places.filter((p) => p !== place && p.city === place.city).map((p) => ({ p, room: room(p, lat, lon) })).sort((a, b) => b.room - a.room)[0];
     if (!next || next.room < 120) return;
     const speed = Math.max(walker.speed, walker.travel === 'fly' ? 40 : 0);
+    // Too fast and high to be worth building what's below. It's built once you slow down or come lower.
+    if (walker.model?.flight && speed > 120 && walker.up > 130) return;
     if (next.room > own - 260 - speed * 14) prepare(next.p).catch(() => {});
     if (next.room < own + 240 && own > 60) return;
     if (walker.inside || walker.ride || walker.hailed || document.querySelector('dialog[open]')) return;
@@ -692,7 +697,10 @@ async function start() {
     if (walker.ride) ride(null);
     sync();
     offer();
-    if (travel === 'drive') hint(coarse ? 'Push the stick to drive and steer' : 'Drive with W and S, steer with A and D. Hold Shift to go faster.');
+    if (travel === 'drive') {
+      game?.ontoStreet();
+      hint(coarse ? 'Push the stick to drive and steer. All the way goes flat out.' : 'Steer with W A S D. Hold Shift to go flat out, and Space for the handbrake.');
+    }
     if (travel === 'sail') hint(coarse ? 'Push the stick to steer your boat' : 'Steer your boat with W A S D. Hold Shift to go faster.');
     if (travel === 'fly') hint('Look where you want to go, then move forward');
   };

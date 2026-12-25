@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { contains, Inside, square, toLocal } from '../geo/geometry.ts';
 import { BARE, COVER_STEP, GRASS, type LandCover, MARSH, SCRUB, WOOD } from '../geo/cover.ts';
 import { Masts } from '../modules/masts.ts';
+import { grading } from '../geo/grade.ts';
 import { slopeAt } from '../geo/terrain.ts';
 import type { Bridge, Building, Details, Features, Place, Point, Shop, StreetTrees, Terrain } from '../geo/types.ts';
 import { farFigure, type Figure, FIGURES, figureGeometry } from '../modules/figures.ts';
@@ -176,7 +177,10 @@ export class PlaceScene {
 
   /** Builds a place, stopping for breath wherever `rest` says to, so the screen never freezes. */
   static async make(rest: () => Promise<void>, ...[place, f, terrain, city, details, trees, far, cover]: [Place, Features, Terrain, City, Details | null, StreetTrees | null, Far | null, LandCover]): Promise<PlaceScene> {
-    const world = new PlaceScene(place, f, terrain, city, far, cover);
+    const work = grading(terrain, f);
+    let step = work.next();
+    for (; !step.done; step = work.next()) await rest();
+    const world = new PlaceScene(place, f, step.value, city, far, cover);
     for (const _ of world.fill(f, city, details, trees, far)) await rest();
     return world;
   }
@@ -296,6 +300,33 @@ export class PlaceScene {
 
   ground(east: number, north: number): number {
     return this.solids.ground(east, north);
+  }
+  /** The ground under something flying, which may be well past the edge of this district. */
+  below(east: number, north: number): number {
+    if (!this.far || Math.hypot(east, north) < this.place.radius) return this.ground(east, north);
+    const { map, numbers } = this.far;
+    const [e0, n0] = toLocal(map.center, ...this.place.center);
+    const read = (g: { west: number; south: number; step: number; wide: number; high: number }, from: number, unit: number): number | null => {
+      const [x, y] = [(east + e0 - g.west) / g.step, (north + n0 - g.south) / g.step];
+      const [i, j] = [Math.floor(x), Math.floor(y)];
+      if (i < 0 || j < 0 || i > g.wide - 2 || j > g.high - 2) return null;
+      const at = from + j * g.wide + i;
+      const h = [at, at + 1, at + g.wide, at + g.wide + 1].map((k) => numbers[k]);
+      if (h.some((v) => v < 0)) return null;
+      const [u, v] = [x - i, y - j];
+      return ((h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[2] * (1 - u) + h[3] * u) * v) * unit;
+    };
+    return Math.max(0, read(map, 0, 0.1) ?? read(map.around, map.wide * map.high, 1) ?? 0);
+  }
+  /** Whether there's anything to fly over here. Past the district that means the rest of the city and its hills. */
+  airspace(east: number, north: number): boolean {
+    if (Math.hypot(east, north) < this.place.radius - 4) return true;
+    if (!this.far) return false;
+    const { map } = this.far;
+    const { west, south, step, wide, high } = map.around;
+    const [e0, n0] = toLocal(map.center, ...this.place.center);
+    const [x, y] = [east + e0 - west, north + n0 - south];
+    return x > 1500 && y > 1500 && x < (wide - 1) * step - 1500 && y < (high - 1) * step - 1500;
   }
   /** Whether a spot is on a raised pavement. */
   pavement(east: number, north: number): boolean {

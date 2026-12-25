@@ -11,7 +11,9 @@ import { TOUR_JOBS } from '../play/tours.ts';
 
 const JOBS = [...TOUR_JOBS, ...GENERAL];
 import { fromLink, readMission, Run, toLink, type Mission, type Step, type Way } from '../play/mission.ts';
-import { lengthOf, Streets } from '../play/streets.ts';
+import { cityStreets } from '../play/city-streets.ts';
+import { distance as farOff, measure, pointAt, progress, type Turn, turns } from '../play/directions.ts';
+import { type By, lengthOf, Streets, type Way as Trip } from '../play/streets.ts';
 import type { PlaceScene } from '../scene/place.ts';
 import type { Travel, Walker } from '../scene/walker.ts';
 import { Blaze } from '../modules/blaze.ts';
@@ -50,9 +52,12 @@ interface World {
 /** The picture beside each job. */
 const BADGES: Record<string, string> = { taxi: 'taxi', courier: 'bike', fire: 'flame', medic: 'heart', council: 'chat', tour: 'camera', race: 'bike', repair: 'fix', rescue: 'sail', reporter: 'fly', 'tour-chinatown': 'map', 'tour-hill': 'map' };
 
+/** Where you've asked to go, which outlives any one district. */
+let bound: { city?: string; at: [number, number]; name: string } | null = null;
+
 export function play({ world, walker, place, features, details, cover, phone, hint, go, sync, far, districts, jump }: World) {
   const streets = new Streets(features.roads);
-  const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), built: (e, n) => world.solidAt(e, n, world.ground(e, n) + 1.5) !== null, night: world.nightfall });
+  const guide = new Guide({ ground: world.ground.bind(world), floor: world.floor.bind(world), pavement: world.pavement.bind(world), built: (e, n) => world.solidAt(e, n, world.ground(e, n) + 1.5) !== null, night: world.nightfall }, world.under.bind(world));
   const blaze = new Blaze(world.floor.bind(world));
   world.add(guide, blaze);
   const here = (): Point => [walker.east, walker.north];
@@ -65,13 +70,28 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     for (const m of GARAGE) if (m.group === group) g.append(new Option(m.name, m.id));
     if (g.childElementCount) garage.append(g);
   }
+  /** Sets a car down in the nearest lane instead of on the pavement or in the bushes. */
+  const ontoStreet = () => {
+    if (walker.travel !== 'drive' || walker.hailed) return;
+    const spot = streets.lane(here(), walker.look);
+    if (!spot || spot.away > 90) return;
+    // Along the lane until there's a gap between the parked cars and the traffic.
+    for (const d of [0, 6, -6, 12, -12, 20, -20]) {
+      const [e, n] = [spot.at[0] + Math.sin(spot.heading) * d, spot.at[1] + Math.cos(spot.heading) * d];
+      if (!world.clear(e, n)) continue;
+      return walker.goTo(e, n, spot.heading);
+    }
+  };
   const take = (id: string) => {
     if (walker.ride) go('walk');
     walker.take(id);
     if (['bike', 'drive'].includes(walker.travel) && !world.clear(...here())) walker.goTo(...here());
+    ontoStreet();
     sync();
     const { model } = walker;
     if (model?.flight) hint(phone ? 'Steer with the stick. Go up and down with the arrows.' : `Steer with W A S D. Space takes you up, C brings you down.${model.burners ? ' Hold Shift for the afterburners.' : ''}`, 8000);
+    if (model && ['car', 'motorcycle', 'service'].includes(model.group)) hint(phone ? 'Steer with the stick. Push it all the way to go flat out.' : 'Steer with W A S D. Hold Shift to go flat out, and Space for the handbrake.', 7000);
+    if (model && ['board', 'bike'].includes(model.group)) hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster, and press Space to hop.', 6000);
     if (model?.group === 'boat') hint(phone ? 'Steer with the stick.' : 'Steer with W A S D. Hold Shift to go faster.');
   };
   garage.addEventListener('change', () => {
@@ -105,18 +125,121 @@ export function play({ world, walker, place, features, details, cover, phone, hi
 
   let target: Point | null = null;
   let waypoint: Point | null = null;
+  let goal = '';
+  let way: Trip | null = null;
+  let sums: number[] = [0];
+  let steps: Turn[] = [];
+  /** The line still ahead of you, for the maps. */
   let route: Point[] = [];
-  let routedFrom: Point = [Infinity, 0];
+  /** Metres along the way so far, when you strayed from it, and how you were travelling when it was found. */
+  let gone = 0;
+  let strayed = 0;
+  let routedAs = '';
+  let drawn = -Infinity;
+  /** Every street in the city, once a trip has needed them. */
+  let everywhere: Streets | null = null;
+  let asked = false;
+  const board = $('way');
+  const by = (): By | null => (walker.travel === 'drive' || walker.travel === 'bike' || walker.travel === 'walk' ? walker.travel : null);
   function aim(to: Point | null, who = false) {
     target = to;
     guide.show(to, who);
     reroute();
   }
   function reroute() {
-    routedFrom = here();
-    route = target ? streets.route(here(), target) : [];
-    guide.along(route);
+    const how = by();
+    routedAs = walker.travel;
+    [gone, strayed, drawn] = [0, 0, -Infinity];
+    if (!target) way = null;
+    else if (!how) way = { line: [here(), target], names: [''], found: false };
+    else {
+      const local = (p: Point) => Math.hypot(...p) < place.radius - 30;
+      const facing = how === 'walk' ? undefined : walker.heading;
+      way = local(target) && local(here()) ? streets.way(here(), target, how, facing) : { line: [here(), target], names: [''], found: false };
+      if (!way.found && place.city) {
+        if (everywhere) way = everywhere.way(here(), target, how, facing);
+        else if (!asked) {
+          asked = true;
+          void cityStreets(place.city, place.center).then((all) => {
+            asked = !!all;
+            everywhere = all;
+            if (all && target) reroute();
+          });
+        }
+      }
+    }
+    sums = way ? measure(way.line) : [0];
+    steps = way ? turns(way) : [];
+    follow(true);
   }
+  /** Keeps up with where you are along the way, and finds a new one if you leave it. */
+  function follow(fresh = false) {
+    if (!way || !target) {
+      board.hidden = true;
+      route = [];
+      guide.along([], [0]);
+      guide.corner(null);
+      return;
+    }
+    if (!fresh && walker.travel !== routedAs) return reroute();
+    const total = sums.at(-1)!;
+    const quick = Math.abs(walker.speed);
+    if (!way.found) {
+      // As the crow flies: always from where you are now.
+      way.line[0] = here();
+      sums = measure(way.line);
+      route = way.line;
+      guide.along([], [0]);
+      guide.corner(null);
+      return tell(null, Math.hypot(target[0] - walker.east, target[1] - walker.north));
+    }
+    const near = progress(way.line, sums, here(), gone, fresh ? 60 : 60 + quick * 4);
+    gone = Math.max(gone, near.at);
+    const [p, q] = [pointAt(way.line, sums, gone), pointAt(way.line, sums, gone + 8)];
+    const behind = walker.travel !== 'walk' && gone < total - 20 && Math.cos(Math.atan2(q[0] - p[0], q[1] - p[1]) - walker.heading) < -0.5;
+    const wrong = behind && walker.speed > 5;
+    if (near.off > (walker.travel === 'walk' ? 35 : 24) || wrong) strayed += 0.25;
+    else strayed = 0;
+    if (strayed > 1.2 && !walker.airborne) return reroute();
+    const height = walker.floorHeight;
+    if (Math.abs(gone - drawn) > 5) {
+      drawn = gone;
+      const driving = walker.travel === 'drive';
+      guide.along(way.line, sums, gone, driving ? 1.9 : walker.travel === 'bike' ? 1.5 : 0, driving ? 15 : 9, height);
+    }
+    let i = way.line.length - 1;
+    while (i > 1 && sums[i - 1] > gone + 0.5) i--;
+    route = [p, ...way.line.slice(i)];
+    const next = steps.find((t) => t.at > gone + 3) ?? steps.at(-1)!;
+    const left = next.at - gone;
+    if (next.angle && left < 260) {
+      const [a, b] = [pointAt(way.line, sums, next.at - 12), pointAt(way.line, sums, next.at)];
+      guide.corner(b, Math.atan2(b[0] - a[0], b[1] - a[1]), next.angle, height);
+    } else guide.corner(null);
+    tell(behind ? { at: gone, angle: Math.PI, text: 'Turn around when you can' } : next, behind ? 0 : left);
+  }
+  const [bend, says, rest] = [el('span', { className: 'bend' }), el('b'), el('small')];
+  board.append(bend, el('div', {}, says, rest));
+  function tell(next: Turn | null, left: number) {
+    // A short walk or a mission's next stop needs no fuss.
+    board.hidden = !target || (walker.travel === 'walk' && (sums.at(-1) ?? 0) - gone < 60);
+    const text = !next ? `${farOff(left)} away` : !next.angle ? `Straight on for ${farOff(left)}` : next.angle === Math.PI ? next.text : `${left < 25 ? 'Now' : `In ${farOff(left)}`}, ${next.text[0].toLowerCase()}${next.text.slice(1)}`;
+    const pace = { walk: 1.5, bike: 5.5, drive: 11, fly: 50, sail: 10 }[walker.travel];
+    const remaining = next ? sums.at(-1)! - gone : left;
+    const minutes = Math.max(1, Math.round(remaining / Math.max(pace, Math.abs(walker.speed) * 0.7) / 60));
+    const more = `${goal ? `${goal}, ` : ''}${next?.angle ? `${farOff(remaining)}, ` : ''}about ${minutes} min`;
+    if (says.textContent !== text) says.textContent = text;
+    if (rest.textContent !== more) rest.textContent = more;
+    const angle = next ? next.angle : Math.atan2(target![0] - walker.east, target![1] - walker.north) - walker.look;
+    bend.style.rotate = `${next ? Math.round((angle * 180) / Math.PI / 45) * 45 : Math.round((angle * 180) / Math.PI)}deg`;
+  }
+  /** Whether you're as close as this way of travelling gets. */
+  const there = () => {
+    if (!target) return false;
+    const away = Math.hypot(walker.east - target[0], walker.north - target[1]);
+    if (away < 15) return true;
+    return !!way?.found && walker.travel === 'drive' && away < 130 && sums.at(-2)! - gone < 12;
+  };
 
   // Missions
 
@@ -144,7 +267,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     if (m.car && walker.travel === 'drive') {
       // Set the car down on the nearest street, pointing the right way along it.
       const to = m.steps.find((s) => s.do === 'go');
-      const line = to?.do === 'go' ? streets.route(here(), to.at) : [];
+      const line = to?.do === 'go' ? streets.route(here(), to.at, 'drive') : [];
       if (line.length > 3) walker.goTo(...line[1], Math.atan2(line[2][0] - line[1][0], line[2][1] - line[1][1]));
     }
     run = new Run(m);
@@ -470,9 +593,11 @@ export function play({ world, walker, place, features, details, cover, phone, hi
   $('picked-route').addEventListener('click', () => {
     if (!chosen) return;
     waypoint = chosen.at;
+    goal = chosen.name === 'This spot' ? '' : chosen.name;
+    bound = { city: place.city, at: toLatLon(place.center, waypoint), name: goal };
     if (!run) aim(waypoint);
     atlas.close();
-    hint('Follow the arrows.');
+    hint(by() ? 'Follow the arrows. They find a new way if you leave the route.' : 'Fly or sail towards the light.');
   });
   $('picked-stop').addEventListener('click', () => {
     if (chosen) addStop(chosen.at);
@@ -526,13 +651,13 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     },
     openMap, openMissions,
     taxi(to) {
-      const line = streets.route(here(), to.at);
+      const line = streets.route(here(), to.at, 'drive');
       if (line.length < 3) return hint('You’re already there.');
       hint(`Your taxi to ${to.name} is on its way.`, 2600);
       setTimeout(() => {
         if (!walker.active) return;
         if (walker.ride) go('walk');
-        const road = streets.route(here(), to.at).slice(1, -1);
+        const road = streets.route(here(), to.at, 'drive').slice(1, -1);
         if (road.length < 2) return walker.goTo(...to.at);
         walker.hail(road, () => {
           getOut();
@@ -588,6 +713,19 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     return null;
   }
 
+  // A trip carries on into the next district.
+  if (bound && bound.city === place.city) {
+    waypoint = toLocal(place.center, ...bound.at);
+    goal = bound.name;
+    aim(waypoint);
+  }
+  $('way-stop').addEventListener('click', () => {
+    waypoint = bound = null;
+    goal = '';
+    if (!run) aim(null);
+    else board.hidden = true;
+  });
+
   // Every so often, and every frame
 
   const speed = $('speed');
@@ -598,9 +736,10 @@ export function play({ world, walker, place, features, details, cover, phone, hi
     doorway = walker.travel === 'walk' && !walker.ride && !walker.inside && !offered ? world.doorway(...here()) : null;
     mobile.tick();
     garage.value = walker.model?.id ?? '';
-    if (target && Math.hypot(walker.east - routedFrom[0], walker.north - routedFrom[1]) > 14) reroute();
-    if (waypoint && !run && Math.hypot(walker.east - waypoint[0], walker.north - waypoint[1]) < 15) {
-      waypoint = null;
+    if (target) follow();
+    if (waypoint && !run && there()) {
+      waypoint = bound = null;
+      goal = '';
       aim(null);
       hint('You’re here.');
     }
@@ -619,6 +758,7 @@ export function play({ world, walker, place, features, details, cover, phone, hi
       if (walker.model) return Math.abs(walker.speed) < 3 || walker.model.flight ? { text: walker.model.rider && walker.model.group !== 'car' ? 'Get off' : 'Get out', act: getOut } : null;
       return walker.travel === 'walk' ? options() : null;
     },
+    ontoStreet,
     update(dt: number) {
       group.update();
       table.update(dt);

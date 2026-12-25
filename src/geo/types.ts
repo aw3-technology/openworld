@@ -78,6 +78,8 @@ export interface Terrain {
   size: number;
   /** Tenths of a metre above sea level. */
   heights: number[];
+  /** Where roads are cut into it. Worked out on arrival. */
+  grade?: import('./grade.ts').Grade;
 }
 
 /** A road held up in the air. */

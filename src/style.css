@@ -334,6 +334,16 @@ input[type='checkbox']:focus-visible { border-radius: 999px; }
 .mission h2 { font-size: 1.35rem; line-height: 1.15; }
 .mission .step { font-weight: 600; margin: 0 0 0.35rem; }
 .mission .reply { margin: 0 0 0.6rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); color: var(--ink); }
+/* The next turn */
+.way { position: fixed; z-index: 4; right: var(--gutter); top: 5.6rem; display: flex; align-items: center; gap: 0.9rem; width: max-content; max-width: min(25rem, calc(100vw - 2 * var(--gutter))); padding: 0.6rem 3rem 0.65rem 0.7rem; border-radius: 1.4rem; background: var(--glass); border: 1px solid var(--edge); box-shadow: var(--lift), var(--shine); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); color: var(--ink); }
+.way[hidden] { display: none; }
+.way .bend { flex: none; width: 2.7rem; height: 2.7rem; border-radius: 50%; background: #ffb81c; transition: rotate 0.25s var(--ease); }
+.way .bend::before { content: ''; display: block; width: 100%; height: 100%; background: #1a1a1a; clip-path: polygon(50% 20%, 76% 50%, 59% 50%, 59% 78%, 41% 78%, 41% 50%, 24% 50%); }
+.way b { display: block; font-size: 1.12rem; line-height: 1.25; font-weight: 800; letter-spacing: -0.01em; text-wrap: balance; }
+.way small { display: block; font-size: 0.88rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.way .close { top: 50%; translate: 0 -50%; }
+@media (max-width: 95rem) { #visit:has(#way:not([hidden])) .mission { top: 11.4rem; } }
+@media (max-width: 62rem) { .way { top: 13.6rem; right: auto; left: var(--gutter); } }
 .clock { font-variant-numeric: tabular-nums; font-weight: 600; }
 .panel .clock.late, .wrong, .panel .wrong { color: #b3261e; font-weight: 600; }
 body[data-dark] :is(.clock.late, .wrong) { color: #ff9a8f; }
