@@ -316,7 +316,9 @@ export class PlaceScene {
       this.trim = new Trim();
       yield* this.trim.fill(f, site, details.shops.map((s) => s.at), few);
       yield;
-      this.add(this.folk, this.transit, this.parked, new Props(details.props, site), this.trim);
+      const props = new Props(details.props, site);
+      for (const p of props.solid) this.posts.add(p);
+      this.add(this.folk, this.transit, this.parked, props, this.trim);
       yield;
       signs = new Signs(details.shops, site);
       this.add(signs);
@@ -1086,6 +1088,7 @@ export class PlaceScene {
   update(time: Date, localHour: number, weather: Weather | null, focus: THREE.Vector3) {
     const now = this.shine(time, localHour, weather, focus);
     clock.value = now.seconds % 86400;
+    if (this.transit) this.transit.you = this.yieldTo;
     for (const l of this.layers) l.update?.(now);
     const busy = bustle(localHour);
     this.queue.tick();
