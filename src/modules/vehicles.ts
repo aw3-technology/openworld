@@ -206,14 +206,3 @@ export function transitGeometry(kind: RouteKind): THREE.BufferGeometry {
     piece(box(0.9, 0.06, 1.7, 6.35, 0.95), { color: '#26282a' }),
   ]);
 }
-
-/** A fire engine, about nine metres long. */
-export function fireEngine(): THREE.BufferGeometry {
-  return merge([
-    ...coach({ length: 9.2, width: 2.5, low: 0.45, sill: 1.7, head: 2.45, roof: 2.95, lower: '#b3181c', upper: '#b3181c', top: '#e8e6e0', trim: '#f2f0ea', round: 0.5, bays: 6, doors: [], wheels: [3.1, -2.7] }),
-    ...[-1, 1].flatMap((s) => [0, 1, 2].map((k) => piece(box(1.35, 1.75, 0.03, -0.4 - k * 1.5, 1.55, s * 1.265), { color: '#c3c7ca', shine: 0.75 }))),
-    ...[-1, 1].map((s) => piece(box(6.6, 0.07, 0.06, -0.8, 3.2, s * 0.32), { color: '#c9cdd0', shine: 0.9 })),
-    ...Array.from({ length: 14 }, (_, k) => piece(box(0.04, 0.04, 0.62, -3.9 + k * 0.48, 3.2), { color: '#c9cdd0', shine: 0.9 })),
-    piece(box(0.2, 0.32, 2.4, 4.65, 0.62), { color: '#d5d8da', shine: 0.95 }),
-  ]);
-}

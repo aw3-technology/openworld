@@ -46,6 +46,14 @@ function kindOf(t: Record<string, string>): { kind: string; sells?: string } | n
   if (PLAY.test(t.leisure ?? '')) return { kind: t.leisure };
   return null;
 }
+/** Fits a name on a sign: its first part if it has several, or as many whole words as there's room for. */
+const short = (name: string) => {
+  const s = name.trim();
+  if (s.length <= 40) return s;
+  const first = s.split(/ [-–—|] |[(,;:]/)[0].trim();
+  if (first.length > 5 && first.length <= 40) return first;
+  return s.slice(0, 41).replace(/\s+\S*$/, '').replace(/(\s+(the|of|at|and|for|in|a|&|-))+$/i, '');
+};
 // Buildings made by hand carry their own signs.
 const modules = new URL('../src/modules/', import.meta.url);
 const byHand = new Set(readdirSync(modules).flatMap((f) => readFileSync(new URL(f, modules), 'utf8').match(/(way|relation)\/\d+/g) ?? []));
@@ -111,7 +119,7 @@ for (const id of ids) {
     if (!f) continue;
     const { sells } = kind;
     places.push({
-      name: (t['name:en'] ?? t.name).slice(0, 40),
+      name: short(t['name:en'] ?? t.name),
       kind: kind.kind,
       ...(sells && { sells: sells.split(/[;,]/)[0].trim().slice(0, 24) }),
       at: f.at.map((v) => Math.round(v * 10) / 10) as Point,

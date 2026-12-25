@@ -1,0 +1,5 @@
+[
+{"name":"Cavallo Point","kind":"hotel","at":[933.3,396.7],"turn":186,"width":14,"building":"way/291685601","height":9},
+{"name":"Murray Circle Restaurant","kind":"restaurant","sells":"regional","at":[983.5,383.8],"turn":201,"width":14,"building":"way/291685605","height":9},
+{"name":"Golden Gate Market","kind":"shop","sells":"supermarket","at":[807.6,1744.3],"turn":91,"width":14,"building":"way/413745324","height":9}
+]

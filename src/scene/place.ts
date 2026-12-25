@@ -32,7 +32,9 @@ import { merge, moverMaterial, paint, send, still } from './shapes.ts';
 import { Folk } from '../modules/folk.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
-import { Interior } from './interior.ts';
+import { Interior, lit, waitOn } from './interior.ts';
+import { hillstonePatio, ORIGIN } from '../modules/hillstone.ts';
+import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
@@ -144,6 +146,8 @@ export class PlaceScene {
   private pavements = new Map<number, number[]>();
   private corners = new Map<number, number[]>();
   private slopes!: Slopes;
+  private patio: { seats: Seat[]; people: { role: string; at: Point; turn: number; up: number; place: string }[] } | null = null;
+  private crockery: THREE.Material | null = null;
   private people!: THREE.InstancedMesh[];
   /** Lines of traffic, lines of people, and how each one says who's on it. */
   private carLanes!: Stream[];
@@ -197,6 +201,12 @@ export class PlaceScene {
     const { place } = this;
     let signs: Signs | null = null;
     this.indexPavements();
+    if (place.id === 'downtown-san-francisco') {
+      const { seats, people, blocks } = hillstonePatio;
+      const base = this.ground(...ORIGIN) + 0.1;
+      this.patio = { seats: seats.map((s) => ({ ...s, base })), people: people.map((p) => ({ ...p, up: base, place: 'Hillstone' })) };
+      this.solids.blocks = blocks;
+    }
     yield;
 
     this.scene.fog = new THREE.Fog('#ffffff', 100, 3000);
@@ -255,7 +265,7 @@ export class PlaceScene {
       this.parked = new Parked(city.parking, clear, site, this.carLanes.map(([l]) => l));
       yield;
       this.shops = details.shops;
-      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
+      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few, this.patio?.people);
       yield;
       this.trim = new Trim();
       yield* this.trim.fill(f, site, details.shops.map((s) => s.at), few);
@@ -366,6 +376,18 @@ export class PlaceScene {
   }
   solidAt(east: number, north: number, height: number): Building | null {
     return this.solids.solidAt(east, north, height);
+  }
+  /** The nearest free chair outdoors that you can order from, if there's one within reach. */
+  seatNear(east: number, north: number, reach = 1.5): Seat | null {
+    const near = (s: Seat) => Math.hypot(s.at[0] - east, s.at[1] - north);
+    return this.patio?.seats.filter((s) => near(s) < reach).sort((a, b) => near(a) - near(b))[0] ?? null;
+  }
+  /** Sets a table outdoors, with someone to bring the food. */
+  dine(seat: Seat): Meal {
+    const meal = waitOn(seat, (this.crockery ??= lit(moverMaterial(this.night), 0.34, this.night)));
+    meal.object.position.y = seat.base ?? this.ground(...seat.at);
+    this.scene.add(meal.object);
+    return meal;
   }
   /** Whether there's room here, counting parked cars. */
   clear(east: number, north: number): boolean {

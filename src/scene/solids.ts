@@ -1,4 +1,4 @@
-import { contains, Inside, square } from '../geo/geometry.ts';
+import { away, type Block, contains, Inside, square } from '../geo/geometry.ts';
 import { groundAt } from '../geo/terrain.ts';
 import type { Building, Features, Place, Terrain } from '../geo/types.ts';
 
@@ -15,6 +15,8 @@ export class Solids {
   list: Solid[];
   private grid = new Map<number, Solid[]>();
   private place: Place;
+  /** Low walls, hedges and tables that aren't buildings. */
+  blocks: Block[] = [];
   /** Dry land, piers included. */
   land: Inside;
   private terrain: Terrain;
@@ -59,6 +61,6 @@ export class Solids {
 
   canStand(east: number, north: number): boolean {
     if (Math.hypot(east, north) > this.place.radius - 1) return false;
-    return !this.solidAt(east, north, this.ground(east, north) + 1) && this.land.has(east, north);
+    return !this.solidAt(east, north, this.ground(east, north) + 1) && this.land.has(east, north) && !this.blocks.some((b) => away(b, east, north) < 0.15);
   }
 }
