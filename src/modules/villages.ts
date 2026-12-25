@@ -15,7 +15,7 @@ const CIVIC: [number, number] = [37.7747, -122.4282];
 export interface Street { boards: Board[]; walls: [body: string, trim: string, accent: string][]; streets: Record<string, number>; patch: [number, number, number, number] }
 
 /** Victorian shopfronts: bay windows with painted panels and bracketed cornices over bright shops. */
-export function row({ features, site, stone }: Tools, street: Street, skip: (f: Front) => boolean = () => false): { group: THREE.Group; fronts: Front[] } {
+export function* row({ features, site, stone }: Tools, street: Street, skip: (f: Front) => boolean = () => false): Generator<void, { group: THREE.Group; fronts: Front[] }> {
   const group = new THREE.Group();
   const boards = new Boards(street.boards);
   const pieces: { at: Point; geos: Geo[] }[] = [];
@@ -68,6 +68,7 @@ export function row({ features, site, stone }: Tools, street: Street, skip: (f: 
     for (const x of every(length, 0.9, 0.2)) g.push(box(0.16, 0.46, 0.5, x, top - 0.75, 0.3, accent));
     if (floors && chance(seed + 13) > 0.62) g.push(gable(0.3, Math.min(length, 4.6), 1.9, top + 0.3, body).rotateY(PI / 2).translate(0, 0, 0.3), piece(new THREE.CircleGeometry(0.42, 14).translate(0, top + 0.95, 0.48), { color: accent }));
     pieces.push({ at, geos: onWall(g, f, up) });
+    yield;
   }
   group.add(inBlocks(pieces, stone));
   const signs = boards.mesh(site.night);
@@ -79,9 +80,9 @@ const round = 'Cooper Black, "Bookman Old Style", Georgia, serif';
 const sans = '"Avenir Next", "Helvetica Neue", Arial, sans-serif';
 
 /** Haight Street: tie-dye and thrift, a clock that always says 4:20, and the famous legs out of a window. */
-function haight(t: Tools): Made {
+function* haight(t: Tools): Generator<void, Made> {
   const { put, site, stone } = t;
-  const { group, fronts } = row(t, {
+  const { group, fronts } = yield* row(t, {
     streets: { 'Haight Street': 15 }, patch: [560, -460, 1440, -270],
     walls: [['#6b4a9a', '#f4e7b8', '#e0a52a'], ['#2f8f83', '#f3efe2', '#c23a6a'], ['#d2653a', '#f8ecc9', '#3a5fa8'], ['#e3b83f', '#6b2f7a', '#c23a4a'], ['#c25a8a', '#f7f0e0', '#2f7f7a'], ['#4a7fae', '#f5efdf', '#d2553f'], ['#8fae6a', '#f5f0dd', '#7a3f6a'], ['#efe6d2', '#8a3f3a', '#4a6f8a']],
     boards: [
@@ -149,11 +150,11 @@ function mounted(g: Geo[], f: Front, site: Tools['site'], material: THREE.Materi
 }
 
 /** NoPa: Divisadero's cafés and grocers, the Independent's marquee, and the old Harding Theater. */
-function nopa(t: Tools): Made {
+function* nopa(t: Tools): Generator<void, Made> {
   const { site, stone } = t;
   const named: Record<string, [string, string, string]> = { 'way/174076537': ['THE INDEPENDENT', '#ffffff', '#23282b'], 'way/220522604': ['HARDING', '#ffd36a', '#8d1f28'], 'way/261292748': ['nopa', '#f3e7cc', '#5a3a28'], 'way/261292750': ['Bi-Rite Market', '#ffffff', '#2f6a4a'] };
   const idOf = (f: Front) => f.building.id.split('#')[0];
-  const { group, fronts } = row(t, {
+  const { group, fronts } = yield* row(t, {
     streets: { 'Divisadero Street': 17 }, patch: [-930, -260, -770, 460],
     walls: [['#54707f', '#f1ece0', '#c98a3a'], ['#d8c9a8', '#4a3a30', '#8d3f33'], ['#7d8f78', '#f3efe2', '#3f4f45'], ['#b9674a', '#f3e6cf', '#3a4a52'], ['#3f4a52', '#d9c9a4', '#b5823a'], ['#e6e0d2', '#54605f', '#7a8f86'], ['#9fb0b8', '#ffffff', '#b04f3f']],
     boards: [

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Details, PropKind } from '../geo/types.ts';
-import { merge, moverMaterial, piece } from '../scene/shapes.ts';
+import { merge, moverMaterial, piece, shared } from '../scene/shapes.ts';
 import { CYCLE, junctions } from '../sim/flow.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Part, type Spot } from './scatter.ts';
@@ -154,7 +154,15 @@ function signalParts(night: { value: number }, clock: { value: number }): Part[]
   ];
 }
 
+const scans = new Map<string, Promise<Part[]>>();
+/** Each model is fetched once, and shared by every district. */
 async function scan(file: string, turn: number): Promise<Part[]> {
+  let parts = scans.get(file);
+  if (!parts) scans.set(file, (parts = open(file, turn)));
+  parts.catch(() => scans.delete(file));
+  return (await parts).map(({ geometry, material }, i) => ({ geometry: shared(`${file} ${i}`, () => geometry), material }));
+}
+async function open(file: string, turn: number): Promise<Part[]> {
   const { scene } = await new GLTFLoader().loadAsync(`/props/${file}.glb`);
   scene.updateMatrixWorld(true);
   const parts: Part[] = [];
@@ -172,6 +180,7 @@ async function scan(file: string, turn: number): Promise<Part[]> {
     g.applyMatrix4(m.matrixWorld).rotateY(turn).computeBoundingBox();
     const box = g.boundingBox!;
     g.translate(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
+    (m.material as THREE.Material).userData.shared = true;
     parts.push({ geometry: g, material: m.material });
   });
   return parts;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Features, Place, Point } from '../geo/types.ts';
 import type { FacadeUniforms } from '../scene/facade.ts';
 import { SURFACE_GLSL, surfaces } from '../scene/materials.ts';
-import { merge, piece, squeeze } from '../scene/shapes.ts';
+import { cuboid, merge, piece, squeeze } from '../scene/shapes.ts';
 import { FERRY_ALONG, FERRY_ORIGIN, pierced } from './ferry.ts';
 import { ALONG, HILLSTONE, hillstone, hillstonePatios, ORIGIN, SAILS } from './hillstone.ts';
 import type { Layer, Moment, Site } from './layer.ts';
@@ -34,20 +34,7 @@ function stone(night: { value: number }): THREE.MeshStandardMaterial {
 
 // Building blocks. Along is x, up is y, and z points out of the wall.
 
-const CUBE = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
-/** Landmarks are made of tens of thousands of these, so each is a stretched copy of one cube. */
-export function box(w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string): Geo {
-  const from = CUBE.getAttribute('position').array;
-  const at = new Float32Array(from.length);
-  for (let i = 0; i < at.length; i += 3) {
-    at[i] = from[i] * w + x;
-    at[i + 1] = from[i + 1] * h + y;
-    at[i + 2] = from[i + 2] * d + z;
-  }
-  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3));
-  for (const [name, size] of [['normal', 3], ['uv', 2]] as const) g.setAttribute(name, new THREE.BufferAttribute(CUBE.getAttribute(name).array.slice(), size));
-  return piece(g, { color, shine, glow });
-}
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string) => piece(cuboid(w, h, d, x, y, z), { color, shine, glow });
 export const drum = (r: number, r2: number, h: number, x: number, y: number, z: number, color: string, sides = 16, shine = 0) => piece(new THREE.CylinderGeometry(r2, r, h, sides).translate(x, y, z), { color, shine });
 const turned = (g: Geo, a: number) => g.clone().rotateY(a);
 export const around = (g: Geo[], n = 4) => Array.from({ length: n }, (_, i) => g.map((x) => turned(x, (i / n) * PI * 2))).flat();
@@ -115,6 +102,8 @@ export interface Made {
   of?: string[];
   update?(now: Moment): void;
 }
+/** Big ones pause as they go, so the page can draw in between. */
+export type Making = Made | Generator<void, Made>;
 export interface Tools {
   site: Site;
   stone: THREE.Material;
@@ -453,7 +442,7 @@ function hillstoneRestaurant({ put, site, stone }: Tools): Made {
   return { object: put(object, ORIGIN, ALONG), instead: [HILLSTONE], update };
 }
 
-const PLACES: Record<string, ((t: Tools) => Made)[]> = {
+const PLACES: Record<string, ((t: Tools) => Making)[]> = {
   'downtown-san-francisco': [ferryBuilding, coitTower, peterAndPaul, dragonGate, lanterns, unionSquare, wharfSign, hillstoneRestaurant, ({ put, stone }) => ({ object: put(hillstonePatios(stone), ORIGIN, ALONG), instead: SAILS })],
 };
 
@@ -462,7 +451,8 @@ export class Landmarks implements Layer {
   object = new THREE.Group();
   private made: Made[] = [];
 
-  constructor(place: Place, features: Features, site: Site, facade: FacadeUniforms) {
+  /** Builds them, pausing after each. */
+  *build(place: Place, features: Features, site: Site, facade: FacadeUniforms): Generator<void> {
     const { id, radius } = place;
     const material = stone(site.night);
     const put: Tools['put'] = (g, [e, n], [x, y], up = 0) => {
@@ -480,7 +470,8 @@ export class Landmarks implements Layer {
     };
     for (const make of [...(PLACES[id] ?? []), ...sightsIn(place)]) {
       try {
-        const m = make({ site, stone: material, facade, features, put });
+        const making = make({ site, stone: material, facade, features, put });
+        const m = 'next' in making ? yield* making : making;
         // Some stand just beyond what's been built so far, and wait until the place grows.
         if (Math.hypot(m.object.position.x, m.object.position.z) > radius) continue;
         this.made.push(m);
@@ -488,6 +479,7 @@ export class Landmarks implements Layer {
       } catch (e) {
         console.warn('A landmark couldn’t be built.', e);
       }
+      yield;
     }
   }
   /** Buildings on the map that shouldn't be drawn. */

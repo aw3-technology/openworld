@@ -1,7 +1,14 @@
 import { buildHouses, buildKerbs, buildRoads, type Shape } from './build.ts';
+import type { Details, Features, Terrain } from '../geo/types.ts';
 import { keep, opened, recall } from './kept.ts';
 
-addEventListener('message', async ({ data: { part, place, features, terrain, props } }) => {
+/** The map itself is big, so it's only sent for when there's no finished copy. */
+const map = () => new Promise<{ features: Features; terrain: Terrain; props?: Details['props'] }>((done) => {
+  addEventListener('message', ({ data }) => done(data), { once: true });
+  postMessage({ asks: true });
+});
+
+addEventListener('message', async ({ data: { part, place } }) => {
   const send = (made: object) => {
     const buffers = new Set<ArrayBuffer>();
     const gather = (v: unknown) => {
@@ -17,6 +24,7 @@ addEventListener('message', async ({ data: { part, place, features, terrain, pro
     const before = key && (await recall<object>(key));
     if (before) send(before);
     else {
+      const { features, terrain, props } = await map();
       const db = key ? await opened() : null;
       const made = part === 'houses' || part === 'more houses' ? buildHouses(place, features, terrain, part === 'houses' ? 0 : 1) : part === 'roads' ? buildRoads(place, features, terrain, props) : buildKerbs(place, features, terrain, props);
       let kept: Promise<void> | undefined;
@@ -33,4 +41,4 @@ addEventListener('message', async ({ data: { part, place, features, terrain, pro
     postMessage({ failed: (e as Error).message });
   }
   close();
-});
+}, { once: true });

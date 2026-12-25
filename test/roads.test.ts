@@ -44,7 +44,9 @@ for (const id of ['downtown-san-francisco', 'mission', 'west-portal']) test(`the
   const lanes = flows(f.roads, details.props.signal ?? []);
   const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
   const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): Point => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
-  const cars = new Parked(buildKerbs(place, f, terrain, details.props).parking, clear, { ground: () => 0 } as unknown as Site, lanes).all();
+  const parked = new Parked({ ground: () => 0 } as unknown as Site);
+  for (const _ of parked.fill(buildKerbs(place, f, terrain, details.props).parking, clear, lanes));
+  const cars = parked.all();
   // Every bit of every lane, in squares, to find the traffic beside each car.
   const near = new Map<string, [Point, Point][]>();
   for (const l of lanes) for (let i = 1; i < l.points.length; i++) {

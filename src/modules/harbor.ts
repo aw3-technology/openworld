@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toLocal } from '../geo/geometry.ts';
 import type { Bridge, Place, Point } from '../geo/types.ts';
 import { WATER_Y } from '../scene/build.ts';
-import { merge, piece } from '../scene/shapes.ts';
+import { cuboid, merge, piece } from '../scene/shapes.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { letters } from './landmarks.ts';
 import plan from './south-beach.json' with { type: 'json' };
@@ -42,7 +42,7 @@ const chance = (n: number) => {
   const x = Math.sin(n * 57.31) * 43758.5453;
   return x - Math.floor(x);
 };
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color, shine, glow });
+const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0, glow?: string) => piece(cuboid(w, h, d, x, y, z), { color, shine, glow });
 const rod = (a: [number, number, number], b: [number, number, number], r: number, color: string) => {
   const [p, q] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
   const g = new THREE.CylinderGeometry(r, r, p.distanceTo(q), 5).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize()));
