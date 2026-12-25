@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toLocal } from '../geo/geometry.ts';
 import type { Features, Place, Point } from '../geo/types.ts';
 import { WATER_Y } from '../scene/build.ts';
-import { merge, piece } from '../scene/shapes.ts';
+import { cuboid, merge, piece } from '../scene/shapes.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 
 /** A beach the open ocean breaks on. The sea is on your left as you go from one end to the other. */
@@ -267,7 +267,7 @@ const BREAKERS = `
     return shape * (0.3 + 0.7 * strength(phase, s.x)) * smoothstep(${OUT.toFixed(1)}, 100.0, s.y) * smoothstep(6.0, 70.0, s.y);
   }`;
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color });
+const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string) => piece(cuboid(w, h, d, x, y, z), { color });
 
 function glowing(night: { value: number }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });

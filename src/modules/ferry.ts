@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Point } from '../geo/types.ts';
 import type { HallPlan, Rect, Spot } from '../scene/hall.ts';
 import { floorTexture, lit, materials } from '../scene/interior.ts';
-import { merge, piece } from '../scene/shapes.ts';
+import { cuboid, merge, piece } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
 import { brick } from './hillstone.ts';
 
@@ -32,7 +32,7 @@ const STEEL = '#4b4843';
 const OAK = '#b98f62';
 const SAGE = '#6f8f80';
 
-export const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0.1, glow?: string) => piece(new THREE.BoxGeometry(w, h, d).translate(x, y, z), { color, shine, glow });
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, shine = 0.1, glow?: string) => piece(cuboid(w, h, d, x, y, z), { color, shine, glow });
 /** The same, from corner to corner. */
 export const block = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: string, shine = 0.1, glow?: string) => box(x1 - x0, y1 - y0, z1 - z0, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, color, shine, glow);
 export const tube = (r: number, h: number, x: number, y: number, z: number, color: string, r2 = r, shine = 0.2, glow?: string) => piece(new THREE.CylinderGeometry(r2, r, h, r > 0.3 ? 20 : r > 0.12 ? 12 : r > 0.03 ? 6 : 4).translate(x, y, z), { color, shine, glow });

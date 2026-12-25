@@ -157,15 +157,15 @@ function blade(name: string, foot: string, night: { value: number }, body: strin
 }
 
 /** Mission Street and Valencia Street, with their murals, taquerias and theatre signs. */
-function mission(t: Tools): Made {
+function* mission(t: Tools): Generator<void, Made> {
   const { put, features, site } = t;
   const group = new THREE.Group();
-  const main = row(t, {
+  const main = yield* row(t, {
     streets: { 'Mission Street': 19 }, patch: [20, 690, 160, 1725],
     walls: [['#d9643a', '#fbeccb', '#2f8f8a'], ['#e8b63a', '#fff6df', '#b3392e'], ['#3f9a94', '#fbf3df', '#e0702a'], ['#c23a5a', '#fdeed8', '#f0b52a'], ['#e9dcc0', '#8a4a30', '#3a7f5a'], ['#6f9a4a', '#fbf5df', '#c2452f'], ['#f0e4ca', '#3a5f8a', '#d2553f']],
     boards: strip([['Taquería', '#fff3c4', '#b3281e'], ['Panadería', '#5a2f1a', '#f6d98a'], ['Frutería', '#fff8dc', '#2f8a45'], ['Joyería', '#ffe9a0', '#3a2a5e'], ['Pupusas', '#ffffff', '#1f6fae'], ['Mariscos', '#fff2c0', '#0f7f8a'], ['Botánica', '#f7e4ff', '#6a2f7a'], ['Discoteca', '#ffea5a', '#a81f4a'], ['Mercado', '#ffffff', '#c2452f'], ['Zapatería', '#fbeccb', '#5a3a28'], ['Quinceañeras', '#ffffff', '#d2478a'], ['Carnicería', '#ffffff', '#a81f1f'], ['Café', '#fff0d8', '#4a2f20'], ['Pollo Asado', '#fff0a0', '#d2661e'], ['Libros', '#f7efd8', '#234a6a'], ['Helados', '#b3286a', '#fbe0ec']], slab),
   });
-  const west = row(t, {
+  const west = yield* row(t, {
     streets: { 'Valencia Street': 18 }, patch: [-175, 700, -40, 1725],
     walls: [['#4f6f7f', '#f1ece0', '#d98a3a'], ['#c9d3c4', '#3f4a45', '#b5532f'], ['#e4d6b8', '#4a3a30', '#3f7f7a'], ['#a34a3a', '#f5e8d0', '#33454f'], ['#33413f', '#d9c9a4', '#c98a3a'], ['#8f9fae', '#ffffff', '#c23a4a'], ['#ead9c9', '#6a3a3a', '#5a7f4a']],
     boards: strip([['Bookstore', '#f3ead0', '#2a4a3a'], ['Espresso', '#f6efdf', '#3a2a22'], ['Bikes', '#1f1f1f', '#f0c23a'], ['Ceramics', '#4a3a30', '#e6dcc6'], ['Ice Cream', '#8a2f5a', '#f8dfe8'], ['Vinyl', '#ffffff', '#1f1f23'], ['Plants', '#eef7dc', '#3a6a3f'], ['Pizza', '#fff3d6', '#b3281e'], ['Furniture', '#2f2a24', '#d9c9a4'], ['Eyewear', '#ffffff', '#1f4a7a'], ['Wine Bar', '#f7e4e0', '#5a1f30'], ['Pirate Supplies', '#f2e6c0', '#23282b'], ['Chocolate', '#f0d8b0', '#4a2a1c'], ['Yoga', '#ffffff', '#6a8f8a'], ['Vintage', '#fff3d0', '#a84a2f'], ['Gallery', '#1f1f1f', '#f4f2ec']], sans),

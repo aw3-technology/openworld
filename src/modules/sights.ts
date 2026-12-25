@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toLocal } from '../geo/geometry.ts';
 import type { Place, Point } from '../geo/types.ts';
 import { merge, piece } from '../scene/shapes.ts';
-import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Tools } from './landmarks.ts';
+import { arcade, around, box, cornice, drum, gable, type Geo, letters, type Made, type Making, type Tools } from './landmarks.ts';
 import { CHINATOWN } from './chinatown.ts';
 import { GRAND } from './grand.ts';
 import { HEIGHTS } from './heights.ts';
@@ -35,7 +35,7 @@ export interface Sight {
   clear?: [number, number, number][];
   /** Spots where no grass or flowers grow, given the same way. */
   bare?: [number, number, number][];
-  make(t: Tools): Made;
+  make(t: Tools): Making;
 }
 
 const PI = Math.PI;
@@ -72,7 +72,7 @@ export function column(h: number, r: number, x: number, z: number, y: number, co
 }
 
 /** Bernard Maybeck's ruin from the 1915 fair: a domed rotunda open to the sky on all sides, and its colonnades. */
-function palace({ put, features }: Tools): Made {
+function* palace({ put, features }: Tools): Generator<void, Made> {
   const group = new THREE.Group();
   const ochre = '#cfa983';
   const clay = '#b98a66';
@@ -110,6 +110,7 @@ function palace({ put, features }: Tools): Made {
     ];
     for (const x of pier) g.push(x.rotateY((i / 8) * PI * 2));
     for (const x of span) g.push(x.rotateY(((i + 0.5) / 8) * PI * 2));
+    yield;
   }
   g.push(
     lathe([[20.4, 33], [20.4, 35], [21, 35], [21, 35.8], [18.6, 35.8], [18.6, 39.4], [19.2, 39.6], [19.2, 40.4], [17.4, 40.4]], ochre, 48),
@@ -121,6 +122,7 @@ function palace({ put, features }: Tools): Made {
   );
   const [a, b] = [Math.cos((14 * PI) / 180), Math.sin((14 * PI) / 180)];
   group.add(put(g, at, [a, b]));
+  yield;
 
   // The colonnades follow their real outlines: columns below, a deep band above.
   const walks = ['way/288371306', 'way/288371310', 'way/288371313', 'way/288371314'];
@@ -145,6 +147,7 @@ function palace({ put, features }: Tools): Made {
       since -= len;
     }
     group.add(put(parts, mid, [1, 0]));
+    yield;
   }
   return { object: group, instead: ['way/288371295', 'way/456820271', 'way/456820274', ...Array.from({ length: 23 }, (_, i) => `way/${1549377328 + i}`), ...[315, 317, 319, 321, 323, 325].map((n) => `way/288371${n}`), ...walks] };
 }
@@ -774,14 +777,14 @@ export function openGround(place: Place, of: 'clear' | 'bare' = 'clear'): (e: nu
 }
 
 /** The sights that stand in a place, ready to be made. Tools are moved into each one's own frame. */
-export function sightsIn(place: Place): ((t: Tools) => Made)[] {
+export function sightsIn(place: Place): ((t: Tools) => Making)[] {
   return [...skyline(place), ...every().flatMap((s) => {
     if (s.city !== place.city) return [];
     const [de, dn] = toLocal(place.center, ...s.from);
     if (Math.hypot(s.at[0] + de, s.at[1] + dn) + s.size > place.radius) return [];
     const moved = ([e, n]: Point): Point => [e + de, n + dn];
     const back = ([e, n]: Point): Point => [e - de, n - dn];
-    return [(t: Tools): Made => {
+    return [function* (t: Tools): Generator<void, Made> {
       const site = new Proxy(t.site, {
         get(o, key) {
           const v = o[key as keyof typeof o];
@@ -795,13 +798,14 @@ export function sightsIn(place: Place): ((t: Tools) => Made)[] {
         areas: t.features.areas.filter((x) => near(x.ring[0])).map((x) => ({ ...x, ring: x.ring.map(back) })),
         roads: t.features.roads.filter((r) => r.points.some(near)).map((r) => ({ ...r, points: r.points.map(back) })),
       };
-      const inner = s.make({ ...t, site, features, put: (g, at, along, up) => {
+      const making = s.make({ ...t, site, features, put: (g, at, along, up) => {
         const o = t.put(g, moved(at), along, up);
         // Everything is gathered in one group that's already been moved.
         o.position.x -= de;
         o.position.z += dn;
         return o;
       } });
+      const inner = 'next' in making ? yield* making : making;
       const frame = new THREE.Group();
       frame.add(inner.object);
       frame.position.set(de, 0, -dn);

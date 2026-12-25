@@ -25,7 +25,7 @@ const SHORE: House[] = [
 ];
 
 /** Dresses the biggest houses along these streets: hipped roofs, tall windows, and a grand door on the street side. */
-function mansions({ features, site, stone }: Tools, streets: Record<string, number>, patch: [number, number, number, number], styles: House[], most: number, skip: string[] = []): THREE.Object3D & { ids: string[] } {
+function* mansions({ features, site, stone }: Tools, streets: Record<string, number>, patch: [number, number, number, number], styles: House[], most: number, skip: string[] = []): Generator<void, THREE.Object3D & { ids: string[] }> {
   const inside = (b: Building) => b.rings[0].some((p) => p[0] > patch[0] && p[0] < patch[2] && p[1] > patch[1] && p[1] < patch[3]);
   const doors = new Map<string, { at: Point; out: Point; length: number }>();
   for (const f of frontsOn(features, streets, patch, 5)) if (!doors.has(f.building.id) || doors.get(f.building.id)!.length < f.length) doors.set(f.building.id, { at: f.at, out: f.out, length: f.length });
@@ -77,6 +77,7 @@ function mansions({ features, site, stone }: Tools, streets: Record<string, numb
     // Chimneys.
     for (let k = 0; k < 2; k++) g.push(box(1.1, 2.6, 0.75, (ring[k * 2 % ring.length][0] - mid[0]) * 0.5, top + 0.6, (mid[1] - ring[k * 2 % ring.length][1]) * 0.5, s.brick ? s.wall : '#9a5a44'));
     pieces.push({ at: mid, geos: g.map((q) => q.translate(mid[0], base, -mid[1])) });
+    yield;
   }
   return Object.assign(inBlocks(pieces, stone), { ids: chosen.map((b) => b.id) });
 }
@@ -86,11 +87,11 @@ const LYON: [Point, Point][] = [[[-1106.5, -374], [-1110, -346]], [[-1110, -346]
 const BESIDE_LYON = LYON.flatMap(([a, b]) => [0, 0.2, 0.4, 0.6, 0.8, 1].map((t): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 6]));
 
 /** Pacific Heights: the mansions of Broadway and Jackson, the Spreckels Mansion, and the Lyon Street Steps down to the Marina. */
-function pacificHeights(t: Tools): Made {
+function* pacificHeights(t: Tools): Generator<void, Made> {
   const { put, features, site } = t;
   const group = new THREE.Group();
   const spreckels = 'way/257004417';
-  const houses = mansions(t, { Broadway: 24, 'Vallejo Street': 22, 'Pacific Avenue': 22, 'Jackson Street': 22, 'Washington Street': 22, 'Green Street': 22 }, [-1130, -560, 760, -90], CITY, 120, [spreckels]);
+  const houses = yield* mansions(t, { Broadway: 24, 'Vallejo Street': 22, 'Pacific Avenue': 22, 'Jackson Street': 22, 'Washington Street': 22, 'Green Street': 22 }, [-1130, -560, 760, -90], CITY, 120, [spreckels]);
   group.add(houses);
   const instead = [...houses.ids];
   const own = buildingOf(features, spreckels);
@@ -139,10 +140,10 @@ function pacificHeights(t: Tools): Made {
 }
 
 /** Sea Cliff: tiled villas above China Beach, and the stone gateposts at the edge of the quarter. */
-function seaCliff(t: Tools): Made {
+function* seaCliff(t: Tools): Generator<void, Made> {
   const group = new THREE.Group();
   const reach = 26;
-  const houses = mansions(t, Object.fromEntries(['Sea Cliff Avenue', 'Seacliff Avenue', 'El Camino del Mar', 'El Camino Del Mar', 'Scenic Way', 'McLaren Avenue', 'Lake Street', '25th Avenue', '26th Avenue', '27th Avenue', '28th Avenue', '29th Avenue', '30th Avenue', '32nd Avenue'].map((n) => [n, reach])), [560, 560, 1120, 930], SHORE, 85);
+  const houses = yield* mansions(t, Object.fromEntries(['Sea Cliff Avenue', 'Seacliff Avenue', 'El Camino del Mar', 'El Camino Del Mar', 'Scenic Way', 'McLaren Avenue', 'Lake Street', '25th Avenue', '26th Avenue', '27th Avenue', '28th Avenue', '29th Avenue', '30th Avenue', '32nd Avenue'].map((n) => [n, reach])), [560, 560, 1120, 930], SHORE, 85);
   group.add(houses);
   return { object: group, instead: houses.ids };
 }
