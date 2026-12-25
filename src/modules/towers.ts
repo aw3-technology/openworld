@@ -653,20 +653,20 @@ const stand = (t: Tower) => (tools: Tools): Made => {
 };
 export const TOWER_SIGHTS: Sight[] = ALL.map((t) => ({ city: 'San Francisco', from: DOWNTOWN, at: STANDS[t].at as Point, size: STANDS[t].size, make: stand(t) }));
 
-/** The same towers as you see them from other districts, all in one piece. */
+/** The same towers as you see them from other districts, a few to a piece so that none takes long to make. */
 export function skyline(place: Place): ((t: Tools) => Made)[] {
   if (place.city !== 'San Francisco') return [];
   const [de, dn] = toLocal(place.center, ...DOWNTOWN);
   const away = ALL.filter((t) => Math.hypot(STANDS[t].at[0] + de, STANDS[t].at[1] + dn) >= place.radius);
-  if (!away.length) return [];
-  return [(tools) => {
+  const pieces = Array.from({ length: Math.ceil(away.length / 4) }, (_, i) => away.slice(i * 4, i * 4 + 4));
+  return pieces.map((few) => (tools) => {
     const all = new Shell();
-    for (const t of away) {
+    for (const t of few) {
       const { at, foot } = STANDS[t];
       const { always, far } = shapeOf(t);
       for (const s of [always, far]) all.take(s, at[0] + de, at[1] + dn, foot, TOWERS[t].turn);
     }
     const { material, update } = materialFor(tools, true);
     return { object: new THREE.Mesh(all.build(), material), update };
-  }];
+  });
 }
