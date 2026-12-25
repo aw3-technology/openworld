@@ -10,6 +10,7 @@ import { Fogbank } from '../modules/fogbank.ts';
 import { Beyond, type Far } from '../modules/beyond.ts';
 import { cutOut, Horizon, shoreline, sketch } from '../modules/horizon.ts';
 import { Landmarks } from '../modules/landmarks.ts';
+import { realBeam } from '../modules/garage.ts';
 import { Traffic } from '../modules/traffic.ts';
 import type { Layer, Moment, Site } from '../modules/layer.ts';
 import { Parked } from '../modules/parked.ts';
@@ -17,6 +18,7 @@ import { Props } from '../modules/props.ts';
 import { Harbor, harborDecks } from '../modules/harbor.ts';
 import { Shore } from '../modules/shore.ts';
 import { openGround } from '../modules/sights.ts';
+import { parkDeck, parkSitters, parkWalks } from '../modules/transitcenter.ts';
 import { OffStreet } from '../geo/street.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
@@ -38,6 +40,8 @@ import { Interior, lit, waitOn } from './interior.ts';
 import { hillstonePatio, ORIGIN } from '../modules/hillstone.ts';
 import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
+import { depth, type Outline, Posts, type Round, row } from '../sim/posts.ts';
+import { aside, Queue } from '../sim/queue.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { lanesOf } from '../modules/fronts.ts';
@@ -158,7 +162,13 @@ export class PlaceScene {
   folk: Folk | null = null;
   private shops: Shop[] = [];
   /** Traffic keeps out of this circle, so it never drives through you. */
-  yieldTo: { east: number; north: number; reach: number } | null = null;
+  yieldTo: (Outline & { speed: number; up: number; car: boolean }) | null = null;
+  queue = new Queue();
+  /** Trunks and lamp posts. */
+  private posts = new Posts();
+  /** Traffic close enough to touch, and how high up it is. */
+  private moving: { round: Round; up: number }[] = [];
+  private clock = 0;
   private layers: Layer[] = [];
   private pavements = new Map<number, number[]>();
   private corners = new Map<number, number[]>();
@@ -207,7 +217,7 @@ export class PlaceScene {
   }
 
   private constructor(place: Place, f: Features, terrain: Terrain, city: City, far: Far | null, cover: LandCover) {
-    this.cover = cover;
+    this.cover = cover.clearUnder(f.buildings);
     this.place = place;
     this.far = far;
     this.terrain = terrain;
@@ -246,7 +256,7 @@ export class PlaceScene {
       supports: b.supports?.map((s) => ({ ...s, at: [s.at[0] - e0, s.at[1] - n0] as [number, number] })),
       arches: b.arches?.map((a) => a.map(([e, n]): Point => [e - e0, n - n0]) as [Point, Point]),
     }))];
-    this.decks = new Decks([...bridges, ...harborDecks(place, this.ground.bind(this))]);
+    this.decks = new Decks([...bridges, ...harborDecks(place, this.ground.bind(this)), ...parkDeck(place)]);
     for (const b of bridges) {
       this.scene.add(...bridgeMeshes(b, (e, n) => this.ground(e, n), this.night));
       yield;
@@ -258,7 +268,7 @@ export class PlaceScene {
     this.carLanes = [...flows(f.roads, signals).map((l): Stream => [l, (s, busy, each) => drive(l, s, busy, each)]), ...bridgeLanes(bridges).map(steady)];
     yield;
     const inRoad = lanesOf(f);
-    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
+    this.walkLanes = [...bridgeWalks(bridges).map(steady), ...parkWalks(place).map(steady), ...walkLanes(keepOff(f.roads.filter((r) => r.kind === 'path'), (e, n) => inRoad(e, n) && !this.pavement(e, n), this.kerbside.bind(this))).map(steady), ...zebra.open.map(steady), ...zebra.lit.map((l): Stream => [l, (s, busy, each) => cross(l, s, busy, each)])];
     yield;
     this.cars = [];
     for (const [detail, { shape, max }] of CAR_DETAIL.entries()) for (const kind of CAR_KINDS) {
@@ -276,7 +286,10 @@ export class PlaceScene {
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
     const woods = yield* wild(this.cover, f.roads, f.areas, this.canStand.bind(this));
-    this.add(yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads)));
+    const grove = yield* new Trees().plant(trees, f.trees, site, month, few, woods, openGround(place), new OffStreet(f.roads));
+    for (const t of grove.trunks) this.posts.add(t);
+    for (const { p } of city.lamps) this.posts.add([...p, 0.13]);
+    this.add(grove);
     yield;
     this.add(new Meadow(f.areas, f.roads, site, few, this.cover, openGround(place, 'bare')));
     yield;
@@ -292,7 +305,7 @@ export class PlaceScene {
       this.parked = yield* new Parked(site).fill(city.parking, clear, this.carLanes.map(([l]) => l));
       yield;
       this.shops = details.shops;
-      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few, this.patio?.people);
+      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few, [...(this.patio?.people ?? []), ...parkSitters(place)]);
       yield;
       this.trim = new Trim();
       yield* this.trim.fill(f, site, details.shops.map((s) => s.at), few);
@@ -308,7 +321,7 @@ export class PlaceScene {
     this.add(new Shore(place, f, site), new Harbor(place, site, few));
     yield;
     this.landmarks = new Landmarks();
-    yield* this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon });
+    yield* this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, this.city.lamps);
     yield;
     this.add(this.landmarks, new Horizon(place, () => this.dome.horizon.value, !!far), new Masts(place, site));
     yield;
@@ -329,6 +342,11 @@ export class PlaceScene {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.4;
     this.scene.add(this.sun, this.sun.target, this.sky);
+    if (realBeam) {
+      // Always there, since every surface is built for a fixed number of lights. By day it's simply dark.
+      this.beam = new THREE.SpotLight('#fff1d6', 0, 70, 0.52, 0.85, 1.15);
+      this.scene.add(this.beam, this.beam.target);
+    }
   }
 
   get nightfall() {
@@ -462,6 +480,23 @@ export class PlaceScene {
     meal.object.position.y = seat.base ?? this.ground(...seat.at);
     this.scene.add(meal.object);
     return meal;
+  }
+  private beam: THREE.SpotLight | null = null;
+  /** Points your headlights, or puts them out. */
+  shineAhead(from: THREE.Object3D | null, nose = 0, bright = 1) {
+    if (!this.beam) return;
+    this.beam.intensity = from ? this.night.value * 95 * bright : 0;
+    if (!from || !this.beam.intensity) return;
+    from.updateMatrixWorld();
+    this.beam.position.set(nose, 0.95, 0).applyMatrix4(from.matrixWorld);
+    this.beam.target.position.set(nose + 24, -1.1, 0).applyMatrix4(from.matrixWorld);
+    this.beam.target.updateMatrixWorld();
+  }
+  /** How deep an outline is into a tree, a lamp post or moving traffic. Below nought it's clear of them. */
+  touching(o: Outline, up: number): number {
+    let most = Math.abs(up - this.ground(o.east, o.north)) < 4 ? this.posts.depth(o) : -Infinity;
+    for (const m of this.moving) if (Math.abs(m.up - up) < 2) most = Math.max(most, depth(o, m.round));
+    return most;
   }
   /** Whether there's room here, counting parked cars. */
   clear(east: number, north: number): boolean {
@@ -1042,8 +1077,13 @@ export class PlaceScene {
     clock.value = now.seconds % 86400;
     for (const l of this.layers) l.update?.(now);
     const busy = bustle(localHour);
-    this.move(this.cars, this.carLanes, CARS, CAR_RANGE, focus, now.seconds, busy, 0.22);
-    this.move(this.people, this.walkLanes, COATS, WALKER_RANGE, focus, now.seconds, busy * ((weather?.rain ?? 0) > 0 ? 0.5 : 1), 0.1);
+    this.queue.tick();
+    this.moving.length = 0;
+    const dt = THREE.MathUtils.clamp(now.seconds - this.clock, 0, 0.2);
+    this.clock = now.seconds;
+    for (const [e, n, angle, half] of this.transit?.close(focus.x, -focus.z, 25) ?? []) for (const round of row(e, n, angle, half, 1.3)) this.moving.push({ round, up: this.ground(e, n) });
+    this.move(this.cars, this.carLanes, CARS, CAR_RANGE, focus, now.seconds, busy, 0.22, dt);
+    this.move(this.people, this.walkLanes, COATS, WALKER_RANGE, focus, now.seconds, busy * ((weather?.rain ?? 0) > 0 ? 0.5 : 1), 0.1, dt);
   }
   /** Sets the sun, sky, sea and weather. */
   private shine(time: Date, localHour: number, weather: Weather | null, focus: THREE.Vector3): Moment {
@@ -1131,7 +1171,7 @@ export class PlaceScene {
   private view = new THREE.Frustum();
   private lens = new THREE.Matrix4();
   private around = new THREE.Sphere(new THREE.Vector3(), 18);
-  private move(pools: THREE.InstancedMesh[], lanes: Stream[], colors: THREE.Color[], range: number, focus: THREE.Vector3, seconds: number, busy: number, y: number) {
+  private move(pools: THREE.InstancedMesh[], lanes: Stream[], colors: THREE.Color[], range: number, focus: THREE.Vector3, seconds: number, busy: number, y: number, dt: number) {
     const counts = pools.map(() => 0);
     const driving = pools === this.cars;
     const detail: { to: number; max: number }[] = driving ? CAR_DETAIL : WALKER_DETAIL;
@@ -1141,10 +1181,18 @@ export class PlaceScene {
     this.view.setFromProjectionMatrix(this.lens.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     for (const [l, all] of lanes) {
       if (Math.hypot(l.middle[0] - focus.x, l.middle[1] + focus.z) - l.reach > range) continue;
-      all(seconds, busy, (p, i) => {
+      const { yieldTo } = this;
+      const near = (p: Pose, up: number, away: number) => {
+        if (away < 25 && p.scale > 0.9) for (const round of row(p.east, p.north, p.angle, 2.3, 0.9)) this.moving.push({ round, up });
+      };
+      const draw = (p: Pose, i: number) => {
         const away = Math.hypot(p.east - focus.x, p.north + focus.z);
         if (away > range) return;
         if (driving && away < 70) this.traffic += 1 - away / 70;
+        if (!driving && yieldTo?.car && away < 40) {
+          const by = aside(p, yieldTo);
+          if (by) p = { ...p, east: p.east + Math.cos(yieldTo.facing) * by, north: p.north - Math.sin(yieldTo.facing) * by };
+        }
         const up = p.up ?? this.ground(p.east, p.north);
         // Out of sight, with room for a shadow to reach back into view.
         this.around.center.set(p.east, up, -p.north);
@@ -1153,7 +1201,10 @@ export class PlaceScene {
         let level = detail.findIndex((d) => away <= d.to);
         while (level < detail.length - 1 && counts[level * kinds + kind] >= detail[level].max) level++;
         const which = level * kinds + kind;
-        if (driving && (this.transit?.blocks(p.east, p.north) || (this.yieldTo && Math.hypot(p.east - this.yieldTo.east, p.north - this.yieldTo.north) < this.yieldTo.reach))) return;
+        // One that has closed up behind you would fill the picture.
+        if (driving && yieldTo && Math.hypot(p.east - this.camera.position.x, p.north + this.camera.position.z) < 3 && this.camera.position.y < up + 2.6) return void near(p, up, away);
+        if (driving && this.transit?.blocks(p.east, p.north)) return;
+        if (driving) near(p, up, away);
         const n = counts[which];
         if (n >= pools[which].instanceMatrix.count) return;
         const [de, dn] = [Math.cos(p.angle), Math.sin(p.angle)];
@@ -1172,7 +1223,15 @@ export class PlaceScene {
         stride.setX(n, driving ? p.along : p.along / build);
         pools[which].setMatrixAt(n, this.pose.matrix);
         counts[which]++;
-      });
+      };
+      // Traffic near you has to be worked out together, since each car waits for the one ahead.
+      if (driving && yieldTo && Math.hypot(l.middle[0] - yieldTo.east, l.middle[1] - yieldTo.north) - l.reach < 60) {
+        const cars: { pose: Pose; id: number }[] = [];
+        all(seconds, busy, (pose, id) => cars.push({ pose, id }));
+        // On a bridge, what's underneath is no concern of yours.
+        if (!l.ups || cars.some((c) => Math.abs((c.pose.up ?? 0) - yieldTo.up) < 3)) this.queue.hold(l, cars, yieldTo, seconds, dt);
+        for (const c of cars) draw(c.pose, c.id);
+      } else all(seconds, busy, draw);
     }
     pools.forEach((mesh, i) => {
       mesh.count = counts[i];

@@ -1,4 +1,5 @@
-import type { Cover } from './types.ts';
+import { contains, signedArea } from './geometry.ts';
+import type { Building, Cover } from './types.ts';
 
 /** Metres between points of the grid. */
 export const COVER_STEP = 10;
@@ -32,6 +33,23 @@ export class LandCover {
   constructor(cover: Cover | null) {
     this.size = cover?.size ?? 1;
     this.cells = cover ? unpackCover(cover) : new Uint8Array([BUILT]);
+  }
+  /** From above, a park on a roof looks like one on the ground. This takes them away from the streets underneath. */
+  clearUnder(buildings: Building[]): this {
+    const half = (this.size - 1) / 2;
+    const [near, reach] = [[-12, 0, 12], 12];
+    for (const { base = 0, rings: [ring] } of buildings) {
+      if (base < 4 || Math.abs(signedArea(ring)) < 2000) continue;
+      const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+      const cell = (v: number) => Math.min(this.size - 1, Math.max(0, Math.round(v / COVER_STEP + half)));
+      for (let j = cell(Math.min(...ys) - reach); j <= cell(Math.max(...ys) + reach); j++) {
+        for (let i = cell(Math.min(...xs) - reach); i <= cell(Math.max(...xs) + reach); i++) {
+          const [e, n] = [(i - half) * COVER_STEP, (j - half) * COVER_STEP];
+          if (near.some((x) => near.some((y) => contains(ring, e + x, n + y)))) this.cells[j * this.size + i] = BUILT;
+        }
+      }
+    }
+    return this;
   }
   at(east: number, north: number): number {
     const half = (this.size - 1) / 2;

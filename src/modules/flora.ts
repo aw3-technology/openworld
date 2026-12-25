@@ -8,15 +8,23 @@ import type { Area, Point, Road, StreetTrees } from '../geo/types.ts';
 import { leaves } from '../scene/tree.ts';
 import { paint, send, shared, still } from '../scene/shapes.ts';
 import { hash } from '../sim/movers.ts';
+import type { Round } from '../sim/posts.ts';
 import type { Layer, Moment, Site } from './layer.ts';
 import { Scatter, type Spot } from './scatter.ts';
 
-const breeze = { time: { value: 0 }, wind: { value: 0.3 } };
+const breeze = { time: { value: 0 }, wind: { value: 0.3 }, view: { value: 0 } };
 /** Bends things in the wind, more the higher they stand. */
 function sway(m: THREE.MeshStandardMaterial, give: number) {
   m.customProgramCacheKey = () => `sway-${give}`;
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uBreeze: breeze.time, uWind: breeze.wind });
+    Object.assign(s.uniforms, { uBreeze: breeze.time, uWind: breeze.wind, uView: breeze.view });
+    // Leaves between the camera and you thin out, so a street tree never hides the road.
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uView;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      {
+        float deep = vViewPosition.z, off = length(vViewPosition.xy) / max(deep, 0.05);
+        float gone = max((1.0 - smoothstep(0.34, 0.75, off)) * (1.0 - smoothstep(uView * 0.9, uView + 0.8, deep)), 1.0 - smoothstep(0.5, 1.9, deep)) * step(0.6, uView);
+        if (gone * 0.94 > fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard;
+      }`);
     // Bark keeps its own colour; only leaves take the tree's.
     s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_MAP\n if (uv.x < 0.03 && uv.y < 0.03) vColor.rgb = color.rgb;\n#endif');
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uBreeze, uWind;').replace(
@@ -127,6 +135,8 @@ let leafMaterial: THREE.MeshStandardMaterial | null = null;
 const foliage = () => sway(new THREE.MeshStandardMaterial({ map: leaves(), alphaTest: 0.32, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.7 }), 0.075);
 /** The leaves every tree shares. */
 export const leafy = () => (leafMaterial ??= foliage());
+/** A shrub about a metre tall. */
+export const bush = (cards = 60) => mergeGeometries(crown(cards, 0.05, 1.15, (t) => 0.75 * Math.sqrt(1 - t * t * 0.9), 0.6, 31));
 
 /** Where trees stand in the woods, clear of roads, paths and buildings. */
 export function* wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e: number, n: number) => boolean): Generator<void, Point[]> {
@@ -167,6 +177,8 @@ export function* wild(cover: LandCover, roads: Road[], areas: Area[], clear: (e:
 export class Trees implements Layer {
   object = new THREE.Group();
   private pools: Scatter[] = [];
+  /** Every trunk, for bumping into. */
+  trunks: Round[] = [];
 
   /** Plants them, pausing now and then so the page can draw. */
   *plant(planted: StreetTrees | null, others: Point[], site: Site, month: number, few: boolean, woods: Point[] = [], open: (e: number, n: number) => boolean = () => true, streets?: OffStreet): Generator<void, this> {
@@ -186,7 +198,9 @@ export class Trees implements Layer {
       const s = SPECIES[kind];
       const grown = trunk ? THREE.MathUtils.clamp(0.42 + trunk / 22, 0.42, 1.25) : 0.7 + hash(seed) * 0.4;
       const tint = new THREE.Color(leafColour(kind, month).color).multiplyScalar(0.86 + hash(seed + 0.4) * 0.26);
-      put(s.form, { east: e, north: n, up: site.floor(e, n) - 0.05, turn: hash(seed + 0.7) * 6.28, scale: (s.tall / 10) * grown * (0.88 + hash(seed + 0.2) * 0.24), tint });
+      const scale = (s.tall / 10) * grown * (0.88 + hash(seed + 0.2) * 0.24);
+      this.trunks.push([e, n, Math.min(0.5, 0.17 * scale)]);
+      put(s.form, { east: e, north: n, up: site.floor(e, n) - 0.05, turn: hash(seed + 0.7) * 6.28, scale, tint });
     };
     for (const [i, [e, n, k, width]] of (planted?.trees ?? []).entries()) {
       if (i % 100 === 0) yield;
@@ -223,6 +237,7 @@ export class Trees implements Layer {
   }
 
   update(now: Moment) {
+    breeze.view.value = now.focus.distanceTo(now.camera.position);
     breeze.time.value = (performance.now() / 1000) % 4000;
     breeze.wind.value += (Math.min(1.5, 0.12 + (now.weather?.wind ?? 8) / 45) - breeze.wind.value) * 0.03;
     for (const p of this.pools) p.update(now);
@@ -312,7 +327,7 @@ export class Meadow implements Layer {
     }
     const plain = sway(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, envMapIntensity: 0.6 }), 0.9);
     const leafy = sway(new THREE.MeshStandardMaterial({ map: leaves(), alphaTest: 0.32, vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, envMapIntensity: 0.6 }), 0.2);
-    const shrub = mergeGeometries(crown(60, 0.05, 1.15, (t) => 0.75 * Math.sqrt(1 - t * t * 0.9), 0.6, 31));
+    const shrub = bush();
     this.meshes = [[tuft(34, 0.115, 0.46, false), plain, 9000], [tuft(9, 0.34, 0.3, true), plain, 900], [shrub, leafy, 160]].map(([g, m, max]) => {
       const mesh = new THREE.InstancedMesh(g as THREE.BufferGeometry, m as THREE.Material, max as number);
       mesh.setColorAt(0, new THREE.Color());
