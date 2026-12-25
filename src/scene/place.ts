@@ -275,6 +275,11 @@ export class PlaceScene {
       yield;
     }
 
+    // Most landmarks stand on bare land too. The rest are built further down.
+    this.landmarks = new Landmarks();
+    const landmarks = () => this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, () => this.city?.lamps ?? null);
+    yield* landmarks();
+
     // Everything from here on may stand on a pavement.
     yield coming.kerbs.then((k) => { this.city = k; });
     const { city } = this;
@@ -319,8 +324,7 @@ export class PlaceScene {
     }
     this.add(new Shore(place, f, site), new Harbor(place, site, few));
     yield;
-    this.landmarks = new Landmarks();
-    yield* this.landmarks.build(place, f, site, { night: this.night, awake: this.awake, top: this.dome.top, horizon: this.dome.horizon }, this.city.lamps);
+    yield* landmarks();
     yield;
     this.add(this.landmarks);
     yield;

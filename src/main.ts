@@ -180,12 +180,21 @@ const nextFrame = () => new Promise<void>((done) => {
     done();
   });
 });
-/** Lets the page draw a frame whenever `ms` have gone by since it last could. */
-function breather(ms: number) {
+/** Lets the page answer and draw if it needs to, without waiting for the next frame when it doesn't. */
+const moment = () => new Promise<void>((done) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => {
+    port1.close();
+    done();
+  };
+  port2.postMessage(null);
+});
+/** Pauses whenever `ms` have gone by since it last did. */
+function breather(ms: number, pause = nextFrame) {
   let since = performance.now();
   return async () => {
     if (performance.now() - since < ms) return;
-    await nextFrame();
+    await pause();
     since = performance.now();
   };
 }
@@ -498,7 +507,7 @@ async function start() {
   async function open(to: Place, at?: () => Point, when?: () => 'now' | 'wait' | 'never') {
     const [ready] = await Promise.all([prepare(to), surfacesReady]);
     // While you're walking about, the work fits in between frames.
-    const rest = breather(city ? 9 : 40);
+    const rest = city ? breather(9) : breather(40, moment);
     const world = await PlaceScene.make(rest, to, ready.features, ready.terrain, ready.city, ready.details, ready.trees, ready.far, ready.cover);
     {
       // Shaders are made ready before the first look, which would otherwise stop everything for half a second.

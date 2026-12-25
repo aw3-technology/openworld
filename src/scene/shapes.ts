@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EYE } from '../modules/joints.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { spread } from './quick.ts';
 
 export function paint(g: THREE.BufferGeometry, color: string, shade = 1): THREE.BufferGeometry {
   const c = new THREE.Color(color).multiplyScalar(shade);
@@ -18,7 +19,7 @@ export function paint(g: THREE.BufferGeometry, color: string, shade = 1): THREE.
 export function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return mergeGeometries(
     list.map((g) => {
-      const flat = g.index ? g.toNonIndexed() : g;
+      const flat = spread(g);
       flat.deleteAttribute('uv');
       return flat;
     }),
@@ -66,15 +67,24 @@ export function discard(g: THREE.BufferGeometry) {
 export function squeeze(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const at = g.getAttribute('position').array as Float32Array;
   const n = at.length / 3;
-  const bytes: [name: string, size: number, to: Int8Array | Uint8Array][] = [];
+  const names: string[] = [];
+  // What each corner has besides its place, list by list.
+  const sizes: number[] = [];
+  const lists: (Int8Array | Uint8Array)[] = [];
   for (const [name, a] of Object.entries(g.attributes)) {
     if (name === 'position') continue;
     const from = a.array;
     const signed = name === 'normal';
     const to = signed ? new Int8Array(from.length) : new Uint8Array(from.length);
     const top = signed ? 127 : 255;
-    for (let i = 0; i < from.length; i++) to[i] = Math.max(signed ? -127 : 0, Math.min(top, Math.round(from[i] * top)));
-    bytes.push([name, a.itemSize, to]);
+    const least = signed ? -127 : 0;
+    for (let i = 0; i < from.length; i++) {
+      const v = Math.round(from[i] * top);
+      to[i] = v > top ? top : v < least ? least : v;
+    }
+    names.push(name);
+    sizes.push(a.itemSize);
+    lists.push(to);
   }
   const spots = new Float32Array(at.length);
   const index = new Uint32Array(n);
@@ -83,8 +93,9 @@ export function squeeze(g: THREE.BufferGeometry): THREE.BufferGeometry {
     let found = -1;
     for (let k = kept - 1; k >= 0 && k >= kept - 5 && found < 0; k--) {
       let same = spots[k * 3] === at[i * 3] && spots[k * 3 + 1] === at[i * 3 + 1] && spots[k * 3 + 2] === at[i * 3 + 2];
-      for (let b = 0; b < bytes.length && same; b++) {
-        const [, size, to] = bytes[b];
+      for (let b = 0; b < lists.length && same; b++) {
+        const to = lists[b];
+        const size = sizes[b];
         for (let c = 0; c < size && same; c++) same = to[k * size + c] === to[i * size + c];
       }
       if (same) found = k;
@@ -92,13 +103,17 @@ export function squeeze(g: THREE.BufferGeometry): THREE.BufferGeometry {
     if (found < 0) {
       // Never ahead of what's still to be read, so it can go in the same list.
       for (let c = 0; c < 3; c++) spots[kept * 3 + c] = at[i * 3 + c];
-      for (const [, size, to] of bytes) for (let c = 0; c < size; c++) to[kept * size + c] = to[i * size + c];
+      for (let b = 0; b < lists.length; b++) {
+        const to = lists[b];
+        const size = sizes[b];
+        for (let c = 0; c < size; c++) to[kept * size + c] = to[i * size + c];
+      }
       found = kept++;
     }
     index[i] = found;
   }
   const out = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(spots.slice(0, kept * 3), 3));
-  for (const [name, size, to] of bytes) out.setAttribute(name, new THREE.BufferAttribute(to.slice(0, kept * size), size, true));
+  names.forEach((name, b) => out.setAttribute(name, new THREE.BufferAttribute(lists[b].slice(0, kept * sizes[b]), sizes[b], true)));
   return out.setIndex(new THREE.BufferAttribute(kept < 65536 ? new Uint16Array(index) : index, 1));
 }
 
@@ -132,7 +147,7 @@ interface Piece {
 }
 
 export function piece(g: THREE.BufferGeometry, o: Piece): THREE.BufferGeometry {
-  const flat = paint(g.index ? g.toNonIndexed() : g, o.color);
+  const flat = paint(spread(g), o.color);
   const n = flat.getAttribute('position').count;
   const glow = new THREE.Color(o.glow ?? '#000000');
   const part = new Float32Array(n * 4);
