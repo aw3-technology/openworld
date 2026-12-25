@@ -3,6 +3,7 @@ import { brotliCompressSync, constants } from 'node:zlib';
 import type { BufferGeometry } from 'three';
 import { expect, test } from 'vitest';
 import { farFigure, figureGeometry, FIGURES } from '../src/modules/figures.ts';
+import { fineTransit } from '../src/modules/coaches.ts';
 import { type CarKind, CARS, carGeometry, farCar, midCar } from '../src/modules/cars.ts';
 import { ALL, shapeOf } from '../src/modules/towers.ts';
 import { BY_HAND } from '../src/modules/tower-ids.ts';
@@ -42,6 +43,11 @@ test('every hand-made tower stands in for buildings that are on the map', () => 
   const { buildings } = JSON.parse(readFileSync('world/places/downtown-san-francisco/features.json', 'utf8'));
   const known = new Set(buildings.map((b: { id: string }) => b.id.split('#')[0]));
   for (const id of BY_HAND) expect(known.has(id), id).toBe(true);
+});
+
+test('buses and cable cars stay cheap to draw', () => {
+  // Only a few of these fine ones are drawn at once, close by.
+  for (const kind of ['bus', 'tram', 'streetcar', 'cable'] as const) expect(triangles(fineTransit(kind)!), kind).toBeLessThan(18_000);
 });
 
 test('no district is too much to download', () => {

@@ -16,6 +16,7 @@ import { Props } from '../modules/props.ts';
 import { Harbor, harborDecks } from '../modules/harbor.ts';
 import { Shore } from '../modules/shore.ts';
 import { openGround } from '../modules/sights.ts';
+import { OffStreet } from '../geo/street.ts';
 import { Signs } from '../modules/signs.ts';
 import { Transit } from '../modules/transit.ts';
 import { streetLayers } from '../modules/street.ts';
@@ -31,12 +32,14 @@ import { merge, moverMaterial, paint, send, still } from './shapes.ts';
 import { Folk } from '../modules/folk.ts';
 import { FERRY } from '../modules/ferry.ts';
 import { Hall, HallWalk, type HallPlan, type Indoors } from './hall.ts';
-import { Interior } from './interior.ts';
+import { Interior, lit, waitOn } from './interior.ts';
+import { hillstonePatio, ORIGIN } from '../modules/hillstone.ts';
+import type { Meal, Seat } from '../modules/meal.ts';
 import { Heavens } from './heavens.ts';
 import { Solids, type Solid } from './solids.ts';
 import { Fauna } from '../modules/fauna.ts';
 import { Meadow, Trees, wild } from '../modules/flora.ts';
-import { cross, crossings, drive, flows } from '../sim/flow.ts';
+import { cross, crossings, drive, flows, inLanes } from '../sim/flow.ts';
 import { bustle, hash, poseAt, walkLanes, type Lane, type Pose } from '../sim/movers.ts';
 import { aroundPole, direction, litPart, moonAt, siderealTime, type Vec } from '../sim/heavens.ts';
 import { phases, SEA_GLSL, seaFor, swell } from '../sim/sea.ts';
@@ -143,6 +146,8 @@ export class PlaceScene {
   private pavements = new Map<number, number[]>();
   private corners = new Map<number, number[]>();
   private slopes!: Slopes;
+  private patio: { seats: Seat[]; people: { role: string; at: Point; turn: number; up: number; place: string }[] } | null = null;
+  private crockery: THREE.Material | null = null;
   private people!: THREE.InstancedMesh[];
   /** Lines of traffic, lines of people, and how each one says who's on it. */
   private carLanes!: Stream[];
@@ -196,6 +201,12 @@ export class PlaceScene {
     const { place } = this;
     let signs: Signs | null = null;
     this.indexPavements();
+    if (place.id === 'downtown-san-francisco') {
+      const { seats, people, blocks } = hillstonePatio;
+      const base = this.ground(...ORIGIN) + 0.1;
+      this.patio = { seats: seats.map((s) => ({ ...s, base })), people: people.map((p) => ({ ...p, up: base, place: 'Hillstone' })) };
+      this.solids.blocks = blocks;
+    }
     yield;
 
     this.scene.fog = new THREE.Fog('#ffffff', 100, 3000);
@@ -238,7 +249,7 @@ export class PlaceScene {
     const site: Site = { ground: this.ground.bind(this), floor: this.floor.bind(this), pavement: this.pavement.bind(this), built: (e, n) => this.solids.solidAt(e, n, this.ground(e, n) + 1.5) !== null, night: this.night };
     const few = matchMedia('(pointer: coarse)').matches;
     const month = ((new Date().getMonth() + (place.center[0] < 0 ? 6 : 0)) % 12) + 1;
-    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this)), openGround(place)));
+    this.add(new Trees(trees, f.trees, site, month, few, wild(this.cover, f.roads, f.areas, this.canStand.bind(this)), openGround(place), new OffStreet(f.roads)));
     yield;
     this.add(new Meadow(f.areas, f.roads, site, few, this.cover));
     yield;
@@ -247,14 +258,14 @@ export class PlaceScene {
     this.add(new Traffic(place.radius, this.afloat.bind(this), this.waterAt.bind(this), this.night, matchMedia('(pointer: coarse)').matches));
     yield;
     if (details) {
-      this.transit = new Transit(details.routes, site);
+      this.transit = new Transit(inLanes(details.routes, f.roads), site);
       yield;
       const { hydrant = [], shelter = [], station = [], signal = [], stop = [] } = details.props;
       const clear = [...[...hydrant, ...shelter, ...station, ...signal, ...stop].map(([e, n]): [number, number] => [e, n]), ...details.routes.flatMap((r) => r.stops), ...f.roads.filter((r) => r.kind === 'crossing').flatMap((r) => r.points)];
       this.parked = new Parked(city.parking, clear, site, this.carLanes.map(([l]) => l));
       yield;
       this.shops = details.shops;
-      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few);
+      this.folk = new Folk(f, details, city.parking, site, this.clear.bind(this), few, this.patio?.people);
       yield;
       this.trim = new Trim();
       yield* this.trim.fill(f, site, details.shops.map((s) => s.at), few);
@@ -302,9 +313,9 @@ export class PlaceScene {
     const q = this.city.pavements;
     return (
       this.pavements.get(square(east / 12, north / 12))?.some((i) => {
-        const [ax, ay, bx, by, nx, ny] = [q[i], q[i + 1], q[i + 2], q[i + 3], q[i + 4], q[i + 5]];
+        const [ax, ay, bx, by, nx, ny, deep] = [q[i], q[i + 1], q[i + 2], q[i + 3], q[i + 4], q[i + 5], q[i + 6]];
         const back = (east - ax) * nx + (north - ay) * ny;
-        if (back < 0 || back > 3.2) return false;
+        if (back < 0 || back > deep) return false;
         const along = (east - ax) * (bx - ax) + (north - ay) * (by - ay);
         return along >= 0 && along <= (bx - ax) ** 2 + (by - ay) ** 2;
       }) ?? false
@@ -333,12 +344,12 @@ export class PlaceScene {
       for (const key of new Set([-3, 0, 3].flatMap((x) => [-3, 0, 3].map((y) => square((c[i + 4] + x) / 12, (c[i + 5] + y) / 12))))) this.corners.set(key, [...(this.corners.get(key) ?? []), i]);
     }
     const q = this.city.pavements;
-    for (let i = 0; i < q.length; i += 6) {
-      const [ax, ay, bx, by, nx, ny] = q.subarray(i, i + 6);
+    for (let i = 0; i < q.length; i += 7) {
+      const [ax, ay, bx, by, nx, ny, deep] = q.subarray(i, i + 7);
       const steps = Math.ceil(Math.hypot(bx - ax, by - ay) / 6) || 1;
       const seen = new Set<number>();
       for (let k = 0; k <= steps; k++) {
-        for (const off of [0, 1.6, 3.2]) seen.add(square((ax + ((bx - ax) * k) / steps + nx * off) / 12, (ay + ((by - ay) * k) / steps + ny * off) / 12));
+        for (const off of [0, deep / 2, deep]) seen.add(square((ax + ((bx - ax) * k) / steps + nx * off) / 12, (ay + ((by - ay) * k) / steps + ny * off) / 12));
       }
       for (const key of seen) {
         const list = this.pavements.get(key);
@@ -365,6 +376,18 @@ export class PlaceScene {
   }
   solidAt(east: number, north: number, height: number): Building | null {
     return this.solids.solidAt(east, north, height);
+  }
+  /** The nearest free chair outdoors that you can order from, if there's one within reach. */
+  seatNear(east: number, north: number, reach = 1.5): Seat | null {
+    const near = (s: Seat) => Math.hypot(s.at[0] - east, s.at[1] - north);
+    return this.patio?.seats.filter((s) => near(s) < reach).sort((a, b) => near(a) - near(b))[0] ?? null;
+  }
+  /** Sets a table outdoors, with someone to bring the food. */
+  dine(seat: Seat): Meal {
+    const meal = waitOn(seat, (this.crockery ??= lit(moverMaterial(this.night), 0.34, this.night)));
+    meal.object.position.y = seat.base ?? this.ground(...seat.at);
+    this.scene.add(meal.object);
+    return meal;
   }
   /** Whether there's room here, counting parked cars. */
   clear(east: number, north: number): boolean {
@@ -489,7 +512,7 @@ export class PlaceScene {
   private waterMaterial(): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial({ color: '#16384a', roughness: 0.16 });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uSwell: this.size, uPhase: this.phase, uEdge: { value: shoreline(this.place) ? 1e6 : this.place.radius }, uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
+      Object.assign(s.uniforms, { uNight: this.night, uSwell: this.size, uPhase: this.phase, uEdge: { value: shoreline(this.place) ? 1e6 : this.place.radius }, uNoise: { value: billows() }, uTime: this.waves, uTop: this.dome.top, uHorizon: this.dome.horizon, uChop: this.chop });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vSea;${SEA_GLSL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -500,7 +523,7 @@ export class PlaceScene {
         .replace(
           '#include <common>',
           `#include <common>
-          varying vec3 vSea; uniform sampler2D uNoise; uniform float uTime, uChop, uEdge;${SEA_GLSL} uniform vec3 uTop, uHorizon;
+          varying vec3 vSea; uniform sampler2D uNoise; uniform float uTime, uChop, uEdge, uNight;${SEA_GLSL} uniform vec3 uTop, uHorizon;
           float swell(vec2 p) {
             return texture2D(uNoise, p / 61.0 + uTime * vec2(0.006, 0.004)).r + 0.6 * texture2D(uNoise, p / 23.0 - uTime * vec2(0.011, -0.007)).r + 0.3 * texture2D(uNoise, p.yx / 7.0 + uTime * vec2(0.03, 0.02)).r;
           }`,
@@ -523,8 +546,12 @@ export class PlaceScene {
           `vec3 look = normalize(vSea - cameraPosition);
           vec3 up = reflect(look, ripple); up.y = abs(up.y);
           vec3 above = mix(uHorizon, uTop, pow(clamp(up.y, 0.0, 1.0), 0.5));
+          // Waves too small to draw scatter the light, so a low sun or moon leaves a path, not a blinding sheet.
+          vec3 glint = reflectedLight.directSpecular * 0.7;
+          float most = 5.0 * pow(0.1, uNight);
+          glint *= most / (most + max(glint.r, max(glint.g, glint.b)));
           float skim = 0.03 + 0.85 * pow(1.0 - max(dot(-look, ripple), 0.0), 4.0);
-          outgoingLight = mix(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, above, skim) + reflectedLight.directSpecular * 0.7;
+          outgoingLight = mix(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, above, skim) + glint;
           outgoingLight = mix(outgoingLight, (uHorizon + reflectedLight.directDiffuse * 4.0) * 0.8, foam * 0.85);
           #include <opaque_fragment>`,
         );

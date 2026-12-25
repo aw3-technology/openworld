@@ -19,6 +19,8 @@ export interface Seat {
   /** Where dishes go, best place first. */
   spots: Point[];
   drink: Point;
+  /** Height of the floor above the sea, for seats outdoors. */
+  base?: number;
   /** Where the server comes from, and where they stop. */
   server: [Point, Point];
 }

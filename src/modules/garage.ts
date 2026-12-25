@@ -4,7 +4,7 @@ import { airliner, blimp, blimpSpin, helicopter, helicopterSpin, jet, jetski, je
 import { bicycle, bikeMachine, kickMachine, kickScooter, type Machine, motorcycle, motorMachine, skateboard } from './cycles.ts';
 import type { Pose } from './rider.ts';
 import { carGeometry, type CarKind, carMachine, CARS, carSize } from './cars.ts';
-import { fireEngine } from './vehicles.ts';
+import { fireEngine, fireMachine } from './coaches.ts';
 
 /**
  * Everything you can ride or drive. To add one, give it a shape and say how it
@@ -73,7 +73,7 @@ export const GARAGE: Model[] = [
   { id: 'cruiser', name: 'Cruiser', group: 'motorcycle', shape: () => motorcycle('cruiser'), color: '#5a1420', top: [22, 38], pull: 8, wheelbase: 1.67, size: [1.2, 0.42], machine: () => motorMachine('cruiser'), rider: { hips: [-0.3, 0.87], lean: 0.02, grip: [0.15, 1.12, 0.38], foot: [0.32, 0.37, 0.23], helmet: 'open' } },
   { id: 'sport', name: 'Sport bike', group: 'motorcycle', shape: () => motorcycle('sport'), color: '#d3252b', top: [27, 52], pull: 12, wheelbase: 1.42, size: [1.05, 0.36], machine: () => motorMachine('sport'), rider: { hips: [-0.3, 0.96], lean: 0.68, grip: [0.38, 0.92, 0.26], foot: [-0.3, 0.42, 0.2], helmet: 'full' } },
   ...(Object.keys(CARS) as CarKind[]).map(car),
-  { id: 'fire', name: 'Fire engine', group: 'service', shape: fireEngine, color: '#b3181c', top: [17, 30], pull: 5, wheelbase: 5.8, size: [4.6, 1.25], rider: null, light: true },
+  { id: 'fire', name: 'Fire engine', group: 'service', shape: fireEngine, machine: fireMachine, color: '#b3181c', top: [17, 30], pull: 5, wheelbase: 5.8, size: [4.6, 1.25], rider: null, light: true },
   { id: 'sailboat', name: 'Sailboat', group: 'boat', shape: sailboat, color: '#1d3a5f', top: [5.5, 8], pull: 1, wheelbase: 6, size: [5, 1.6], rider: { hips: [-4, 1.79], lean: 0.06, grip: [-3.66, 1.86, 0.14], foot: [-3.98, 0.995, 0.12] } },
   { id: 'speedboat', name: 'Speedboat', group: 'boat', shape: speedboat, color: '#c4302b', top: [16, 27], pull: 5, wheelbase: 4, size: [3.4, 1.1], rider: { hips: [-0.65, 1.28], lean: 0, side: 0.455, grip: [-0.24, 1.5, 0.16], foot: [-0.12, 0.86, 0.11] } },
   { id: 'yacht', name: 'Yacht', group: 'boat', shape: yacht, color: '#f2f4f5', top: [11, 17], pull: 1.6, wheelbase: 16, size: [13, 3.1], rider: null },

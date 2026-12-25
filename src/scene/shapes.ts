@@ -117,8 +117,87 @@ export function piece(g: THREE.BufferGeometry, o: Piece): THREE.BufferGeometry {
   return flat;
 }
 
+/** What's behind a window: rows of seats, front to back, and who's in them. */
+export interface Room {
+  /** Where the front seats' backs are, how many rows follow, and how far the seats are from the middle. */
+  first: number;
+  rows: number;
+  aside: number;
+  /** Half the width inside, the bottom of the windows, and the roof. */
+  half: number;
+  belt: number;
+  roof: number;
+  /** Chance of someone in each seat besides the driver. Below zero, nobody drives. */
+  crowd: number;
+  /** No windows behind the last row. */
+  blind?: boolean;
+  /** Lamps inside, on after dark. */
+  lit?: boolean;
+}
+/** A window you can see through. The room behind it is worked out by the material, so it costs no triangles. */
+export function pane(g: THREE.BufferGeometry, m: Room): THREE.BufferGeometry {
+  const flat = piece(g, { color: '#000000', shine: 2 });
+  const n = flat.getAttribute('position').count;
+  const [color, glow, part] = [flat.getAttribute('color'), flat.getAttribute('glow'), flat.getAttribute('part')];
+  for (let i = 0; i < n; i++) {
+    color.setXYZ(i, m.half * (m.blind ? -1 : 1), m.roof, m.crowd + (m.lit ? 4 : 0));
+    glow.setXYZ(i, m.first, m.rows, m.aside);
+    part.setZ(i, m.belt);
+  }
+  return flat;
+}
+const ROW = 0.86;
+const ROOM = `
+  varying vec3 vSpot; varying vec3 vRay; varying vec4 vRoom; varying vec2 vWho; uniform float uAboard;
+  float roomHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + vWho.x * 37.7) * 43758.5453); }
+  // How far along the ray an egg shape is, or a very long way if it's missed.
+  float egg(vec3 p, vec3 d, vec3 r, out vec3 n) {
+    vec3 o = p / r, q = d / r; float a = dot(q, q), b = dot(o, q), c = dot(o, o) - 1.0, h = b * b - a * c;
+    n = vec3(0.0, 1.0, 0.0); if (h < 0.0) return 1e4;
+    float t = (-b - sqrt(h)) / a; if (t < 0.0) return 1e4;
+    n = normalize((p + d * t) / (r * r)); return t;
+  }
+  vec3 room(vec3 p, vec3 d) {
+    float halfW = abs(vRoom.x), roof = vRoom.y, belt = vRoom.w, crowd = vRoom.z > 2.5 ? vRoom.z - 4.0 : vRoom.z;
+    float first = vGlow.x, rows = vGlow.y, back = first - (rows - 1.0) * ${ROW} - 0.75;
+    vec3 far = vec3(d.x > 0.0 ? first + 1.7 : back, d.y > 0.0 ? roof : belt - 0.75, d.z > 0.0 ? halfW : -halfW);
+    vec3 tt = max((far - p) * (step(0.0, d) * 2.0 - 1.0) / (abs(d) + 1e-4), vec3(0.0));
+    float t = min(tt.x, min(tt.y, tt.z)); vec3 e = p + d * t;
+    vec3 outside = mix(vec3(0.20, 0.21, 0.22), vec3(0.62, 0.68, 0.74), smoothstep(-0.12, 0.2, d.y));
+    // With the lamps on inside, it's dark beyond the far windows.
+    if (vRoom.z > 2.5) outside = mix(outside, vec3(0.13, 0.11, 0.085), uNight);
+    vec3 col = tt.y <= t ? (d.y > 0.0 ? vec3(0.30, 0.29, 0.27) : vec3(0.03)) : e.y > belt ? outside : vec3(0.05);
+    if (vRoom.x < 0.0 && tt.x <= t && d.x < 0.0) col = vec3(0.07);
+    float way = d.x > 0.0 ? -1.0 : 1.0; float row = floor((first - p.x) / ${ROW} + 0.5) - way; vec3 n;
+    for (int k = 0; k < 5; k++, row += way) {
+      if (row < -0.5 || row > rows - 0.5) continue;
+      for (float s = -1.0; s < 2.0; s += 2.0) {
+        vec3 o = p - vec3(first - row * ${ROW}, belt, s * vGlow.z); float u;
+        vec3 cloth = vRoom.z > 2.5 ? vec3(0.05, 0.10, 0.24) : vec3(0.075, 0.072, 0.07);
+        u = egg(o - vec3(0.0, -0.16, 0.0), d, vec3(0.09, 0.36, 0.25), n); if (u < t) { t = u; col = cloth * (0.7 + 0.6 * n.y); }
+        u = egg(o - vec3(-0.02, 0.23, 0.0), d, vec3(0.05, 0.095, 0.13), n); if (u < t) { t = u; col = cloth * (0.7 + 0.6 * n.y); }
+        bool wheel = row < 0.5 && s < 0.0; float luck = roomHash(vec2(row, s));
+        if (uAboard < 0.5 || (wheel ? crowd < 0.0 : luck > abs(crowd))) continue;
+        float who = roomHash(vec2(row + 3.1, s * 2.7));
+        vec3 shirt = who < 0.2 ? vec3(0.55, 0.10, 0.08) : who < 0.4 ? vec3(0.10, 0.20, 0.42) : who < 0.55 ? vec3(0.62) : who < 0.7 ? vec3(0.08, 0.26, 0.18) : who < 0.85 ? vec3(0.60, 0.40, 0.08) : vec3(0.07);
+        vec3 skin = mix(vec3(0.17, 0.085, 0.05), vec3(0.66, 0.42, 0.31), fract(who * 7.3));
+        float head = min(0.33, roof - belt - 0.17);
+        u = egg(o - vec3(0.14, head - 0.44, 0.0), d, vec3(0.13, 0.32, 0.22), n); if (u < t) { t = u; col = shirt * (0.65 + 0.45 * n.y); }
+        u = egg(o - vec3(0.17, head, 0.0), d, vec3(0.1, 0.125, 0.083), n); if (u < t) { t = u; col = (n.y > 0.35 || n.x < -0.25 ? vec3(0.05, 0.032, 0.02) : skin) * (0.8 + 0.3 * n.y); }
+      }
+    }
+    // The dashboard, and the wheel in front of the driver.
+    if (vRoom.x < 0.0 || rows < 4.5) {
+      float u = egg(p - vec3(first + 1.12, belt - 0.1, 0.0), d, vec3(0.42, 0.14, halfW * 1.1), n); if (u < t) { t = u; col = vec3(0.055) * (0.7 + 0.6 * n.y); }
+      vec3 face = normalize(vec3(-0.92, 0.39, 0.0)); vec3 o = vec3(first + 0.62, belt - 0.03, -vGlow.z) - p;
+      u = dot(o, face) / dot(d, face); float ring = length(d * u - o);
+      if (u > 0.0 && u < t && (abs(ring - 0.17) < 0.016 || ring < 0.05)) col = vec3(0.025);
+    }
+    return col;
+  }`;
+
 /** One material for everything that moves: coats, walking limbs and lights. */
-export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }, cloth = { value: 0.5 }): THREE.MeshStandardMaterial {
+export function moverMaterial(night: { value: number }, coat?: string | { value: THREE.Vector4 }, stride?: { value: number }, sit?: { value: number }, cloth = { value: 0.5 }, aboard = 1): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 1.2 });
   // Shells are open underneath, so both faces have to cast the shadow.
   m.shadowSide = THREE.DoubleSide;
@@ -126,6 +205,7 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
   m.customProgramCacheKey = () => `mover-${solo}`;
   m.onBeforeCompile = (s) => {
     s.uniforms.uNight = night;
+    s.uniforms.uAboard = { value: aboard };
     if (solo) {
       if (typeof coat === 'string') {
         const c = new THREE.Color(coat);
@@ -137,7 +217,7 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
     }
     const kind = solo ? 'uniform' : 'attribute';
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec4 part; attribute vec3 glow; ${kind} vec4 coat; ${kind} float stride; ${solo ? 'uniform' : 'const'} float sit${solo ? '; uniform float cloth' : ' = 0.0'}; varying vec3 vGlow; varying float vShine;`)
+      .replace('#include <common>', `#include <common>\nattribute vec4 part; attribute vec3 glow; ${kind} vec4 coat; ${kind} float stride; ${solo ? 'uniform' : 'const'} float sit${solo ? '; uniform float cloth' : ' = 0.0'}; varying vec3 vGlow; varying float vShine; varying vec3 vSpot; varying vec3 vRay; varying vec4 vRoom; varying vec2 vWho;`)
       .replace('#include <color_vertex>', `#include <color_vertex>
         if (part.x > 2.5) {
           // Trousers: denim, charcoal, khaki or navy.
@@ -145,7 +225,16 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
           vColor.rgb = which < 0.35 ? vec3(0.050, 0.085, 0.155) : which < 0.6 ? vec3(0.030, 0.032, 0.036) : which < 0.8 ? vec3(0.245, 0.190, 0.125) : vec3(0.020, 0.027, 0.055);
         } else if (part.x > 1.5) vColor.rgb = mix(vec3(0.115, 0.055, 0.033), vec3(0.640, 0.395, 0.285), coat.w);
         else vColor.rgb *= mix(vec3(1.0), coat.rgb, part.x);
-        vGlow = glow; vShine = part.w;`)
+        vGlow = glow; vShine = part.w; vSpot = position; vRay = vec3(0.0); vRoom = vec4(0.0); vWho = vec2(coat.w, 0.0);
+        if (part.w > 1.5) {
+          // Look at the window from the car's own point of view.
+          mat4 there = modelMatrix;
+          #ifdef USE_INSTANCING
+            there = modelMatrix * instanceMatrix;
+          #endif
+          vRoom = vec4(color.rgb, part.z);
+          vRay = position - (cameraPosition - there[3].xyz) * mat3(there) / dot(there[0].xyz, there[0].xyz);
+        }`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -165,12 +254,13 @@ export function moverMaterial(night: { value: number }, coat?: string | { value:
         if (part.y != 0.0) { transformed.x -= sin(swing) * drop; transformed.y = part.z + cos(swing) * drop; }`,
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow; varying float vShine; uniform float uNight;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.85, 0.15, vShine);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vShine * vShine * 0.18;')
-      // Polish glints; it shouldn't dazzle.
-      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45), vec3(0.0));\n#include <opaque_fragment>')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * uNight * 2.5;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow; varying float vShine; uniform float uNight;' + ROOM)
+      .replace('#include <color_fragment>', 'if (vShine > 1.5) diffuseColor.rgb = room(vSpot, normalize(vRay)) * vec3(0.44, 0.47, 0.47);\nelse { \n#include <color_fragment>\n}')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vShine > 1.5 ? 0.05 : mix(0.85, 0.15, vShine);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = vShine > 1.5 ? 0.0 : vShine * vShine * 0.18;')
+      // Polish glints; it shouldn't dazzle, least of all by moonlight.
+      .replace('#include <opaque_fragment>', 'outgoingLight -= max(reflectedLight.directSpecular - vec3(0.45 * pow(0.12, uNight)), vec3(0.0));\n#include <opaque_fragment>')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vShine > 1.5 ? (vRoom.z > 2.5 ? diffuseColor.rgb * vec3(1.0, 0.9, 0.72) * uNight * 0.9 : vec3(0.0)) : vGlow * uNight * 1.7;');
   };
   return m;
 }

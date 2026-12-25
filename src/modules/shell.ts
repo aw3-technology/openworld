@@ -353,7 +353,11 @@ export function shellMaterial(u: ShellUniforms, away = false): THREE.MeshStandar
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(0.9, 0.34, shine), 0.14, pane);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = shine * 0.4 * (1.0 - pane);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += steady;')
-      .replace('#include <opaque_fragment>', `if (pane > 0.001) {
+      .replace('#include <opaque_fragment>', `// Moonlight is held back just as it is on the other buildings.
+        vec3 gleam = reflectedLight.directSpecular; float brightest = 40.0 * pow(0.004, uNight);
+        gleam *= brightest / (brightest + max(gleam.r, max(gleam.g, gleam.b)));
+        outgoingLight += gleam - reflectedLight.directSpecular;
+        if (pane > 0.001) {
           vec3 n = normalize(outward + along3 * lean.x + vec3(0.0, lean.y, 0.0));
           vec3 r = reflect(look, n);
           vec3 sky = mix(uHorizon, uTop, pow(clamp(r.y, 0.0, 1.0), 0.55));
@@ -365,7 +369,7 @@ export function shellMaterial(u: ShellUniforms, away = false): THREE.MeshStandar
           sky = mix(sky, opposite, 1.0 - smoothstep(roofline - edge, roofline + edge, r.y));
           float mirror = vTint.a + (1.0 - vTint.a) * pow(1.0 - max(dot(-look, n), 0.0), 4.5);
           vec3 seen = kind < 0.5 ? inside * mix(vec3(1.0), tint, 0.35) + tint * 0.05 * (1.0 - uNight) : inside;
-          vec3 glint = min(reflectedLight.directSpecular, vec3(0.7));
+          vec3 glint = min(gleam, vec3(0.7));
           outgoingLight = mix(outgoingLight, seen * (1.0 - mirror) + sky * mix(kind < 0.5 ? tint : vec3(1.0), vec3(1.0), mirror * mirror) * mirror + glint, pane);
         }
         ${away ? 'outgoingLight = mix(outgoingLight, uHorizon, 1.0 - exp(-distance(vAt, cameraPosition) * 1.7 / uSee));' : ''}

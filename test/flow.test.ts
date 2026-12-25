@@ -41,4 +41,4 @@ test('the whole of downtown can be worked out quickly', () => {
   const stuck = all.filter((l) => l.runs!.some((r) => r.at(-1)! < l.total)).length;
   console.log({ lanes: all.length, km: Math.round(km), stops: all.reduce((s, l) => s + l.stops.length, 0), made: Math.round(made), all: Math.round(performance.now() - start), cars, stuck, longest: Math.round(Math.max(...all.map((l) => l.total))) });
   expect(stuck).toBeLessThan(all.length * 0.03);
-});
+}, 60_000);

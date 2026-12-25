@@ -319,41 +319,50 @@ function lightShow(strands: Strand[], night: { value: number }): THREE.Points {
       }
       float scene(int k, vec4 s, vec2 id) {
         float t = uSeconds;
-        // Stars all over.
-        if (k == 0) return twinkle(id, 1.1, 0.34);
-        // Waves rolling from the city to the island.
-        if (k == 1) return pow(0.5 + 0.5 * sin(s.x * 0.022 - t * 1.1 + sin(s.y * 0.07) * 0.9), 5.0);
+        // Broad waves rolling from the city to the island.
+        if (k == 0) return pow(0.5 + 0.5 * sin(s.x * 0.011 - t * 0.9 + sin(s.y * 0.05) * 0.7), 6.0);
         // Rain, a drop to each cable.
-        if (k == 2) { float d = fract(s.y / 34.0 + t * (0.25 + 0.3 * dice(vec2(s.w, 1.0))) + dice(vec2(s.w, 2.0))); return pow(1.0 - d, 7.0); }
-        // Glitter that gathers and scatters in drifting clouds.
-        if (k == 3) return twinkle(id, 1.9, 0.7) * smoothstep(0.46, 0.72, grain(vec2(s.x * 0.012 - t * 0.22, s.y * 0.05 + t * 0.09)));
-        // Sparks climbing the cables.
-        if (k == 4) { float d = fract(-s.y / 46.0 + t * (0.18 + 0.2 * dice(vec2(s.w, 5.0))) + dice(vec2(s.w, 6.0))); return pow(1.0 - d, 10.0) + 0.5 * twinkle(id, 1.4, 0.12); }
+        if (k == 1) { float d = fract(s.y / 60.0 + t * (0.16 + 0.2 * dice(vec2(s.w, 1.0))) + dice(vec2(s.w, 2.0))); return pow(1.0 - d, 6.0); }
         // Rings spreading over the water like dropped stones.
-        if (k == 5) { float c = floor(t / 5.0); vec2 o = vec2(dice(vec2(c, 1.0)) * 2900.0, 25.0); float r = length((s.xy - o) * vec2(1.0, 2.2)); float f = fract(t / 5.0); return exp(-pow((r - f * 900.0) / 34.0, 2.0)) * (1.0 - f) * 1.4 + 0.25 * twinkle(id, 1.2, 0.2); }
-        // Curtains swaying like the northern lights.
-        if (k == 6) return smoothstep(0.3, 0.9, grain(vec2(s.x * 0.02 + t * 0.12, t * 0.2))) * smoothstep(1.0, 0.1, abs(s.z - 0.5 - 0.35 * sin(s.x * 0.008 + t * 0.35)) * 2.4);
+        if (k == 2) { float c = floor(t / 6.0); vec2 o = vec2(dice(vec2(c, 1.0)) * 2900.0, 25.0); float r = length((s.xy - o) * vec2(1.0, 2.2)); float f = fract(t / 6.0); return exp(-pow((r - f * 1100.0) / 60.0, 2.0)) * (1.0 - f * 0.7) * 1.3; }
+        // Curtains swaying like the northern lights: the lit part of every cable rises and falls.
+        if (k == 3) { float top = 0.5 + 0.3 * sin(s.x * 0.006 + t * 0.5) + 0.2 * sin(s.x * 0.017 - t * 0.37); return smoothstep(top, top - 0.12, s.z) * (0.25 + 0.75 * smoothstep(top - 0.35, top, s.z)); }
+        // Two comets crossing, each with a long tail.
+        if (k == 4) {
+          float ahead = mod(t * 190.0, 4200.0) - s.x;
+          float back = s.x - (3300.0 - mod(t * 150.0 + 1500.0, 4200.0));
+          float one = step(0.0, ahead) * exp(-ahead / 210.0) * exp(-pow((s.z - 0.5 - 0.3 * sin(s.x * 0.004)) * 3.0, 2.0));
+          float two = step(0.0, back) * exp(-back / 170.0) * exp(-pow((s.z - 0.5 + 0.3 * sin(s.x * 0.005)) * 3.0, 2.0));
+          return max(one, two) * 1.3;
+        }
         // Shoals gliding both ways.
-        float a = smoothstep(0.66, 0.8, grain(vec2(s.x * 0.03 - t * 0.9, s.y * 0.09)));
-        float b = smoothstep(0.68, 0.8, grain(vec2(s.x * 0.03 + t * 0.7 + 40.0, s.y * 0.09 + 9.0)));
-        return max(a, b);
+        if (k == 5) {
+          float a = smoothstep(0.62, 0.74, grain(vec2(s.x * 0.014 - t * 0.55, s.y * 0.06)));
+          float b = smoothstep(0.66, 0.78, grain(vec2(s.x * 0.014 + t * 0.42 + 40.0, s.y * 0.06 + 9.0)));
+          return max(a, b);
+        }
+        // Drifting clouds of glitter.
+        if (k == 6) return (0.3 + twinkle(id, 1.9, 0.7)) * smoothstep(0.5, 0.7, grain(vec2(s.x * 0.007 - t * 0.2, s.y * 0.03 + t * 0.06)));
+        // The whole bridge breathing out from its middle.
+        float d = abs(s.x - 1450.0) / 1450.0;
+        return pow(0.5 + 0.5 * sin(d * 7.0 - t * 1.3), 4.0) * smoothstep(1.15, 0.2, d * 0.7 + s.z * 0.4);
       }
       void main() {
         vec2 id = vec2(seat.w, floor(seat.y));
-        // Half a minute each, melting into the next. Stars come round every other time.
-        float turn = uSeconds / 30.0;
-        int n = int(mod(floor(turn), 14.0));
-        int next = int(mod(floor(turn) + 1.0, 14.0));
-        int k = n % 2 == 0 ? 0 : (n + 1) / 2;
-        int l = next % 2 == 0 ? 0 : (next + 1) / 2;
-        float lit = mix(scene(k, seat, id), scene(l, seat, id), smoothstep(0.86, 1.0, fract(turn)));
-        lit = max(lit, 0.55 * twinkle(id + 71.0, 0.8, 0.08)) + 0.035;
+        // Twenty seconds each, melting into the next.
+        float turn = uSeconds / 20.0;
+        int k = int(mod(floor(turn), 8.0));
+        int l = int(mod(floor(turn) + 1.0, 8.0));
+        float lit = mix(scene(k, seat, id), scene(l, seat, id), smoothstep(0.88, 1.0, fract(turn)));
+        // Enough left on everywhere to see the shape of the bridge, but dark enough for the show to stand out.
+        lit = max(lit, 0.3 * twinkle(id + 71.0, 0.8, 0.05)) + 0.03;
         vec4 eye = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * eye;
         // From across the bay a light is smaller than a pixel, so it's drawn as one, dimmed to match.
         float size = 0.42 * uTall * projectionMatrix[1][1] / max(1.0, -eye.z);
         gl_PointSize = clamp(size, 1.7, 22.0);
-        vLit = lit * night * mix(0.6, 1.0, smoothstep(0.35, 1.8, size));
+        // Far off, many lights land on each pixel and add up, so each gives less. Otherwise it's all one white wall.
+        vLit = lit * night * clamp(size * size * 7.0, 0.05, 1.0);
       }`,
     fragmentShader: `
       varying float vLit;

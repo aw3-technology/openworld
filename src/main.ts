@@ -381,7 +381,7 @@ async function start() {
     renderer.clear();
 
     if (!inPlace || !world || !walker) {
-      if (!calm && grab === null && eased < 0.05) globe.spin -= dt * 0.8;
+      if (!calm && grab === null && eased < 0.05) globe.idle += dt;
       globe.update(place, approach, time, aspect, rise);
       renderer.render(globe.scene, globe.camera);
       const spot = eased < 0.36 ? globe.locate(place, innerWidth, innerHeight) : null;
@@ -576,6 +576,7 @@ async function start() {
   const loud = $<HTMLInputElement>('sound');
   loud.checked = store.get('sound', true);
   const sound = new Sound(world, walker, features, loud.checked);
+  walker.onPop = (down) => sound.board(down);
   loud.addEventListener('change', () => {
     sound.on = loud.checked;
     store.set('sound', loud.checked);
@@ -787,6 +788,7 @@ async function start() {
     walker.turnView(lx * dt * 2.6, ly * dt * 1.8);
     if (walker.model?.flight) walker.lift = (on[5] ? 1 : 0) - (on[4] ? 1 : 0);
     walker.hurry = !!on[10] || (!walker.model && !!on[5]);
+    if (walker.skating) for (const [i, id] of [[5, 'ollie'], [4, 'kickflip'], [15, 'heelflip'], [14, 'shove'], [12, 'tre'], [13, 'spin']] as const) if (hit(i)) walker.pop(id);
     if (hit(0)) act();
     if (hit(3)) $('open-phone').click();
     if (hit(2)) $('open-map').click();
